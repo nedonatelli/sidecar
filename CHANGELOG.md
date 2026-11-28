@@ -15,8 +15,6 @@ All notable changes to the SideCar extension will be documented in this file.
     eight edits runs one. Several refused calls in one turn count as one refusal, so the agent is
     no longer stopped after a single turn of them.
   - An `edit_file` that changed nothing ("No change needed") no longer uses up an edit.
-  - A shell search with `|` or `;` inside quotes counts as a search, and one that writes errors to
-    a file (`2>out.txt`) doesn't.
   - A `run_tests` call it refused (a bad path) is reported as an error, so the agent is no longer
     credited with tests that never ran. It now accepts a pytest test id
     (`tests/test_a.py::test_b`), and a whole-suite call that also passes `timeout`.
