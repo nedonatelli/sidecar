@@ -31,28 +31,17 @@ export function baseToolBudget(toolName: string): number {
 
 /** Commands that only search, print or filter. `sed` only as `sed -n`; `find` is checked for -exec/-delete. */
 const SHELL_SEARCH_RE = /^(grep|egrep|fgrep|rg|find|ls|cat|head|tail|wc|tree|awk|sed\s+-n|sort|uniq|cut)(\s|$)/;
-/**
- * Writes a file: a redirect other than to /dev/null or between streams, tee,
- * find's -exec/-delete, sed -i. A redirect is any `>` not followed by another
- * `>`, `&` or /dev/null, so `2>err.txt`, `&>out` and `>>log` all write (#425:
- * `2>file` used to read as a search). Tested on the raw command, quotes and
- * all: a `>` inside quotes may be awk's own redirect.
- */
-const SHELL_WRITE_RE = />(?!\s*\/dev\/null|&|>)|\btee\b|\s-(exec|execdir|delete|ok)\b|\bsed\s+(-\w+\s+)*-i/;
-
-/** The command with each quoted string emptied, so a `|` or `;` inside quotes does not split it. */
-function unquoted(command: string): string {
-  return command.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, "''");
-}
+/** Writes a file: a redirect other than to /dev/null or between streams, tee, find's -exec/-delete, sed -i. */
+const SHELL_WRITE_RE = /(^|[^0-9&])>(?!\s*\/dev\/null|&)|\btee\b|\s-(exec|execdir|delete|ok)\b|\bsed\s+(-\w+\s+)*-i/;
 
 /**
  * True when a shell command only searches or prints files: every segment
- * (split on `&&`, `||`, `;` and `|` outside quotes) is a `cd` or one of the
- * search commands, at least one is a search, and nothing writes a file.
+ * (split on `&&`, `||`, `;` and `|`) is a `cd` or one of the search commands,
+ * at least one is a search, and nothing writes a file.
  */
 export function isShellSearch(command: string): boolean {
   if (SHELL_WRITE_RE.test(command)) return false;
-  const segments = unquoted(command)
+  const segments = command
     .split(/&&|\|\||;|\|/)
     .map((s) => s.trim())
     .filter(Boolean);
