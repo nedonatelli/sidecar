@@ -4,6 +4,14 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A search with a quoted `|` counts as a search**
+  ([#425](https://github.com/nedonatelli/sidecar/issues/425)): a shell command such as
+  `grep -E "foo|bar" src` used to count against the agent's command limit instead of its search
+  limit, because the `|` inside the quotes was read as a pipe. One that writes to a file through
+  `2>`, `&>` or `>>` is no longer counted as a search.
+
 ## [0.137.0] - 2026-11-23
 
 Copilot Chat can hand a task to SideCar: the new `sidecar_delegate` tool runs SideCar's agent on

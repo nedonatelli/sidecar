@@ -80,6 +80,10 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **7.0.51** (2026-11) — a shell search splits on `|`, `;` and `&&` only
+ *   outside quotes, so `grep -E "a|b"` spends grep's budget, not
+ *   run_command's; `2>file`, `&>file` and `>>file` count as writes (#425).
+ *   PATCH. 572 Lite-300 runs reclassify 2,902 calls; eval on the PR.
  * - **7.0.49** (2026-11) — the completion gate waives findings it can't
  *   usefully demand: edits only to scratch-named scripts, and test demands
  *   once no command can run (`run_command`/`run_tests` spent or not offered);
@@ -568,7 +572,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '7.0.49';
+export const SCAFFOLD_VERSION = '7.0.51';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */
