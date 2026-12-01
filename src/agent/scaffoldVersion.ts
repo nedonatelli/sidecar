@@ -80,6 +80,11 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **7.0.51** (2026-11) — a shell search splits on `|`, `;` and `&&` only
+ *   outside quotes, so `grep -E "a|b"` spends grep's budget, not
+ *   run_command's; `2>file`, `&>file` and `>>file` count as writes (#425).
+ *   PATCH. 572 Lite-300 runs reclassify 2,902 calls; canary (134 budget-hit
+ *   tasks, 6 models): runs refused by run_command 69→55 (19-5 paired).
  * - **7.0.50** (2026-11) — a thinking-only turn (no reply, no tool call) whose
  *   thinking is long (1500+ chars) or holds a code fence is held back from the
  *   reply while tools are offered, and the model is re-prompted to act, at
@@ -574,7 +579,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '7.0.50';
+export const SCAFFOLD_VERSION = '7.0.51';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */

@@ -6,6 +6,11 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **A search with a quoted `|` counts as a search**
+  ([#425](https://github.com/nedonatelli/sidecar/issues/425)): a shell command such as
+  `grep -E "foo|bar" src` used to count against the agent's command limit instead of its search
+  limit, because the `|` inside the quotes was read as a pipe. One that writes to a file through
+  `2>`, `&>` or `>>` is no longer counted as a search.
 - **A model that reasons but doesn't act is asked to act**
   ([#506](https://github.com/nedonatelli/sidecar/issues/506)). When a thinking model ended a turn
   with only its reasoning (no reply and no tool call), that reasoning became its reply, and the

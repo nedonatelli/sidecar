@@ -40,6 +40,31 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 7.0.51 — a quoted `|` no longer turns a shell search into a command (2026-11)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.50, noting the patch.
+
+- **What changed** (#425): `isShellSearch` splits a command on `&&`, `||`,
+  `;` and `|` only outside quotes. `grep -E "foo|bar" src` used to split into
+  `grep -E "foo` and `bar" src`, the second is not a search command, and the
+  call spent `run_command`'s budget instead of `grep`'s. A redirect to a file
+  now counts as a write whatever its stream: `2>err.txt`, `&>out.txt` and
+  `>>hits.txt`. `2>&1` and `2>/dev/null` are still searches.
+- **Eval impact:** budget accounting only. In the Lite-300 trajectories 572
+  runs have a call that moves, 2,902 calls in all (bonsai-2 1,547, qwen3.8
+  703, nemotron-lightning 223, qwen3-coder 221, ministral 131); 134 of those
+  runs hit the `run_command` or `grep` budget. The move cuts both ways: fewer
+  `run_command` refusals, possibly more `grep` ones. The redirect change
+  fires in 1 run.
+- **Measured:** paired canary on the 134 budget-hit Lite-300 seed-11 tasks
+  over 6 models, off (main e7256938) vs treat. Runs refused by the
+  `run_command` budget 69 → 55 (19 off-only, 5 treat-only); refused
+  `run_command` calls 1,393 → 1,043. `grep` refusals rose 958 → 1,435 calls
+  (the searches moved there). Timeouts 46 → 34, empty patches 49 → 43,
+  resolved 18 → 16 (the 3 off-only resolves diverge on volatile tool
+  output). Results on #539.
+
 ### 7.0.50 — a thinking-only turn is re-prompted, not taken as the reply (2026-11)
 
 PATCH: no mechanism in the scaffold descriptor is added, removed or
