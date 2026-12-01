@@ -83,7 +83,14 @@
  * - **7.0.51** (2026-11) — a shell search splits on `|`, `;` and `&&` only
  *   outside quotes, so `grep -E "a|b"` spends grep's budget, not
  *   run_command's; `2>file`, `&>file` and `>>file` count as writes (#425).
- *   PATCH. 572 Lite-300 runs reclassify 2,902 calls; eval on the PR.
+ *   PATCH. 572 Lite-300 runs reclassify 2,902 calls; canary (134 budget-hit
+ *   tasks, 6 models): runs refused by run_command 69→55 (19-5 paired).
+ * - **7.0.50** (2026-11) — a thinking-only turn (no reply, no tool call) whose
+ *   thinking is long (1500+ chars) or holds a code fence is held back from the
+ *   reply while tools are offered, and the model is re-prompted to act, at
+ *   most twice per run (`thinking-only` nudge, #506). PATCH. Canary
+ *   (qwen3.8:27b, the 71 Lite-300 empty-patch tasks): empty 63→27 (36-0
+ *   paired), resolve 1→14 (13-0), timeouts 2→5, wall 818→720 task-min.
  * - **7.0.49** (2026-11) — the completion gate waives findings it can't
  *   usefully demand: edits only to scratch-named scripts, and test demands
  *   once no command can run (`run_command`/`run_tests` spent or not offered);

@@ -43,7 +43,7 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 ### 7.0.51 — a quoted `|` no longer turns a shell search into a command (2026-11)
 
 PATCH: no mechanism in the scaffold descriptor is added, removed or
-re-defaulted. Comparable with 7.0.49, noting the patch.
+re-defaulted. Comparable with 7.0.50, noting the patch.
 
 - **What changed** (#425): `isShellSearch` splits a command on `&&`, `||`,
   `;` and `|` only outside quotes. `grep -E "foo|bar" src` used to split into
@@ -57,7 +57,35 @@ re-defaulted. Comparable with 7.0.49, noting the patch.
   runs hit the `run_command` or `grep` budget. The move cuts both ways: fewer
   `run_command` refusals, possibly more `grep` ones. The redirect change
   fires in 1 run.
-- **Measured:** pending, paired run on the budget-hit runs; results on the PR.
+- **Measured:** paired canary on the 134 budget-hit Lite-300 seed-11 tasks
+  over 6 models, off (main e7256938) vs treat. Runs refused by the
+  `run_command` budget 69 → 55 (19 off-only, 5 treat-only); refused
+  `run_command` calls 1,393 → 1,043. `grep` refusals rose 958 → 1,435 calls
+  (the searches moved there). Timeouts 46 → 34, empty patches 49 → 43,
+  resolved 18 → 16 (the 3 off-only resolves diverge on volatile tool
+  output). Results on #539.
+
+### 7.0.50 — a thinking-only turn is re-prompted, not taken as the reply (2026-11)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.49, noting the patch.
+
+- **What changed** (#506): a turn with thinking but no reply text and no tool
+  call used to have its thinking promoted to the reply. When tools are offered
+  and the thinking is 1500 characters or more, or holds a code fence, it is now
+  held back from the history, and the loop injects a `thinking-only` nudge
+  telling the model nothing ran and to act. At most two per run
+  (`MAX_THINKING_ONLY_REPROMPTS`). After that, and in runs with no tools,
+  the thinking is promoted as before.
+- **Eval impact:** fewer empty patches from thinking models that reason about
+  an edit without making it. In Lite-300, 40 of qwen3.8:27b's 44 empty patches
+  came from such turns. A run that used to end there now keeps working, so
+  some runs are longer.
+- **Measured:** canary on qwen3.8:27b, the 71 Lite-300 seed-11 tasks that
+  ended with an empty patch, off (main e7256938) vs treat. Empty patches
+  63 → 27 (36 tasks gained a patch, none lost one). Resolved 1 → 14 (13 gained,
+  none lost). Nudges 0 → 123 in 68 runs. Timeouts 2 → 5, `incomplete` endings
+  3 = 3, total task time 818 → 720 min. Results on #519.
 
 ### 7.0.49 — the completion gate waives demands it can't usefully make (2026-11)
 
