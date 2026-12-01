@@ -54,11 +54,11 @@ node_modules/**
 # '@huggingface/transformers'") and silently fall back to the file-level index.
 # vsce negations take precedence, so we re-include ONLY what the Node build
 # (dist/transformers.node.mjs) actually loads — not the 379 MB full tree.
+# Since transformers 4.3, npm hoists its dependencies to the top level.
 !node_modules/@huggingface/transformers/package.json
 !node_modules/@huggingface/transformers/dist/**
-!node_modules/@huggingface/transformers/node_modules/@huggingface/**
-!node_modules/@huggingface/transformers/node_modules/onnxruntime-common/**
-!node_modules/@huggingface/transformers/node_modules/flatbuffers/**
+!node_modules/@huggingface/jinja/**
+!node_modules/onnxruntime-common/**
 # onnxruntime-node: JS loader + native bindings. The npm package bundles all
 # platforms (darwin/linux/win32) in bin/. Re-including the whole bin/ tree
 # keeps a LOCAL `npm run package` working on any OS; the publish workflow
@@ -67,19 +67,22 @@ node_modules/**
 # negation in vsce 3.9 -- the GPU providers are prevented at install time via
 # ONNXRUNTIME_NODE_INSTALL=skip and asserted by verify-package, not ignored.)
 # Skips onnxruntime-web (browser/WASM, not imported by the node build).
-!node_modules/@huggingface/transformers/node_modules/onnxruntime-node/package.json
-!node_modules/@huggingface/transformers/node_modules/onnxruntime-node/dist/**
-!node_modules/@huggingface/transformers/node_modules/onnxruntime-node/lib/**
-!node_modules/@huggingface/transformers/node_modules/onnxruntime-node/script/**
-!node_modules/@huggingface/transformers/node_modules/onnxruntime-node/bin/**
+!node_modules/onnxruntime-node/package.json
+!node_modules/onnxruntime-node/dist/**
+!node_modules/onnxruntime-node/lib/**
+!node_modules/onnxruntime-node/script/**
+!node_modules/onnxruntime-node/bin/**
 # top-level tokenizers (imported by the node build).
 !node_modules/@huggingface/tokenizers/**
 # sharp — statically imported by transformers.node.mjs (even for text), so it must
 # load. @img holds sharp's native binaries and npm installs ONLY the build host's
 # platform, so the .vsix is platform-specific for sharp — publish per-platform via
 # `vsce package --target <platform>` (see .github/workflows/publish.yml).
-!node_modules/@huggingface/transformers/node_modules/sharp/**
-!node_modules/@img/**
+# Native packages only: sharp 0.35 also installs @img/sharp-wasm32 (9 MB), which
+# Node never loads when the native binary is present.
+!node_modules/sharp/**
+!node_modules/@img/colour/**
+!node_modules/@img/sharp-*-*/**
 !node_modules/detect-libc/**
 !node_modules/semver/**
 .gitignore
