@@ -58,3 +58,15 @@ are stamped with it, and runs are compared by it.
 - **An eval-pending PR** adds the bump as its last commit once the results
   are posted, so the evaluated commit and the merged behavior are the same.
   If another bump merges first, take the next number.
+
+## Making and reviewing changes
+
+- Size a change by the "smallest complete change" rules in
+  [CONTRIBUTING.md](CONTRIBUTING.md#the-coding-loop): scope first, then the
+  first option that fully works.
+- A review reads the code the change touches, not just the diff: callers of
+  any changed function, and the files that use a renamed or reshaped value.
+  Each finding says what the code does, what goes wrong and when, the fix,
+  and what happens if it isn't fixed.
+- End every report on a change with what you skipped or didn't check, and
+  any risk that's left.
