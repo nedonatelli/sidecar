@@ -121,7 +121,7 @@ function isContentBlock(v: unknown): boolean {
   }
 }
 
-function isChatMessage(v: unknown): v is ChatMessage {
+export function isChatMessage(v: unknown): v is ChatMessage {
   if (!isRecord(v)) return false;
   if (v.role !== 'user' && v.role !== 'assistant') return false;
   return typeof v.content === 'string' || (Array.isArray(v.content) && v.content.every(isContentBlock));

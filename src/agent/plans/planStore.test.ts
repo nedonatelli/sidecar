@@ -23,6 +23,8 @@ function makeCheckpoint(overrides: Partial<PlanCheckpoint> = {}): PlanCheckpoint
     runId: 'run-abc-123',
     createdAt: 1_000_000,
     updatedAt: 1_001_000,
+    // Written by this VS Code install (the vscode mock's env.machineId).
+    machineId: 'test-machine-id',
     ...overrides,
   };
 }
@@ -117,6 +119,41 @@ describe('PlanStore — clear / exists', () => {
     expect(await store.exists()).toBe(true);
     await store.clear();
     expect(await store.exists()).toBe(false);
+  });
+});
+
+// The checkpoint lives in the workspace, so a cloned repository can ship one.
+// Resuming it would replay a conversation someone else wrote, and a future
+// timestamp kept it past the 24-hour age check.
+describe('PlanStore — only checkpoints from this install load', () => {
+  it('ignores a checkpoint written by another install', async () => {
+    const store = new PlanStore(makeSidecarDir(makeCheckpoint({ machineId: 'someone-else' })) as never);
+    expect(await store.load()).toBeNull();
+    expect(await store.exists()).toBe(false);
+  });
+
+  it('ignores a checkpoint with no machine id', async () => {
+    const { machineId: _omit, ...unstamped } = makeCheckpoint();
+    expect(await new PlanStore(makeSidecarDir(unstamped) as never).load()).toBeNull();
+  });
+
+  it('ignores a checkpoint dated in the future', async () => {
+    const future = makeCheckpoint({ updatedAt: Date.now() + 365 * 24 * 60 * 60 * 1000 });
+    expect(await new PlanStore(makeSidecarDir(future) as never).load()).toBeNull();
+  });
+
+  it('ignores a checkpoint whose messages are not chat messages', async () => {
+    const bad = { ...makeCheckpoint(), messages: { role: 'user', content: 'x' } };
+    expect(await new PlanStore(makeSidecarDir(bad) as never).load()).toBeNull();
+    const badRole = makeCheckpoint({ messages: [{ role: 'system', content: 'x' } as never] });
+    expect(await new PlanStore(makeSidecarDir(badRole) as never).load()).toBeNull();
+  });
+
+  it('stamps what it saves with the id of this install', async () => {
+    const dir = makeSidecarDir();
+    const { machineId: _omit, ...unstamped } = makeCheckpoint();
+    await new PlanStore(dir as never).save(unstamped);
+    expect((dir.writeJson.mock.calls[0][1] as PlanCheckpoint).machineId).toBe('test-machine-id');
   });
 });
 
