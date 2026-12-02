@@ -6,6 +6,9 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **Your own hooks keep running when you block a workspace's hooks.** Choosing Block (or closing the
+  prompt) for a repository's `sidecar.hooks` also stopped the hooks in your user settings. Now only
+  the workspace's hooks are skipped.
 - **The "Reload the window" message no longer comes back after every reload**
   ([#544](https://github.com/nedonatelli/sidecar/issues/544)). Once you allowed a workspace's SideCar
   settings, each reload restored that choice and asked you to reload again. A restored choice is
