@@ -437,6 +437,33 @@ const ENV_CONFIG_OVERRIDES = (() => {
 })();
 
 /**
+ * Settings the backends read from the global config at request time, never from
+ * the run's `config`. Overriding one per case, or through
+ * SIDECAR_EVAL_CONFIG_OVERRIDES, changed nothing in the request while the
+ * trajectory recorded it as applied: the ablation and arms runs "paired" their
+ * arms on `agentSeed` this way and sent no seed at all. Each maps to what to use
+ * instead.
+ */
+const BACKEND_READS_GLOBALLY: Readonly<Record<string, string>> = {
+  agentSeed: 'set SIDECAR_AGENT_SEED',
+  ollamaNumCtx: 'set SIDECAR_OLLAMA_NUM_CTX',
+  ollamaDisableThinking: 'set SIDECAR_DISABLE_THINKING=true',
+  agentTemperature: 'there is no per-run override',
+  maxOutputTokens: 'there is no per-run override',
+};
+
+/** Throws when `overrides` sets a key the backend would silently ignore. */
+export function assertOverridesReachBackend(overrides: object | null | undefined, source: string): void {
+  const ignored = Object.keys(overrides ?? {}).filter((k) => Object.hasOwn(BACKEND_READS_GLOBALLY, k));
+  if (ignored.length === 0) return;
+  throw new Error(
+    `${source} sets ${ignored.map((k) => `${k} (${BACKEND_READS_GLOBALLY[k]})`).join(', ')}: ` +
+      'the backend reads these from the global config, so the override would be recorded but never sent',
+  );
+}
+assertOverridesReachBackend(ENV_CONFIG_OVERRIDES, 'SIDECAR_EVAL_CONFIG_OVERRIDES');
+
+/**
  * The run-level config a case executes under, minus the case's own overrides.
  *
  * Built here rather than by the caller so provenance is described by the same
@@ -602,6 +629,7 @@ export async function runAgentCase(
   timeoutMsOrOpts?: number,
   modelOverride?: string,
 ): Promise<AgentCaseResult> {
+  assertOverridesReachBackend(evalCase.configOverrides, `case ${evalCase.id} configOverrides`);
   const timeoutMs = timeoutMsOrOpts ?? DEFAULT_CASE_TIMEOUT_MS;
   const start = Date.now();
   const suspendWatch = startSuspendWatch(); // #259
