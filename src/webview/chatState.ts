@@ -382,28 +382,28 @@ export class ChatState {
 
   /**
    * Trim in-memory history when it exceeds size bounds.
-   * Drops oldest message pairs (preserving user/assistant pairing)
-   * until both message count and character size are within limits.
+   * Drops the oldest messages until both message count and character size
+   * are within limits, then starts the history at a user turn. Never cuts
+   * into the newest turn: a single run longer than the limits is kept whole.
    */
   trimHistory(): void {
-    // Trim by message count
-    while (this.messages.length > MAX_HISTORY_MESSAGES) {
-      this.messages.shift();
+    if (this.messages.length === 0) return;
+    let lastStart = this.messages.length - 1;
+    while (lastStart >= 0 && !isTurnStart(this.messages[lastStart])) lastStart--;
+    // Trim by message count, then by total character size.
+    let cut = Math.max(0, this.messages.length - MAX_HISTORY_MESSAGES);
+    let totalChars = this.messages.slice(cut).reduce((sum, m) => sum + historyLength(m.content), 0);
+    while (totalChars > MAX_HISTORY_CHARS && this.messages.length - cut > 2) {
+      totalChars -= historyLength(this.messages[cut++].content);
     }
-
-    // Trim by total character size
-    let totalChars = this.messages.reduce((sum, m) => sum + historyLength(m.content), 0);
-    while (totalChars > MAX_HISTORY_CHARS && this.messages.length > 2) {
-      const removed = this.messages.shift()!;
-      totalChars -= historyLength(removed.content);
-    }
-
     // Start at a user turn. Cutting one message at a time could leave a
     // tool_result whose tool_use was dropped at the front; OpenAI-compatible
     // APIs reject that orphan with a 400 on every later turn.
-    while (this.messages.length > 1 && !isTurnStart(this.messages[0])) {
-      this.messages.shift();
-    }
+    while (cut < this.messages.length - 1 && !isTurnStart(this.messages[cut])) cut++;
+    // One prompt followed by 100+ tool rounds has no turn start after the cut:
+    // keep that run from its prompt instead of reducing it to its last message.
+    if (lastStart >= 0 && !isTurnStart(this.messages[cut])) cut = lastStart;
+    this.messages.splice(0, cut);
   }
 
   /** Monotonically increasing generation counter, bumped on each clearChat. */

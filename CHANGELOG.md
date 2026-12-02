@@ -6,6 +6,10 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **A long agent run no longer wipes the chat history.** When one request led to more than about 100
+  tool calls, trimming the history to its size limit removed the request itself and then everything
+  but the last message, and autosave saved that over the session. The newest request and its run are
+  now always kept whole.
 - **The "Reload the window" message no longer comes back after every reload**
   ([#544](https://github.com/nedonatelli/sidecar/issues/544)). Once you allowed a workspace's SideCar
   settings, each reload restored that choice and asked you to reload again. A restored choice is
