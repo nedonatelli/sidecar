@@ -10,7 +10,15 @@ import type { ConnectionProfile } from './provider.js';
  * up, and every connection went out with no password.
  */
 export function dbPasswordKey(profile: Pick<ConnectionProfile, 'id' | 'secretKey'>): string {
-  return profile.secretKey || `sidecar.dbPassword.${profile.id}`;
+  const derived = `sidecar.dbPassword.${profile.id}`;
+  const named = profile.secretKey;
+  if (!named) return derived;
+  // SecretStorage is shared by everything SideCar stores, and its own secrets
+  // (the API keys, the Hugging Face token) are all named `sidecar.*`. A
+  // profile may pick any other name, but not one of those, or connecting
+  // would send that secret to the database host as the password.
+  if (named.startsWith('sidecar.') && !named.startsWith('sidecar.dbPassword.')) return derived;
+  return named;
 }
 
 /** The stored password for a profile, or undefined when none is stored. */
