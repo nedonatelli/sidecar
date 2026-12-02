@@ -6,6 +6,10 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **A database profile's `secretKey` can no longer name one of SideCar's own secrets.** A profile
+  could set `secretKey` to `sidecar.apiKey` (or another `sidecar.*` secret), and connecting then sent
+  that secret to the database host as the password. Such a name now falls back to the profile's own
+  password key, `sidecar.dbPassword.<id>`; other names work as before.
 - **The agent no longer reads a repository's git config.** `read_file` now treats `.git/config` (and a
   submodule's config under `.git/modules/`) like other credential files, since a clone made with a
   token in its URL keeps the token there.
