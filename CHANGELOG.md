@@ -6,6 +6,10 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **Installing a NoSQL MCP server no longer copies the open workspace's MCP servers into your user
+  settings.** The install read the merged server list, which includes any servers the workspace's own
+  settings define, and saved all of it to user settings. It now adds the new server to your user-level
+  list only.
 - **The Gemini model list keeps your key out of URLs and away from Google when you use a gateway.**
   Listing models always called Google with the key in the URL, even with a gateway or proxy base URL
   (such as LiteLLM) whose key is the gateway's. Google is now called only when the base URL is
