@@ -92,14 +92,22 @@ describe.skipIf(!backend)('llm-eval :: whole-harness arms', () => {
             configOverrides: {
               ...evalCase.configOverrides,
               ...arm.config,
-              // COMMON RANDOM NUMBERS: all three arms of a (case, rep) share a seed,
-              // so they diverge from the same roll of the dice. The arms still differ
-              // — different prompts ARE the treatment — but the model's mood cancels,
-              // which is most of the variance on a stochastic local model.
-              agentSeed: SEED_BASE + rep,
             } as AgentEvalCase['configOverrides'],
           };
-          const result = await runAgentCase(cased, backend!);
+          // COMMON RANDOM NUMBERS: all three arms of a (case, rep) share a seed,
+          // so they diverge from the same roll of the dice. The arms still differ
+          // — different prompts ARE the treatment — but the model's mood cancels,
+          // which is most of the variance on a stochastic local model. The seed
+          // goes through the env: the backend never reads it from the case config.
+          const prevSeed = process.env.SIDECAR_AGENT_SEED;
+          process.env.SIDECAR_AGENT_SEED = String(SEED_BASE + rep);
+          let result: Awaited<ReturnType<typeof runAgentCase>>;
+          try {
+            result = await runAgentCase(cased, backend!);
+          } finally {
+            if (prevSeed === undefined) delete process.env.SIDECAR_AGENT_SEED;
+            else process.env.SIDECAR_AGENT_SEED = prevSeed;
+          }
           runs.push({ arm: arm.name, caseId: evalCase.id, rep, passed: result.passed });
         });
       }
