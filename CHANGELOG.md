@@ -6,6 +6,58 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **An imported handoff file is screened before it becomes your chat.** Importing a handoff loaded its
+  conversation exactly as written, and the check that marks external text as untrusted data runs only
+  when a tool result is first produced. Imported tool results are now marked as untrusted data, and
+  imported text that reads as instructions is marked the same way.
+- **"Resume interrupted task?" only offers tasks interrupted on this machine.** The crash-resume file
+  lives in the workspace, so a cloned repository could contain one and SideCar would offer to resume
+  it. Checkpoints now record which VS Code install wrote them and are offered only there; a
+  checkpoint dated in the future or with malformed messages is ignored. A task interrupted before
+  this update won't be offered for resume once.
+- **Installing a NoSQL MCP server no longer copies the open workspace's MCP servers into your user
+  settings.** The install read the merged server list, which includes any servers the workspace's own
+  settings define, and saved all of it to user settings. It now adds the new server to your user-level
+  list only.
+- **The Gemini model list keeps your key out of URLs and away from Google when you use a gateway.**
+  Listing models always called Google with the key in the URL, even with a gateway or proxy base URL
+  (such as LiteLLM) whose key is the gateway's. Google is now called only when the base URL is
+  Google's, with the key in a header; behind a gateway the list comes from the gateway.
+- **An MCP tool's output stays inside its untrusted-output markers.** MCP results are wrapped in
+  `<mcp_tool_output â€¦ trust="untrusted">` tags so the model treats them as data. A result that itself
+  contained `</mcp_tool_output>` ended the block early, and the rest read as if it came from outside
+  it. Those tags inside a result are now escaped; the rest of the text is unchanged.
+- **A database profile's `secretKey` can no longer name one of SideCar's own secrets.** A profile
+  could set `secretKey` to `sidecar.apiKey` (or another `sidecar.*` secret), and connecting then sent
+  that secret to the database host as the password. Such a name now falls back to the profile's own
+  password key, `sidecar.dbPassword.<id>`; other names work as before.
+- **Pinned Memory accepts only workspace files, and never a credential file.** A pin's content is
+  saved in `.sidecar/pins.json`, which is committed with the project, and added to every prompt, but
+  any path could be pinned, including `.env` or a file outside the workspace such as
+  `~/.aws/credentials`. The pin commands now refuse those with a message, and a refresh skips any
+  such entry already in `pins.json`.
+- **Issues from a connected tracker are screened before they reach the model.** With an issue
+  provider set up (`sidecar.contextProviders`), issue titles and bodies went into the system prompt as
+  written. An issue whose text reads as instructions to the model is now marked as untrusted data, as
+  retrieved documents already are. Ordinary issues appear as before.
+- **Inline completions skip credential files.** With `sidecar.enableInlineCompletions` on, typing in a
+  `.env`, key or certificate file sent the text around the cursor to the completion model. Those
+  files are already kept out of chat context and the agent's reads; completions now skip them too.
+- **A `toolPermissions` rule on an MCP tool now also applies through `delegate_to_mcp`.** The
+  delegation looked the tool up as `mcp_<server>_<tool>` built from the raw names, but the tool list
+  shows a cleaned-up name when a server or tool name contains characters such as `.`, `/` or spaces,
+  is very long, or collides with another. A rule written against the name you see now matches.
+- **The agent no longer reads a repository's git config.** `read_file` now treats `.git/config` (and a
+  submodule's config under `.git/modules/`) like other credential files, since a clone made with a
+  token in its URL keeps the token there.
+- **A research project is always saved back to its own folder.** Updating a project (adding a
+  hypothesis, changing its status, logging an experiment) saved `project.yaml` to the folder named by
+  the slug inside the file rather than the folder it was loaded from. The two now always match.
+- **SideCar's crash-resume file and run history are no longer committed.** `.sidecar/plans/active.json`,
+  which holds the current conversation while a task runs, and `.sidecar/history.db` were missing from
+  the `.gitignore` SideCar writes in `.sidecar/`. Both are now listed, and are added to an existing
+  `.gitignore` that lacks them. If either is already tracked in your repository, remove it with
+  `git rm --cached`.
 - **Your own hooks keep running when you block a workspace's hooks.** Choosing Block (or closing the
   prompt) for a repository's `sidecar.hooks` also stopped the hooks in your user settings. Now only
   the workspace's hooks are skipped.

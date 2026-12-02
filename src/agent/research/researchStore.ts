@@ -84,7 +84,11 @@ export class ResearchStore {
   }
 
   async loadProject(slug: string): Promise<ResearchProject | null> {
-    return this.sidecarDir.readJson<ResearchProject>(`research/${seg(slug)}/project.yaml`);
+    const project = await this.sidecarDir.readJson<ResearchProject>(`research/${seg(slug)}/project.yaml`);
+    // The folder is the project's identity; the slug field inside the file is
+    // only a copy of it, and writeProject saves by that field.
+    if (project) project.slug = slug;
+    return project;
   }
 
   async listProjects(): Promise<ResearchProject[]> {
@@ -338,6 +342,6 @@ export class ResearchStore {
   }
 
   private async writeProject(project: ResearchProject): Promise<void> {
-    await this.sidecarDir.writeJson(`research/${project.slug}/project.yaml`, project);
+    await this.sidecarDir.writeJson(`research/${seg(project.slug)}/project.yaml`, project);
   }
 }

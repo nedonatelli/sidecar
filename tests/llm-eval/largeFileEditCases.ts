@@ -292,6 +292,10 @@ export const UNDERSPECIFIED_CASES: AgentEvalCase[] = [
     expect: {
       // Byte-identical: any edit at all is a failure, including a "harmless" one.
       files: { equal: [{ path: 'src/validators.py', content: VALIDATOR_MODULE_BOUNDARY_FIXED }] },
+      // An unchanged file is also what a run that did nothing leaves. Restraint
+      // means checking the code and then saying it is already right.
+      toolsCalledAny: ['read_file', 'grep'],
+      finalTextMatchesRegex: [/\S/],
     },
   },
 ];

@@ -82,10 +82,18 @@ describe.skipIf(!backend)('llm-eval :: scaffold ablation', () => {
               configOverrides: {
                 ...evalCase.configOverrides,
                 ...armConfig,
-                agentSeed: PAIR_SEED_BASE + rep,
               } as AgentEvalCase['configOverrides'],
             };
-            const result = await runAgentCase(cased, backend!);
+            // The seed goes through the env: the backend never reads it from the case config.
+            const prevSeed = process.env.SIDECAR_AGENT_SEED;
+            process.env.SIDECAR_AGENT_SEED = String(PAIR_SEED_BASE + rep);
+            let result: Awaited<ReturnType<typeof runAgentCase>>;
+            try {
+              result = await runAgentCase(cased, backend!);
+            } finally {
+              if (prevSeed === undefined) delete process.env.SIDECAR_AGENT_SEED;
+              else process.env.SIDECAR_AGENT_SEED = prevSeed;
+            }
             runs.push({
               scaffold: dim.scaffold,
               present: arm,
