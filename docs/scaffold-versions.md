@@ -40,6 +40,18 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 7.0.53 — read_file refuses a repository's git config (2026-12)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.52, noting the patch.
+
+- **What changed**: `isSensitiveFile` also matches `.git/config` and
+  `.git/modules/<name>/config` by path, so read_file answers with the
+  credential-file warning instead of the contents. A clone made with a token
+  in its URL, or a CI checkout, keeps that token there.
+- **Eval impact:** none measured. No read_file call on either path appears in
+  any recorded SWE or agent-eval run.
+
 ### 7.0.52 — no scratch cleanup in a shadow run (2026-12)
 
 PATCH: no mechanism in the scaffold descriptor is added, removed or
