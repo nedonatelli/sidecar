@@ -6,6 +6,10 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **Installing a NoSQL MCP server no longer copies the open workspace's MCP servers into your user
+  settings.** The install read the merged server list, which includes any servers the workspace's own
+  settings define, and saved all of it to user settings. It now adds the new server to your user-level
+  list only.
 - **The agent no longer reads a repository's git config.** `read_file` now treats `.git/config` (and a
   submodule's config under `.git/modules/`) like other credential files, since a clone made with a
   token in its URL keeps the token there.
