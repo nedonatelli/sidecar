@@ -6,6 +6,10 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **An imported handoff file is screened before it becomes your chat.** Importing a handoff loaded its
+  conversation exactly as written, and the check that marks external text as untrusted data runs only
+  when a tool result is first produced. Imported tool results are now marked as untrusted data, and
+  imported text that reads as instructions is marked the same way.
 - **A `toolPermissions` rule on an MCP tool now also applies through `delegate_to_mcp`.** The
   delegation looked the tool up as `mcp_<server>_<tool>` built from the raw names, but the tool list
   shows a cleaned-up name when a server or tool name contains characters such as `.`, `/` or spaces,

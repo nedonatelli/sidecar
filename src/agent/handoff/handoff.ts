@@ -1,5 +1,6 @@
 import type { ChatMessage } from '../../ollama/types.js';
 import { serializeContent, getContentText } from '../../ollama/types.js';
+import { neutralizeInjections, fenceContent, isFenced } from '../injectionGuard.js';
 
 export interface HandoffBundle {
   version: 1;
@@ -70,6 +71,32 @@ export function parseBundle(raw: string): ParseResult {
   }
 
   return { ok: true, bundle: parsed as HandoffBundle };
+}
+
+const IMPORT_LABEL = 'an imported handoff file';
+
+/**
+ * Messages from a handoff file, made safe to load as this chat's history. The
+ * file comes from someone else, and the injection screen runs only when a
+ * tool result is first produced, so nothing in an imported conversation had
+ * passed it here. Every tool result is fenced as untrusted data (it was
+ * external output where it was produced too), and text that reads as
+ * instructions is fenced the way retrieved documents are.
+ */
+export function screenImportedMessages(messages: ChatMessage[]): ChatMessage[] {
+  return messages.map((m) => {
+    if (typeof m.content === 'string') return { ...m, content: neutralizeInjections(m.content, IMPORT_LABEL).text };
+    return {
+      ...m,
+      content: m.content.map((b) => {
+        if (b.type === 'text') return { ...b, text: neutralizeInjections(b.text, IMPORT_LABEL).text };
+        if (b.type === 'tool_result' && !isFenced(b.content)) {
+          return { ...b, content: fenceContent(b.content, `${IMPORT_LABEL} (tool result)`) };
+        }
+        return b;
+      }),
+    };
+  });
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
