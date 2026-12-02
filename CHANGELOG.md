@@ -6,6 +6,10 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **An MCP tool's output stays inside its untrusted-output markers.** MCP results are wrapped in
+  `<mcp_tool_output â€¦ trust="untrusted">` tags so the model treats them as data. A result that itself
+  contained `</mcp_tool_output>` ended the block early, and the rest read as if it came from outside
+  it. Those tags inside a result are now escaped; the rest of the text is unchanged.
 - **A database profile's `secretKey` can no longer name one of SideCar's own secrets.** A profile
   could set `secretKey` to `sidecar.apiKey` (or another `sidecar.*` secret), and connecting then sent
   that secret to the database host as the password. Such a name now falls back to the profile's own
