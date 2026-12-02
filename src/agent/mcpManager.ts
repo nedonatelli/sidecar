@@ -703,6 +703,20 @@ export class MCPManager {
     return this.connections.some((c) => c.name === name && c.status === 'connected');
   }
 
+  /**
+   * The catalog name (`mcp_<server>_<tool>` after `qualifyToolName`'s
+   * sanitizing, truncation and collision suffix) of a server's tool, given its
+   * bare name. Null when the server or tool is unknown. Anything that looks up
+   * a per-tool rule, such as `sidecar.toolPermissions`, must use this name:
+   * rebuilding it from the raw names misses every one `qualifyToolName` changed.
+   */
+  qualifiedToolName(serverName: string, bareTool: string): string | null {
+    const conn = this.connections.find((c) => c.name === serverName);
+    if (!conn) return null;
+    for (const [qualified, bare] of conn.bareToolName) if (bare === bareTool) return qualified;
+    return null;
+  }
+
   /** List tool names exposed by a specific server (bare names, no `mcp_` prefix). */
   getServerToolNames(serverName: string): string[] {
     const conn = this.connections.find((c) => c.name === serverName);

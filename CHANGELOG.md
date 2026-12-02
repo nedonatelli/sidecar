@@ -6,6 +6,10 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **A `toolPermissions` rule on an MCP tool now also applies through `delegate_to_mcp`.** The
+  delegation looked the tool up as `mcp_<server>_<tool>` built from the raw names, but the tool list
+  shows a cleaned-up name when a server or tool name contains characters such as `.`, `/` or spaces,
+  is very long, or collides with another. A rule written against the name you see now matches.
 - **The agent no longer reads a repository's git config.** `read_file` now treats `.git/config` (and a
   submodule's config under `.git/modules/`) like other credential files, since a clone made with a
   token in its URL keeps the token there.
