@@ -6,6 +6,10 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **The "Reload the window" message no longer comes back after every reload**
+  ([#544](https://github.com/nedonatelli/sidecar/issues/544)). Once you allowed a workspace's SideCar
+  settings, each reload restored that choice and asked you to reload again. A restored choice is
+  already in effect when SideCar starts, so it no longer asks.
 - **Files the agent writes in a shadow workspace are no longer deleted**
   ([#541](https://github.com/nedonatelli/sidecar/issues/541)). Scratch cleanup moved files that looked
   like throwaway scripts, such as a new `test_app.py`, out of the shadow's changes, and they were

@@ -148,6 +148,8 @@ interface SensitiveDecision {
 
 /** The decision covers only the exact values it was made for. */
 let sensitiveDecision: SensitiveDecision | null = null;
+/** Whether this session has checked yet. The first check runs at activation, before any config is read. */
+let sensitiveChecked = false;
 const fingerprintOf = (values: Record<string, unknown>) => JSON.stringify(values);
 const MEMENTO_KEY = 'sidecar.sensitiveWorkspaceTrust';
 
@@ -199,6 +201,8 @@ export async function ensureSensitiveWorkspaceSettingsTrust(memento?: {
   get<T>(key: string): T | undefined;
   update(key: string, value: unknown): Thenable<void>;
 }): Promise<boolean> {
+  const firstCheck = !sensitiveChecked;
+  sensitiveChecked = true;
   const values = sensitiveWorkspaceValues();
   const keys = Object.keys(values);
   if (keys.length === 0) return false;
@@ -208,7 +212,10 @@ export async function ensureSensitiveWorkspaceSettingsTrust(memento?: {
   const remembered = memento?.get<SensitiveDecision>(MEMENTO_KEY);
   if (remembered?.fingerprint === fingerprint) {
     sensitiveDecision = remembered;
-    return remembered.trusted;
+    // Restored at activation (synchronously, before any config read), nothing
+    // read the old value, so nothing changed: no reload prompt after a reload
+    // (#544). Restored later in the session, the allowed values are new to it.
+    return remembered.trusted && !firstCheck;
   }
 
   const choice = await window.showWarningMessage(
@@ -229,4 +236,5 @@ export async function ensureSensitiveWorkspaceSettingsTrust(memento?: {
 export function resetWorkspaceTrust(): void {
   trustDecisions.clear();
   sensitiveDecision = null;
+  sensitiveChecked = false;
 }
