@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { delegateToMcp, resolveTaskTool, mcpDelegateTools } from './mcpDelegate.js';
+import { delegateToMcp, delegatedMcpToolName, resolveTaskTool, mcpDelegateTools } from './mcpDelegate.js';
 import type { ToolExecutorContext } from './shared.js';
 
 // ---------------------------------------------------------------------------
@@ -24,11 +24,14 @@ function makeMcpManager(opts: {
   callResult?: string;
   callThrows?: Error;
   serverNames?: string[];
+  /** Catalog names by bare tool name, when the catalog changed one. */
+  qualified?: Record<string, string>;
 }) {
   return {
     isServerConnected: vi.fn(() => opts.connected ?? true),
     getServerNames: vi.fn(() => opts.serverNames ?? ['math-engine']),
     getServerToolNames: vi.fn(() => opts.toolNames ?? ['run_task']),
+    qualifiedToolName: vi.fn((s: string, t: string) => opts.qualified?.[t] ?? `mcp_${s}_${t}`),
     callServerTool: vi.fn(async () => {
       if (opts.callThrows) throw opts.callThrows;
       return opts.callResult ?? 'task result';
@@ -233,6 +236,7 @@ describe('delegateToMcp — timeout and abort', () => {
       isServerConnected: vi.fn(() => true),
       getServerNames: vi.fn(() => ['math-engine']),
       getServerToolNames: vi.fn(() => ['run_task']),
+      qualifiedToolName: vi.fn((s: string, t: string) => `mcp_${s}_${t}`),
       callServerTool: vi.fn(() => new Promise(() => {})),
     };
     const ctx = makeContext(mgr as never);
@@ -253,6 +257,7 @@ describe('delegateToMcp — timeout and abort', () => {
       isServerConnected: vi.fn(() => true),
       getServerNames: vi.fn(() => ['math-engine']),
       getServerToolNames: vi.fn(() => ['run_task']),
+      qualifiedToolName: vi.fn((s: string, t: string) => `mcp_${s}_${t}`),
       callServerTool: vi.fn(() => new Promise(() => {})),
     };
     const ctx: ReturnType<typeof makeContext> = {
@@ -288,5 +293,25 @@ describe('delegate_to_mcp policy', () => {
     };
     await expect(delegateToMcp({ server: 'math-engine', task: 'x' }, ctx)).rejects.toThrow(/denied/);
     expect(mgr.callServerTool).not.toHaveBeenCalled();
+  });
+
+  // The catalog sanitizes, truncates and de-duplicates MCP tool names, and the
+  // user's rule is written against the name the catalog shows. Rebuilding the
+  // name from the raw server and tool missed the rule for `ctx.io`.
+  it('applies a deny written against the catalog name when the server name has a dot', async () => {
+    const mgr = makeMcpManager({ toolNames: ['run'], qualified: { run: 'mcp_ctx_io_run' } });
+    const ctx: ToolExecutorContext = {
+      config: {
+        mcpDelegationEnabled: true,
+        mcpDelegationAllowedServers: [],
+        toolPermissions: { mcp_ctx_io_run: 'deny' },
+      } as never,
+      mcpManager: mgr as never,
+    };
+    await expect(delegateToMcp({ server: 'ctx.io', task: 'x', tool: 'run' }, ctx)).rejects.toThrow(
+      /"mcp_ctx_io_run" is denied/,
+    );
+    expect(mgr.callServerTool).not.toHaveBeenCalled();
+    expect(delegatedMcpToolName({ server: 'ctx.io', tool: 'run' }, mgr as never)).toBe('mcp_ctx_io_run');
   });
 });
