@@ -6,6 +6,9 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **Inline completions skip credential files.** With `sidecar.enableInlineCompletions` on, typing in a
+  `.env`, key or certificate file sent the text around the cursor to the completion model. Those
+  files are already kept out of chat context and the agent's reads; completions now skip them too.
 - **A `toolPermissions` rule on an MCP tool now also applies through `delegate_to_mcp`.** The
   delegation looked the tool up as `mcp_<server>_<tool>` built from the raw names, but the tool list
   shows a cleaned-up name when a server or tool name contains characters such as `.`, `/` or spaces,
