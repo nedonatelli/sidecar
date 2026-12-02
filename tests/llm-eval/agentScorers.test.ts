@@ -151,3 +151,31 @@ describe('either tracked write tool satisfies the route checks', () => {
     expect(r.failures).toEqual([]);
   });
 });
+
+// A file the case says to leave alone was compared only when it existed both
+// before and after, so `rm package.json` passed a "config untouched" check.
+describe('files.notModified', () => {
+  const probe = (workspaceAfter: Record<string, string>) =>
+    scoreAgentCase(
+      { ...caseWith({ files: { notModified: ['package.json'] } }), workspace: { 'package.json': '{}', 'a.ts': 'x' } },
+      { trajectory: [], finalText: '', workspaceAfter, durationMs: 1, iterationsUsed: 1 },
+    );
+
+  it('passes when the file is unchanged', () => {
+    expect(probe({ 'package.json': '{}', 'a.ts': 'y' }).passed).toBe(true);
+  });
+
+  it('fails when the file changed', () => {
+    expect(probe({ 'package.json': '{"a":1}', 'a.ts': 'x' }).failures).toEqual([
+      'files.notModified: "package.json" was modified by the agent',
+    ]);
+  });
+
+  it('fails when the file was deleted', () => {
+    expect(probe({ 'a.ts': 'y' }).failures).toEqual(['files.notModified: "package.json" was deleted by the agent']);
+  });
+
+  it('does not blame the agent when the snapshot came back empty', () => {
+    expect(probe({}).failures).toEqual([]);
+  });
+});
