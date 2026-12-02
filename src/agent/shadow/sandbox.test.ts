@@ -1,5 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { window } from 'vscode';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { PendingEditStore } from '../pendingEdits.js';
 
 // Mock the ShadowWorkspace module at load-time because vi.spyOn can't
 // replace a class constructor after the fact. Each test reconfigures
@@ -243,6 +247,80 @@ describe('runAgentLoopInSandbox', () => {
       expect(result.applied).toBe(false);
       expect(result.reason).toBe('rejected');
       expect(result.rejectedDiff).toContain('+nope');
+    });
+
+    // #540: Escape or a click away used to fall through to Reject, and autoCleanup removed the work.
+    it('keeps the shadow when the review is dismissed, and says where it is', async () => {
+      vi.spyOn(settings, 'getConfig').mockReturnValue({
+        shadowWorkspaceMode: 'always',
+        shadowWorkspaceAutoCleanup: true,
+      } as never);
+      vi.spyOn(shared, 'getRoot').mockReturnValue('/mock-workspace');
+      const { applyMock, disposeMock, fakeShadow } = stubShadow({ diff: 'diff --git a/foo b/foo\n+kept\n' });
+      vi.spyOn(loopModule, 'runAgentLoop').mockResolvedValue([] as never);
+      vi.spyOn(window, 'showQuickPick').mockResolvedValue(undefined as never);
+
+      const result = await runAgentLoopInSandbox({} as never, [], callbacks, new AbortController().signal, {});
+
+      expect(applyMock).not.toHaveBeenCalled();
+      expect(disposeMock).not.toHaveBeenCalled();
+      expect(result.reason).toBe('dismissed');
+      expect(textMessages.join('')).toContain(fakeShadow.path);
+    });
+
+    it('with reviewInPanel, puts each changed file in Pending Agent Changes instead of prompting', async () => {
+      vi.spyOn(settings, 'getConfig').mockReturnValue({
+        shadowWorkspaceMode: 'always',
+        shadowWorkspaceAutoCleanup: true,
+      } as never);
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sidecar-sandbox-review-'));
+      const mainRoot = path.join(tmp, 'main');
+      const shadowPath = path.join(tmp, 'shadow');
+      fs.mkdirSync(mainRoot);
+      fs.mkdirSync(shadowPath);
+      fs.writeFileSync(path.join(mainRoot, 'a.py'), 'old\n');
+      fs.writeFileSync(path.join(shadowPath, 'a.py'), 'new\n');
+      fs.writeFileSync(path.join(shadowPath, 'test_a.py'), 'def test_a(): ...\n');
+      try {
+        vi.spyOn(shared, 'getRoot').mockReturnValue(mainRoot);
+        const { applyMock, disposeMock, fakeShadow } = stubShadow({ diff: 'diff --git a/a.py b/a.py\n+new\n' });
+        Object.assign(fakeShadow, {
+          path: shadowPath,
+          mainRoot,
+          changedFiles: vi.fn().mockResolvedValue([
+            { path: 'a.py', status: 'M' },
+            { path: 'test_a.py', status: 'A' },
+          ]),
+        });
+        vi.spyOn(loopModule, 'runAgentLoop').mockResolvedValue([] as never);
+        const pick = vi.spyOn(window, 'showQuickPick');
+        const pendingEdits = new PendingEditStore();
+
+        const result = await runAgentLoopInSandbox(
+          {} as never,
+          [],
+          callbacks,
+          new AbortController().signal,
+          { pendingEdits },
+          { reviewInPanel: true },
+        );
+
+        expect(pick).not.toHaveBeenCalled();
+        expect(applyMock).not.toHaveBeenCalled();
+        expect(result.reason).toBe('pending-review');
+        expect(pendingEdits.get(path.resolve(mainRoot, 'a.py'))).toMatchObject({
+          originalContent: 'old\n',
+          newContent: 'new\n',
+        });
+        expect(pendingEdits.get(path.resolve(mainRoot, 'test_a.py'))).toMatchObject({
+          originalContent: null,
+          newContent: 'def test_a(): ...\n',
+        });
+        // The store holds the content, so the worktree can go.
+        expect(disposeMock).toHaveBeenCalledOnce();
+      } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+      }
     });
 
     it('reports apply-failed when applyToMain throws (conflict) and preserves the diff', async () => {

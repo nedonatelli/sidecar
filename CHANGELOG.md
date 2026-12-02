@@ -6,6 +6,12 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **Shadow workspace changes are reviewed file by file**
+  ([#540](https://github.com/nedonatelli/sidecar/issues/540)). A chat run in a shadow workspace used to
+  end with an Accept/Reject prompt that showed only counts, and closing that prompt discarded the
+  run's work. Its changes now go to Pending Agent Changes, with a diff, accept and discard for each
+  file. A change that can't be shown as text (a binary file) still uses the prompt, and closing it
+  now keeps the shadow and says where it is.
 - **The "Reload the window" message no longer comes back after every reload**
   ([#544](https://github.com/nedonatelli/sidecar/issues/544)). Once you allowed a workspace's SideCar
   settings, each reload restored that choice and asked you to reload again. A restored choice is
