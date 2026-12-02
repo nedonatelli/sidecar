@@ -6,6 +6,10 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **A long agent run no longer wipes the chat history.** When one request led to more than about 100
+  tool calls, trimming the history to its size limit removed the request itself and then everything
+  but the last message, and autosave saved that over the session. The newest request and its run are
+  now always kept whole.
 - **Auto Mode asks before opening a pull request, and only after a task succeeded.** With
   `sidecar.autoMode.autoOpenPR` on, a session that ended as completed pushed the branch and opened a
   draft PR without asking, even when it had done nothing (no backlog, or every item failed). It now
