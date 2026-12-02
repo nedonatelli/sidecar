@@ -161,11 +161,18 @@ function collectFailures(
     }
   }
   if (expect.files?.notModified) {
+    // An empty snapshot means the snapshot itself failed (the harness falls
+    // back to {}), not that the agent deleted every file.
+    const snapshotTaken = Object.keys(run.workspaceAfter).length > 0;
     for (const p of expect.files.notModified) {
       const before = workspaceBefore?.[p];
       const after = run.workspaceAfter[p];
       if (before !== undefined && after !== undefined && after !== before) {
         out.push(`files.notModified: "${p}" was modified by the agent`);
+      } else if (before !== undefined && after === undefined && snapshotTaken) {
+        // Deleting a file the case says to leave alone used to pass: only a
+        // file present before and after was compared.
+        out.push(`files.notModified: "${p}" was deleted by the agent`);
       }
     }
   }
