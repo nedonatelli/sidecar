@@ -10,6 +10,22 @@ All notable changes to the SideCar extension will be documented in this file.
   could set `secretKey` to `sidecar.apiKey` (or another `sidecar.*` secret), and connecting then sent
   that secret to the database host as the password. Such a name now falls back to the profile's own
   password key, `sidecar.dbPassword.<id>`; other names work as before.
+- **Pinned Memory accepts only workspace files, and never a credential file.** A pin's content is
+  saved in `.sidecar/pins.json`, which is committed with the project, and added to every prompt, but
+  any path could be pinned, including `.env` or a file outside the workspace such as
+  `~/.aws/credentials`. The pin commands now refuse those with a message, and a refresh skips any
+  such entry already in `pins.json`.
+- **Issues from a connected tracker are screened before they reach the model.** With an issue
+  provider set up (`sidecar.contextProviders`), issue titles and bodies went into the system prompt as
+  written. An issue whose text reads as instructions to the model is now marked as untrusted data, as
+  retrieved documents already are. Ordinary issues appear as before.
+- **Inline completions skip credential files.** With `sidecar.enableInlineCompletions` on, typing in a
+  `.env`, key or certificate file sent the text around the cursor to the completion model. Those
+  files are already kept out of chat context and the agent's reads; completions now skip them too.
+- **A `toolPermissions` rule on an MCP tool now also applies through `delegate_to_mcp`.** The
+  delegation looked the tool up as `mcp_<server>_<tool>` built from the raw names, but the tool list
+  shows a cleaned-up name when a server or tool name contains characters such as `.`, `/` or spaces,
+  is very long, or collides with another. A rule written against the name you see now matches.
 - **The agent no longer reads a repository's git config.** `read_file` now treats `.git/config` (and a
   submodule's config under `.git/modules/`) like other credential files, since a clone made with a
   token in its URL keeps the token there.
