@@ -80,6 +80,9 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **7.0.53** (2026-12) — read_file treats a repository's git config
+ *   (`.git/config`, `.git/modules/<name>/config`) as a credential file and
+ *   refuses it. PATCH. No recorded Lite-300 or canary run read it.
  * - **7.0.52** (2026-12) — scratch cleanup is off in a shadow run, where a
  *   moved file left the diff and was deleted with the worktree; the end-of-run
  *   note says how to restore a moved file (#541). PATCH. SWE runs don't use
@@ -583,7 +586,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '7.0.52';
+export const SCAFFOLD_VERSION = '7.0.53';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */
