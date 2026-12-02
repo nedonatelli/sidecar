@@ -501,9 +501,20 @@ export const PROTECTED_WRITE_PREFIXES = [
   '.git/', // hooks and config run commands outside any approval
 ];
 
+/**
+ * Credential files known by their place in a repository rather than their
+ * name. A repository's git config can hold a token: a clone made as
+ * `https://user:token@host/...` keeps it in the remote URL, and CI checkouts
+ * store an `http.<url>.extraheader` with one. Submodules keep theirs under
+ * `.git/modules/<name>/config`.
+ */
+const SENSITIVE_REPO_PATHS = [/(^|\/)\.git\/config$/i, /(^|\/)\.git\/modules\/.+\/config$/i];
+
 export function isSensitiveFile(filePath: string): boolean {
   const basename = filePath.split(/[\\/]/).pop() || '';
-  return SENSITIVE_PATTERNS.some((p) => p.test(basename));
+  if (SENSITIVE_PATTERNS.some((p) => p.test(basename))) return true;
+  const slashed = filePath.replace(/\\/g, '/');
+  return SENSITIVE_REPO_PATHS.some((p) => p.test(slashed));
 }
 
 /**

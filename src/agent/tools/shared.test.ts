@@ -125,6 +125,27 @@ describe('validateFilePath', () => {
 // isSensitiveFile
 // ---------------------------------------------------------------------------
 describe('isSensitiveFile', () => {
+  // A repository's git config can carry a token in a remote URL or a CI
+  // extraheader; it is known by its place, not its name.
+  it('detects a repository git config, including submodules and absolute or Windows paths', () => {
+    for (const p of [
+      '.git/config',
+      './.git/config',
+      'C:\\work\\repo\\.git\\config',
+      '/home/u/repo/.git/config',
+      '.git/modules/vendor/lib/config',
+      '.GIT/CONFIG',
+    ]) {
+      expect(isSensitiveFile(p), p).toBe(true);
+    }
+  });
+
+  it('leaves other files named config alone', () => {
+    for (const p of ['config', 'src/config', '.git/HEAD', 'docs/.git-config', 'config/.git/configs']) {
+      expect(isSensitiveFile(p), p).toBe(false);
+    }
+  });
+
   it('detects .env file', () => {
     expect(isSensitiveFile('.env')).toBe(true);
     expect(isSensitiveFile('.env.local')).toBe(true);
