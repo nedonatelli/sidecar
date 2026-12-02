@@ -6,6 +6,10 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **Issues from a connected tracker are screened before they reach the model.** With an issue
+  provider set up (`sidecar.contextProviders`), issue titles and bodies went into the system prompt as
+  written. An issue whose text reads as instructions to the model is now marked as untrusted data, as
+  retrieved documents already are. Ordinary issues appear as before.
 - **A research project is always saved back to its own folder.** Updating a project (adding a
   hypothesis, changing its status, logging an experiment) saved `project.yaml` to the folder named by
   the slug inside the file rather than the folder it was loaded from. The two now always match.
