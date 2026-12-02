@@ -71,9 +71,14 @@ export function wrapMcpOutput(server: string, tool: string, body: string): strin
   // server name can't break out of the tag.
   const safeServer = server.replace(/[^a-zA-Z0-9._-]/g, '_');
   const safeTool = tool.replace(/[^a-zA-Z0-9._-]/g, '_');
+  // The body is the server's own text, so it could hold a closing tag, and
+  // whatever followed it would read as outside the untrusted block (or a new
+  // opening tag could claim other attributes). Those tags alone are escaped;
+  // the rest of the body passes through as the server sent it.
+  const safeBody = body.replace(/<(\s*\/?\s*mcp_tool_output)/gi, '&lt;$1');
   return [
     `<mcp_tool_output server="${safeServer}" tool="${safeTool}" trust="untrusted">`,
-    body,
+    safeBody,
     `</mcp_tool_output>`,
   ].join('\n');
 }
@@ -701,6 +706,20 @@ export class MCPManager {
   /** Check if a specific server is healthy. */
   isServerConnected(name: string): boolean {
     return this.connections.some((c) => c.name === name && c.status === 'connected');
+  }
+
+  /**
+   * The catalog name (`mcp_<server>_<tool>` after `qualifyToolName`'s
+   * sanitizing, truncation and collision suffix) of a server's tool, given its
+   * bare name. Null when the server or tool is unknown. Anything that looks up
+   * a per-tool rule, such as `sidecar.toolPermissions`, must use this name:
+   * rebuilding it from the raw names misses every one `qualifyToolName` changed.
+   */
+  qualifiedToolName(serverName: string, bareTool: string): string | null {
+    const conn = this.connections.find((c) => c.name === serverName);
+    if (!conn) return null;
+    for (const [qualified, bare] of conn.bareToolName) if (bare === bareTool) return qualified;
+    return null;
   }
 
   /** List tool names exposed by a specific server (bare names, no `mcp_` prefix). */

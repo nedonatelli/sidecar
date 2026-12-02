@@ -10,9 +10,12 @@ on:
   # Actions UI against the tag ref instead of doing tag surgery.
   workflow_dispatch:
 
-# Grant the auto-provisioned GITHUB_TOKEN the ability to create releases.
+# Read-only by default. The build legs run npm ci (every dependency's install
+# scripts), tsc and the test suite, and checkout leaves the token in
+# .git/config, so they get a token that can't push or move a tag. Only the
+# publish job, which creates the GitHub release, can write.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   # Build one platform-specific .vsix per target. Each runner's `npm ci` installs
@@ -107,6 +110,8 @@ jobs:
   publish:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # gh release create / upload
     steps:
       - uses: actions/checkout@v6
         with:
