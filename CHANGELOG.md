@@ -6,6 +6,10 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **Auto Mode asks before opening a pull request, and only after a task succeeded.** With
+  `sidecar.autoMode.autoOpenPR` on, a session that ended as completed pushed the branch and opened a
+  draft PR without asking, even when it had done nothing (no backlog, or every item failed). It now
+  offers the PR only when at least one task succeeded, and shows the confirmation before pushing.
 - **The "Reload the window" message no longer comes back after every reload**
   ([#544](https://github.com/nedonatelli/sidecar/issues/544)). Once you allowed a workspace's SideCar
   settings, each reload restored that choice and asked you to reload again. A restored choice is

@@ -16,6 +16,11 @@ export interface AutoModeSessionResult {
   stoppedReason: 'completed' | 'task-cap' | 'runtime-cap' | 'halted-on-failure' | 'cancelled';
 }
 
+/** Whether a finished session should offer a draft PR: it completed, the setting is on, and a task succeeded. */
+export function shouldOfferAutoModePr(result: AutoModeSessionResult, autoOpenPr: boolean): boolean {
+  return autoOpenPr && result.stoppedReason === 'completed' && result.tasksSucceeded > 0;
+}
+
 export interface AutoModeCallbacks {
   /** Called when a task starts. N and total are 1-based. */
   onTaskStart: (item: BacklogItem, n: number, total: number) => void;
