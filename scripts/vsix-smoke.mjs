@@ -239,7 +239,13 @@ async function runOnce(n, { vscodeExe, cli, vsix, outDir, timeoutS, port }) {
   } finally {
     // The workspace copy and the profile dirs are disposable; the evidence is in runDir.
     await sleep(1000);
-    rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 1000 });
+    try {
+      rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 1000 });
+    } catch (err) {
+      // On Windows a process the window started can outlive killTree and keep
+      // the folder open (EPERM). That used to abort runs 2 and 3; it loses nothing.
+      console.warn(`[vsix-smoke] could not remove ${scratch} (${err.code ?? err.message}); leaving it`);
+    }
   }
 }
 

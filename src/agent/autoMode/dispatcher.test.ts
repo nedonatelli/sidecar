@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { runAutoMode, AutoModeStatusBar, type AutoModeOptions, type AutoModeCallbacks } from './dispatcher.js';
+import {
+  runAutoMode,
+  AutoModeStatusBar,
+  shouldOfferAutoModePr,
+  type AutoModeOptions,
+  type AutoModeCallbacks,
+} from './dispatcher.js';
 import type { SideCarClient } from '../../ollama/client.js';
 import type { AgentCallbacks } from '../loop.js';
 
@@ -82,6 +88,22 @@ beforeEach(() => {
 });
 afterEach(() => {
   realFs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+describe('shouldOfferAutoModePr', () => {
+  const done = (tasksSucceeded: number) => ({
+    tasksAttempted: 2,
+    tasksSucceeded,
+    tasksFailed: 2 - tasksSucceeded,
+    stoppedReason: 'completed' as const,
+  });
+  it('offers a PR only when the session completed, the setting is on, and a task succeeded', () => {
+    expect(shouldOfferAutoModePr(done(1), true)).toBe(true);
+    // A missing backlog or an all-failed run still ends 'completed'; nothing to propose.
+    expect(shouldOfferAutoModePr(done(0), true)).toBe(false);
+    expect(shouldOfferAutoModePr(done(1), false)).toBe(false);
+    expect(shouldOfferAutoModePr({ ...done(1), stoppedReason: 'cancelled' }, true)).toBe(false);
+  });
 });
 
 describe('runAutoMode — happy path', () => {
