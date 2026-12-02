@@ -6,6 +6,9 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **Your own hooks keep running when you block a workspace's hooks.** Choosing Block (or closing the
+  prompt) for a repository's `sidecar.hooks` also stopped the hooks in your user settings. Now only
+  the workspace's hooks are skipped.
 - **A long agent run no longer wipes the chat history.** When one request led to more than about 100
   tool calls, trimming the history to its size limit removed the request itself and then everything
   but the last message, and autosave saved that over the session. The newest request and its run are
