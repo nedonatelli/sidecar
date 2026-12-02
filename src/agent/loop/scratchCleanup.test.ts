@@ -13,6 +13,7 @@ import {
   madeByRun,
   noteScratchToolCalls,
   selectScratchFiles,
+  definesTests,
   scratchDestination,
   initScratchRunState,
   captureScratchBaseline,
@@ -191,6 +192,36 @@ describe('selectScratchFiles (#387)', () => {
     ]);
     // The strong prefixes don't depend on the convention.
     expect(selectScratchFiles(['test_repro.py'], new Map(), '', ['test_app.py'])).toEqual(['test_repro.py']);
+  });
+
+  // #541: a created file that defines tests is a test, wherever it is, unless its name says scratch outright.
+  it('keeps a created file that defines tests, and still moves repro-named and test-free scripts', () => {
+    const contents = new Map([
+      ['test_app.py', 'from app import add\n\ndef test_add():\n    assert add(1, 2) == 3\n'],
+      ['src/test_fix_parser.py', 'class TestParser:\n    def test_empty(self): ...\n'],
+      ['test_utils.ts', "import { add } from './utils';\ndescribe('add', () => {\n  it('adds', () => {});\n});\n"],
+      ['test_repro.py', 'def test_crash():\n    crash()\n'],
+      ['test_issue.py', 'from pkg import f\nprint(f())\n'],
+      ['reproduce_issue.py', 'from pkg import f\nprint(f())\n'],
+      ['check.sh', 'test -f out.txt && echo ok\n'],
+    ]);
+    expect(selectScratchFiles([...contents.keys()], contents, 'fix the parser')).toEqual([
+      'test_repro.py',
+      'test_issue.py',
+      'reproduce_issue.py',
+      'check.sh',
+    ]);
+  });
+});
+
+describe('definesTests (#541)', () => {
+  it('finds pytest functions and classes, and JS/TS describe/it/test calls', () => {
+    expect(definesTests('t.py', 'import x\n\nasync def test_async():\n    pass\n')).toBe(true);
+    expect(definesTests('t.py', 'class TestThing(unittest.TestCase):\n    pass\n')).toBe(true);
+    expect(definesTests('t.py', 'def helper():\n    print("test_add")\n')).toBe(false);
+    expect(definesTests('t.ts', "test.each([1, 2])('n=%i', (n) => {});\n")).toBe(true);
+    expect(definesTests('t.js', "console.log('it(works)');\nconst describe = 1;\n")).toBe(false);
+    expect(definesTests('t.sh', 'def test_x():\n')).toBe(false);
   });
 });
 

@@ -40,7 +40,10 @@ import { resolveToolNameAlias } from '../executor/toolNameAlias.js';
 //   root file with the same prefix was already there (the project keeps such
 //   files at its root);
 // - never under a test directory, where a new file may be the regression test
-//   the change needs; never under `.sidecar/`.
+//   the change needs; never under `.sidecar/`;
+// - never a file that defines tests (`def test_…`, `class Test…`, `describe(`,
+//   `it(`, `test(`) unless its name says `repro`, `reproduce` or `scratch`
+//   outright: `test_fix_parser.py` with test functions is a test (#541).
 // There is no rule for other root scripts: `convert.py`, `jest.config.js`,
 // `conftest.py` and `setup.py` look the same as a throwaway script.
 // ---------------------------------------------------------------------------
@@ -50,6 +53,11 @@ const SCRIPT_EXT = /\.(py|js|mjs|cjs|ts|sh)$/i;
 const SCRATCH_ANYWHERE = /^(repro|reproduce|scratch|test_(repro|issue|fix|bug))([_.-]|$)/i;
 /** Prefixes that mark scratch only at the workspace root. Matched against the stem. */
 const SCRATCH_AT_ROOT = /^(verify|debug|check|compare|test)([_.-]|$)/i;
+/** A name that says scratch outright, whatever the file holds. Matched against the stem. */
+const NAMED_SCRATCH = /(^|[_.-])(repro|reproduce|scratch)([_.-]|$)/i;
+/** Test definitions, by language: a file with one is a test, not scratch (#541). Python follows pytest's `test*` / `Test*` collection. */
+const PY_TESTS = /^[ \t]*(?:async[ \t]+)?def[ \t]+test\w*[ \t]*\(|^[ \t]*class[ \t]+Test\w*/m;
+const JS_TESTS = /^[ \t]*(?:describe|it|test)(?:\.\w+)?[ \t]*\(/m;
 /** A directory segment that holds tests. */
 const TEST_DIR = /^(tests?|__tests__|testing|specs?|e2e)$|^tests?[_-]|[_-]tests?$/i;
 /** Files larger than this are never read for the reference check — and a file that big isn't scratch. */
@@ -122,6 +130,13 @@ function rootPrefix(base: string): string | null {
   return m ? m[1].toLowerCase() : null;
 }
 
+/** Whether a file's text defines tests in its language. Shell scripts never do. Pure. */
+export function definesTests(base: string, text: string): boolean {
+  if (/\.py$/i.test(base)) return PY_TESTS.test(text);
+  if (/\.(js|mjs|cjs|ts)$/i.test(base)) return JS_TESTS.test(text);
+  return false;
+}
+
 /**
  * Of the files the run created, the ones to move. Pure.
  *
@@ -146,6 +161,9 @@ export function selectScratchFiles(
     const stem = base.replace(/\.[^.]+$/, '');
     // A root-only prefix the project already uses at its root (`test_app.py` next to `app.py`).
     if (!rel.includes('/') && !SCRATCH_ANYWHERE.test(stem) && rootHas.has(rootPrefix(base))) continue;
+    // A file that defines tests is a test, unless its name says scratch outright (#541).
+    const text = contents.get(rel);
+    if (text !== undefined && definesTests(base, text) && !NAMED_SCRATCH.test(stem)) continue;
     toMove.set(rel, new RegExp(`(^|[^\\w])${escapeRe(stem)}([^\\w]|$)`));
   }
   // A reference keeps a candidate only when it comes from a file that stays
