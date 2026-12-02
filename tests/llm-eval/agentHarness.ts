@@ -508,6 +508,29 @@ export function isWrappedInfraFailure(err: unknown): boolean {
   return err instanceof Error && err.message.startsWith(INFRA_FAILURE_PREFIX);
 }
 
+/**
+ * Run a case's setup commands (`git init`, `npm install --prefer-offline`)
+ * before the agent starts. A failure here is the environment, not the model:
+ * it was thrown unmarked, so the baseline recorder rethrew it and ended the
+ * whole model run, and the sandbox (with the vscode mock mounted on it) was
+ * never torn down. It now tears the sandbox down and throws as infra.
+ */
+export async function runSetupCommands(
+  commands: readonly string[],
+  run: (cmd: string) => unknown,
+  teardown: () => Promise<void>,
+): Promise<void> {
+  for (const cmd of commands) {
+    try {
+      run(cmd);
+    } catch (err) {
+      await teardown().catch(() => {});
+      const detail = err instanceof Error ? err.message.split('\n')[0] : String(err);
+      throw new Error(`${INFRA_FAILURE_PREFIX}setup command \`${cmd}\` failed: ${detail}`);
+    }
+  }
+}
+
 export function isInfraFailure(err: Error): boolean {
   if (err.name === 'AbortError') return true;
   return /fetch failed|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EPIPE|socket hang up|timed out|terminated|temporarily disabled after repeated failures|\b429\b|too many requests|overloaded|service unavailable|\b50[23]\b/i.test(
@@ -637,9 +660,11 @@ export async function runAgentCase(
 
   if (evalCase.setupCommands?.length) {
     const { execSync } = await import('node:child_process');
-    for (const cmd of evalCase.setupCommands) {
-      execSync(cmd, { cwd: sandbox.root, stdio: 'pipe' });
-    }
+    await runSetupCommands(
+      evalCase.setupCommands,
+      (cmd) => execSync(cmd, { cwd: sandbox.root, stdio: 'pipe' }),
+      () => sandbox.teardown(),
+    );
   }
 
   let snapshot: WorkspaceFixture = {};
