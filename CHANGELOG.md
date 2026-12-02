@@ -6,6 +6,10 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **A database profile's `secretKey` can no longer name one of SideCar's own secrets.** A profile
+  could set `secretKey` to `sidecar.apiKey` (or another `sidecar.*` secret), and connecting then sent
+  that secret to the database host as the password. Such a name now falls back to the profile's own
+  password key, `sidecar.dbPassword.<id>`; other names work as before.
 - **Pinned Memory accepts only workspace files, and never a credential file.** A pin's content is
   saved in `.sidecar/pins.json`, which is committed with the project, and added to every prompt, but
   any path could be pinned, including `.env` or a file outside the workspace such as
