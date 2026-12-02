@@ -62,7 +62,10 @@ export function registerNoSqlMcpCommands(context: ExtensionContext): void {
       if (!uri) return;
 
       const config = workspace.getConfiguration('sidecar');
-      const existing = config.get<Record<string, MCPServerConfig>>('mcpServers', {});
+      // Only the user-level value: get() merges in the open workspace's
+      // servers, and writing that merge to user settings would run a
+      // workspace's own server in every workspace, past its trust prompt.
+      const existing = config.inspect<Record<string, MCPServerConfig>>('mcpServers')?.globalValue ?? {};
 
       const serverConfig: MCPServerConfig = {
         type: 'stdio',

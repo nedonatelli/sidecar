@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [main]
 
+# The jobs only read the repository. Without this the token gets the
+# repository's default permissions, which can include write, while npm ci
+# runs every dependency's install scripts.
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ${{ matrix.os }}
