@@ -6,6 +6,10 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **An imported handoff file is screened before it becomes your chat.** Importing a handoff loaded its
+  conversation exactly as written, and the check that marks external text as untrusted data runs only
+  when a tool result is first produced. Imported tool results are now marked as untrusted data, and
+  imported text that reads as instructions is marked the same way.
 - **"Resume interrupted task?" only offers tasks interrupted on this machine.** The crash-resume file
   lives in the workspace, so a cloned repository could contain one and SideCar would offer to resume
   it. Checkpoints now record which VS Code install wrote them and are offered only there; a
