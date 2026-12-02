@@ -57,9 +57,11 @@ describe('the recorder survives an infra throw', () => {
     // No bare call left outside a try.
     expect(src).not.toMatch(/^\s*const r = await runAgentCase\(/m);
     // Every runAgentCase call site guards — matching the CALL, not the import.
-    // Three of them now: the record loop, the verify loop, and the extra-trials
-    // loop, where an infra failure costs that trial rather than the case.
-    expect(src.match(/isWrappedInfraFailure\(err\)/g) ?? []).toHaveLength(3);
+    // Four of them now: the record loop, the verify loop, the extra-trials
+    // loop, where an infra failure costs that trial rather than the case, and
+    // the verify retry, where it excludes the case.
+    expect(src.match(/isWrappedInfraFailure\(err\)/g) ?? []).toHaveLength(4);
+    expect(src.match(/runAgentCase\(c, backend!\)/g) ?? []).toHaveLength(4);
     // ...and the record loop counts it, so a dead backend still trips the breaker
     // rather than looping through all 70 cases one throw at a time.
     expect(src).toMatch(/isWrappedInfraFailure\(err\)\) throw err;[\s\S]{0,120}consecutiveUnavailable\+\+/);
