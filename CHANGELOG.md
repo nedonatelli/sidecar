@@ -6,6 +6,11 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **Pinned Memory accepts only workspace files, and never a credential file.** A pin's content is
+  saved in `.sidecar/pins.json`, which is committed with the project, and added to every prompt, but
+  any path could be pinned, including `.env` or a file outside the workspace such as
+  `~/.aws/credentials`. The pin commands now refuse those with a message, and a refresh skips any
+  such entry already in `pins.json`.
 - **The agent no longer reads a repository's git config.** `read_file` now treats `.git/config` (and a
   submodule's config under `.git/modules/`) like other credential files, since a clone made with a
   token in its URL keeps the token there.
