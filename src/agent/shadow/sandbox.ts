@@ -106,6 +106,7 @@ export async function runAgentLoopInSandbox(
     try {
       finalMessages = await runAgentLoop(client, messages, callbacks, signal, {
         ...options,
+        skipScratchCleanup: true,
         cwdOverride: shadow.path,
         toolRuntime: shadowRuntime,
       });

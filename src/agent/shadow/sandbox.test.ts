@@ -74,9 +74,9 @@ describe('runAgentLoopInSandbox', () => {
   // /sandbox is an explicit per-task request — it must shadow regardless of
   // mode, including 'off'. Only `suppressShadow` (nested-shadow guard) wins.
   describe.each(['off', 'opt-in'] as const)('mode = %s with forceShadow', (mode) => {
-    it('creates a shadow', async () => {
+    it('creates a shadow, and the run inside it skips scratch cleanup (#541)', async () => {
       vi.spyOn(settings, 'getConfig').mockReturnValue({ shadowWorkspaceMode: mode } as never);
-      vi.spyOn(loopModule, 'runAgentLoop').mockResolvedValue([] as never);
+      const loopSpy = vi.spyOn(loopModule, 'runAgentLoop').mockResolvedValue([] as never);
       const createMock = vi.fn().mockResolvedValue(undefined);
       shadowMockCtor.mockReturnValue({
         id: 'task-force123',
@@ -101,6 +101,11 @@ describe('runAgentLoopInSandbox', () => {
       expect(shadowMockCtor).toHaveBeenCalledOnce();
       expect(createMock).toHaveBeenCalledOnce();
       expect(result.mode).toBe('shadow');
+      // A file moved into the shadow's scratchpad would leave the diff and be deleted with the worktree.
+      expect(loopSpy.mock.calls[0][4]).toMatchObject({
+        skipScratchCleanup: true,
+        cwdOverride: '/tmp/shadows/task-force123',
+      });
     });
 
     it('suppressShadow still wins over forceShadow', async () => {

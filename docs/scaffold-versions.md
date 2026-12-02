@@ -40,6 +40,20 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 7.0.52 — no scratch cleanup in a shadow run (2026-12)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.51, noting the patch.
+
+- **What changed** (#541): a run inside a shadow worktree skips scratch
+  cleanup (`skipScratchCleanup`, set by the shadow sandbox). Moving a file
+  into the shadow's `.sidecar/scratchpad/` took it out of the shadow's diff,
+  and the worktree, scratchpad included, is removed at the end of the run, so
+  the file was lost. The shadow's review is where files are dropped. The
+  end-of-run note for a direct run now says how to restore a moved file.
+- **Eval impact:** none. The SWE harness and the agent eval don't run in a
+  shadow.
+
 ### 7.0.51 — a quoted `|` no longer turns a shell search into a command (2026-11)
 
 PATCH: no mechanism in the scaffold descriptor is added, removed or
