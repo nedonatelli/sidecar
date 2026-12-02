@@ -1,6 +1,12 @@
 import { window, Uri, ExtensionContext, commands } from 'vscode';
 import * as fs from 'fs/promises';
-import { buildBundle, parseBundle, formatExportedAt, type HandoffBundle } from '../agent/handoff/handoff.js';
+import {
+  buildBundle,
+  parseBundle,
+  formatExportedAt,
+  screenImportedMessages,
+  type HandoffBundle,
+} from '../agent/handoff/handoff.js';
 import type { ChatMessage } from '../ollama/types.js';
 import type { ChatViewProvider } from '../webview/chatView.js';
 import type { ExtensionMessage } from '../webview/chatWebview.js';
@@ -86,7 +92,7 @@ export async function runImportHandoff(state: ImportableState, ui: HandoffComman
   state.currentSteerDisposer = null;
   state.currentSteerQueue = null;
   state.postMessage({ command: 'steerQueueUpdate', steerQueue: [], steerEnabled: false });
-  state.messages = bundle.messages;
+  state.messages = screenImportedMessages(bundle.messages);
   state.currentSessionId = null;
   state.saveHistory();
   state.postMessage({ command: 'chatCleared' });

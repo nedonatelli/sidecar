@@ -235,6 +235,7 @@ export class Diagnostic {
 }
 
 export const env = {
+  machineId: 'test-machine-id',
   clipboard: { writeText: async () => {} },
   openExternal: vi.fn().mockResolvedValue(true),
 };
