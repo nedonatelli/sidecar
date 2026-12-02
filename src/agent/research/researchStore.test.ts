@@ -60,6 +60,17 @@ describe('ResearchStore', () => {
       vi.mocked(sd.readJson).mockResolvedValueOnce(fake);
       expect(await store.loadProject('my-proj')).toEqual(fake);
     });
+
+    // A project is saved back to the folder it was loaded from. The slug stored
+    // inside project.yaml used to pick the write path, so a file whose slug
+    // named another folder was saved there.
+    it('saves a project back to the folder it was loaded from, whatever slug the file holds', async () => {
+      const stored = { slug: '../../elsewhere', title: 'X', hypotheses: [], updatedAt: 0 };
+      vi.mocked(sd.readJson).mockResolvedValueOnce(stored);
+      await store.addHypothesis('x', 'h1');
+      expect(sd.writeJson).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(sd.writeJson).mock.calls[0][0]).toBe('research/x/project.yaml');
+    });
   });
 
   describe('listProjects', () => {

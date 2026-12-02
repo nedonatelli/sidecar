@@ -6,6 +6,9 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **A research project is always saved back to its own folder.** Updating a project (adding a
+  hypothesis, changing its status, logging an experiment) saved `project.yaml` to the folder named by
+  the slug inside the file rather than the folder it was loaded from. The two now always match.
 - **SideCar's crash-resume file and run history are no longer committed.** `.sidecar/plans/active.json`,
   which holds the current conversation while a task runs, and `.sidecar/history.db` were missing from
   the `.gitignore` SideCar writes in `.sidecar/`. Both are now listed, and are added to an existing
