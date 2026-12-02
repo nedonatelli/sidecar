@@ -73,6 +73,37 @@ describe('GeminiBackend', () => {
 
       expect(models.map((m) => m.id)).toEqual(GEMINI_DEFAULT_MODELS);
     });
+
+    // URLs end up in proxy and server logs; the key goes in a header.
+    it('sends the key to Google in a header, never in the URL', async () => {
+      vi.mocked(sidecarFetch).mockResolvedValueOnce({ ok: true, json: async () => ({ models: [] }) } as never);
+      await new GeminiBackend('https://generativelanguage.googleapis.com/openai', 'AIza-secret').listModels();
+      const [url, init] = vi.mocked(sidecarFetch).mock.calls[0];
+      expect(String(url)).not.toContain('AIza-secret');
+      expect((init as { headers: Record<string, string> }).headers['x-goog-api-key']).toBe('AIza-secret');
+    });
+
+    // Behind a gateway the configured key is the gateway's own.
+    it('lists through a gateway base URL and sends nothing to Google', async () => {
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(JSON.stringify({ data: [{ id: 'gemini-3.8-flash' }] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+      );
+      vi.stubGlobal('fetch', fetchMock);
+      try {
+        const models = await new GeminiBackend('https://llm.corp.example/v1', 'gateway-key').listModels();
+        expect(models.map((m) => m.id)).toEqual(['gemini-3.8-flash']);
+        expect(sidecarFetch).not.toHaveBeenCalled();
+        const calls = fetchMock.mock.calls as unknown as [string][];
+        expect(calls.every(([u]) => !String(u).includes('googleapis.com'))).toBe(true);
+        expect(String(calls[0][0])).toBe('https://llm.corp.example/v1/models');
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
   });
 });
 

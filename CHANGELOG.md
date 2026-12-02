@@ -6,6 +6,10 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **The Gemini model list keeps your key out of URLs and away from Google when you use a gateway.**
+  Listing models always called Google with the key in the URL, even with a gateway or proxy base URL
+  (such as LiteLLM) whose key is the gateway's. Google is now called only when the base URL is
+  Google's, with the key in a header; behind a gateway the list comes from the gateway.
 - **The agent no longer reads a repository's git config.** `read_file` now treats `.git/config` (and a
   submodule's config under `.git/modules/`) like other credential files, since a clone made with a
   token in its URL keeps the token there.
