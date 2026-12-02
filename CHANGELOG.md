@@ -6,6 +6,9 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **Inline completions skip credential files.** With `sidecar.enableInlineCompletions` on, typing in a
+  `.env`, key or certificate file sent the text around the cursor to the completion model. Those
+  files are already kept out of chat context and the agent's reads; completions now skip them too.
 - **A research project is always saved back to its own folder.** Updating a project (adding a
   hypothesis, changing its status, logging an experiment) saved `project.yaml` to the folder named by
   the slug inside the file rather than the folder it was loaded from. The two now always match.
