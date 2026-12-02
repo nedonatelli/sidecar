@@ -6,6 +6,9 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **A research project is always saved back to its own folder.** Updating a project (adding a
+  hypothesis, changing its status, logging an experiment) saved `project.yaml` to the folder named by
+  the slug inside the file rather than the folder it was loaded from. The two now always match.
 - **Your own hooks keep running when you block a workspace's hooks.** Choosing Block (or closing the
   prompt) for a repository's `sidecar.hooks` also stopped the hooks in your user settings. Now only
   the workspace's hooks are skipped.
