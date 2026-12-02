@@ -6,6 +6,11 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **Pinned Memory accepts only workspace files, and never a credential file.** A pin's content is
+  saved in `.sidecar/pins.json`, which is committed with the project, and added to every prompt, but
+  any path could be pinned, including `.env` or a file outside the workspace such as
+  `~/.aws/credentials`. The pin commands now refuse those with a message, and a refresh skips any
+  such entry already in `pins.json`.
 - **Issues from a connected tracker are screened before they reach the model.** With an issue
   provider set up (`sidecar.contextProviders`), issue titles and bodies went into the system prompt as
   written. An issue whose text reads as instructions to the model is now marked as untrusted data, as
