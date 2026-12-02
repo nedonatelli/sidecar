@@ -98,7 +98,8 @@ describe('GeminiBackend', () => {
         expect(models.map((m) => m.id)).toEqual(['gemini-3.8-flash']);
         expect(sidecarFetch).not.toHaveBeenCalled();
         const calls = fetchMock.mock.calls as unknown as [string][];
-        expect(calls.every(([u]) => !String(u).includes('googleapis.com'))).toBe(true);
+        const hosts = calls.map(([u]) => new URL(String(u)).hostname);
+        expect(hosts.every((h) => h !== 'googleapis.com' && !h.endsWith('.googleapis.com'))).toBe(true);
         expect(String(calls[0][0])).toBe('https://llm.corp.example/v1/models');
       } finally {
         vi.unstubAllGlobals();
