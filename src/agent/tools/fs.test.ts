@@ -973,6 +973,11 @@ describe('isSensitiveFile guard', () => {
         expect(result).toMatch(/Warning.*secrets or credentials/i);
       });
     }
+
+    it('does not read the repository git config', async () => {
+      const result = await readFile({ path: '.git/config' });
+      expect(result).toMatch(/Warning.*secrets or credentials/i);
+    });
   });
 });
 

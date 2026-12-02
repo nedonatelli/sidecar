@@ -6,6 +6,9 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **The agent no longer reads a repository's git config.** `read_file` now treats `.git/config` (and a
+  submodule's config under `.git/modules/`) like other credential files, since a clone made with a
+  token in its URL keeps the token there.
 - **A research project is always saved back to its own folder.** Updating a project (adding a
   hypothesis, changing its status, logging an experiment) saved `project.yaml` to the folder named by
   the slug inside the file rather than the folder it was loaded from. The two now always match.
