@@ -71,9 +71,14 @@ export function wrapMcpOutput(server: string, tool: string, body: string): strin
   // server name can't break out of the tag.
   const safeServer = server.replace(/[^a-zA-Z0-9._-]/g, '_');
   const safeTool = tool.replace(/[^a-zA-Z0-9._-]/g, '_');
+  // The body is the server's own text, so it could hold a closing tag, and
+  // whatever followed it would read as outside the untrusted block (or a new
+  // opening tag could claim other attributes). Those tags alone are escaped;
+  // the rest of the body passes through as the server sent it.
+  const safeBody = body.replace(/<(\s*\/?\s*mcp_tool_output)/gi, '&lt;$1');
   return [
     `<mcp_tool_output server="${safeServer}" tool="${safeTool}" trust="untrusted">`,
-    body,
+    safeBody,
     `</mcp_tool_output>`,
   ].join('\n');
 }

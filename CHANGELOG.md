@@ -6,6 +6,10 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **An MCP tool's output stays inside its untrusted-output markers.** MCP results are wrapped in
+  `<mcp_tool_output â€¦ trust="untrusted">` tags so the model treats them as data. A result that itself
+  contained `</mcp_tool_output>` ended the block early, and the rest read as if it came from outside
+  it. Those tags inside a result are now escaped; the rest of the text is unchanged.
 - **The agent no longer reads a repository's git config.** `read_file` now treats `.git/config` (and a
   submodule's config under `.git/modules/`) like other credential files, since a clone made with a
   token in its URL keeps the token there.
