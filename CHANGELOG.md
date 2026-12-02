@@ -6,6 +6,11 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **"Resume interrupted task?" only offers tasks interrupted on this machine.** The crash-resume file
+  lives in the workspace, so a cloned repository could contain one and SideCar would offer to resume
+  it. Checkpoints now record which VS Code install wrote them and are offered only there; a
+  checkpoint dated in the future or with malformed messages is ignored. A task interrupted before
+  this update won't be offered for resume once.
 - **Installing a NoSQL MCP server no longer copies the open workspace's MCP servers into your user
   settings.** The install read the merged server list, which includes any servers the workspace's own
   settings define, and saved all of it to user settings. It now adds the new server to your user-level
