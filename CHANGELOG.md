@@ -6,6 +6,12 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **Files the agent writes in a shadow workspace are no longer deleted**
+  ([#541](https://github.com/nedonatelli/sidecar/issues/541)). Scratch cleanup moved files that looked
+  like throwaway scripts, such as a new `test_app.py`, out of the shadow's changes, and they were
+  removed with the shadow at the end of the run. Cleanup now leaves shadow runs alone, so every file
+  shows up in the shadow's changes. Outside a shadow, the cleanup note now says how to restore a
+  moved file.
 - **A search with a quoted `|` counts as a search**
   ([#425](https://github.com/nedonatelli/sidecar/issues/425)): a shell command such as
   `grep -E "foo|bar" src` used to count against the agent's command limit instead of its search

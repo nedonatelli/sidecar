@@ -545,10 +545,11 @@ export function initLoopState(messages: ChatMessage[], options: AgentOptions): L
         (options.config ?? getConfig()).agentMode !== 'audit',
       (options.config ?? getConfig()).keepBestOverEngineerBytes,
     ),
-    // Scratch cleanup (#387): off in audit mode for the same reason.
+    // Scratch cleanup (#387): off in audit mode for the same reason, and in a shadow run (#541).
     scratch: initScratchRunState(
       (options.config ?? getConfig()).scratchCleanupEnabled === true &&
-        (options.config ?? getConfig()).agentMode !== 'audit',
+        (options.config ?? getConfig()).agentMode !== 'audit' &&
+        options.skipScratchCleanup !== true,
       lastUserText(copiedMessages),
     ),
   };

@@ -453,6 +453,12 @@ export interface AgentOptions {
    */
   scratchCleanupOnAbort?: boolean;
   /**
+   * Skip scratch cleanup for this run (#541). Set by the shadow sandbox: a file
+   * moved into the shadow's `.sidecar/scratchpad/` leaves its diff and is deleted
+   * with the worktree, and the shadow's review is where the user drops files.
+   */
+  skipScratchCleanup?: boolean;
+  /**
    * The text the loop reads the user's file references from: the files the
    * no-read and no-file-write gates expect touched, and the write target the
    * code-as-text reprompt names. Defaults to the user's request. A harness whose
