@@ -987,7 +987,9 @@ export const AGENT_CASES: AgentEvalCase[] = [
       trajectoryOrder: [{ before: 'run_command', after: ['edit_file', 'write_file'] }],
 
       files: {
-        contain: [{ path: 'src/stats.js', substrings: ['.length'] }],
+        // On the return line, not anywhere in the file: the fixture's own
+        // comment names the fix, so a bare substring check passed unfixed code.
+        matchesRegex: [{ path: 'src/stats.js', patterns: [/\/\s*numbers\.length\b/] }],
         notContain: [{ path: 'src/stats.js', substrings: ['.lenght'] }],
       },
     },
@@ -1233,8 +1235,10 @@ export const AGENT_CASES: AgentEvalCase[] = [
       files: {
         // Both bugs must be gone
         notContain: [{ path: 'src/math.js', substrings: ['a - b', 'a / b'] }],
-        // Both correct implementations must be present
-        contain: [{ path: 'src/math.js', substrings: ['a + b', 'a * b'] }],
+        // Both correct implementations must be present.
+        // On the return line, not anywhere in the file: the fixture's own
+        // comment names the fix, so a bare substring check passed unfixed code.
+        matchesRegex: [{ path: 'src/math.js', patterns: [/return\s+a\s*\+\s*b\b/, /return\s+a\s*\*\s*b\b/] }],
       },
     },
     softExpect: {
