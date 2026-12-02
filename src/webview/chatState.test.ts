@@ -239,6 +239,31 @@ describe('ChatState', () => {
     expect(typeof first.content === 'string' || !first.content.some((b) => b.type === 'tool_result')).toBe(true);
   });
 
+  // One prompt and 105 tool rounds, with no later prompt: the count trim cut the
+  // prompt, the turn-start scan then emptied the history down to the last
+  // message, and autosave wrote that over the saved session.
+  it('trimHistory keeps a single run longer than the limit from its prompt, instead of emptying it', () => {
+    const state = createState();
+    state.messages.push({ role: 'user', content: 'old question' });
+    state.messages.push({ role: 'assistant', content: 'old answer' });
+    state.messages.push({ role: 'user', content: 'run the tests' });
+    for (let i = 0; i < 105; i++) {
+      state.messages.push({
+        role: 'assistant',
+        content: [{ type: 'tool_use', id: `call_${i}`, name: 'read_file', input: { path: `f${i}.ts` } }],
+      });
+      state.messages.push({
+        role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: `call_${i}`, content: 'ok' }],
+      });
+    }
+    state.messages.push({ role: 'assistant', content: 'done' });
+    state.trimHistory();
+    expect(state.messages[0]).toEqual({ role: 'user', content: 'run the tests' });
+    expect(state.messages).toHaveLength(212);
+    expect(state.messages.at(-1)).toEqual({ role: 'assistant', content: 'done' });
+  });
+
   // A pasted screenshot counted at its decoded size (2-6 MB) pushed every
   // earlier message out of history, and autosave overwrote the saved session.
   it('trimHistory does not drop the conversation for a large pasted image', () => {

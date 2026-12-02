@@ -718,7 +718,8 @@ export async function handleUserMessage(
         agentCbs,
         runController.signal,
         loopOptions,
-        { forceShadow },
+        // Per-file review in Pending Agent Changes instead of an accept/reject pick (#540).
+        { forceShadow, reviewInPanel: true },
       );
       updatedMessages = sandboxResult.messages ?? chatMessages;
     } else {

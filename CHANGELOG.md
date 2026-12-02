@@ -9,6 +9,20 @@ All notable changes to the SideCar extension will be documented in this file.
 - **Your own hooks keep running when you block a workspace's hooks.** Choosing Block (or closing the
   prompt) for a repository's `sidecar.hooks` also stopped the hooks in your user settings. Now only
   the workspace's hooks are skipped.
+- **A long agent run no longer wipes the chat history.** When one request led to more than about 100
+  tool calls, trimming the history to its size limit removed the request itself and then everything
+  but the last message, and autosave saved that over the session. The newest request and its run are
+  now always kept whole.
+- **Auto Mode asks before opening a pull request, and only after a task succeeded.** With
+  `sidecar.autoMode.autoOpenPR` on, a session that ended as completed pushed the branch and opened a
+  draft PR without asking, even when it had done nothing (no backlog, or every item failed). It now
+  offers the PR only when at least one task succeeded, and shows the confirmation before pushing.
+- **Shadow workspace changes are reviewed file by file**
+  ([#540](https://github.com/nedonatelli/sidecar/issues/540)). A chat run in a shadow workspace used to
+  end with an Accept/Reject prompt that showed only counts, and closing that prompt discarded the
+  run's work. Its changes now go to Pending Agent Changes, with a diff, accept and discard for each
+  file. A change that can't be shown as text (a binary file) still uses the prompt, and closing it
+  now keeps the shadow and says where it is.
 - **The "Reload the window" message no longer comes back after every reload**
   ([#544](https://github.com/nedonatelli/sidecar/issues/544)). Once you allowed a workspace's SideCar
   settings, each reload restored that choice and asked you to reload again. A restored choice is

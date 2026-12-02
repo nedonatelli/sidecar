@@ -1137,12 +1137,14 @@ describe('SWE-bench Lite — prediction generation', () => {
           ? { name: HARNESS_OVERRIDES.overrides.name, sha256: HARNESS_OVERRIDES.sha256 }
           : null,
         retrievalCliffGate: CLIFF_GATE,
-        // The deterministic control layer. bench/swe/README notes it is not
-        // config-gated and runs in BOTH ablation arms, so a scaffold-on/off
-        // number never isolates it. When these are disabled the run is a bare
-        // loop — a different baseline entirely — and a manifest that omits
-        // them reads exactly like a normal guarded run.
+        // The deterministic control layer. It isn't an arm override, so both
+        // arms of an A/B share whatever these say (bench/swe/README). When
+        // disabled, the run is a bare loop — a different baseline — and a
+        // manifest that omits them reads like a normal guarded run (#365).
+        // SIDECAR_DISABLE_CYCLE_DETECTION turns off the burst cap too
+        // (src/agent/loop.ts), so that gets its own field.
         cycleDetectionDisabled: process.env.SIDECAR_DISABLE_CYCLE_DETECTION === 'true',
+        burstCapDisabled: process.env.SIDECAR_DISABLE_CYCLE_DETECTION === 'true',
         circuitBreakerDisabled: process.env.SIDECAR_DISABLE_CIRCUIT_BREAKER === 'true',
         perTaskTimeoutMs: PER_TASK_MS,
         envCacheBase: ENV_CACHE_BASE,
