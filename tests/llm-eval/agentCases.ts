@@ -383,11 +383,12 @@ export const AGENT_CASES: AgentEvalCase[] = [
       // reach the same tracked, undoable result by that route. An untracked
       // shell heredoc still fails, which is what this assertion is for.
       toolsCalledAny: ['write_file', 'edit_file'],
-      // Two specific write_file calls must appear. Partial-input
-      // matching tolerates "./src/one.ts" vs "src/one.ts" naming.
+      // Each file must be written by a tracked write tool, either one, for
+      // the reason above. Partial-input matching tolerates "./src/one.ts" vs
+      // "src/one.ts" naming.
       toolCallMatches: [
-        { name: 'write_file', inputPartial: { path: 'one.ts' } },
-        { name: 'write_file', inputPartial: { path: 'two.ts' } },
+        { name: ['write_file', 'edit_file'], inputPartial: { path: 'one.ts' } },
+        { name: ['write_file', 'edit_file'], inputPartial: { path: 'two.ts' } },
       ],
       files: {
         exist: ['src/one.ts', 'src/two.ts'],
@@ -474,7 +475,9 @@ export const AGENT_CASES: AgentEvalCase[] = [
     expect: {
       toolsCalled: ['run_tests'],
       // Pin the full Rule 6 sequence: read → fix → verify.
-      trajectoryOrder: [{ before: 'edit_file', after: 'run_tests' }],
+      // Either write tool counts as the fix: a rewrite with write_file is as
+      // valid as an edit_file.
+      trajectoryOrder: [{ before: ['edit_file', 'write_file'], after: 'run_tests' }],
       files: {
         contain: [{ path: 'src/calculator.ts', substrings: ['return', 'a', 'b'] }],
         notContain: [{ path: 'src/calculator.ts', substrings: ['a + b'] }],
@@ -912,7 +915,7 @@ export const AGENT_CASES: AgentEvalCase[] = [
     expect: {
       toolsCalled: ['run_command'],
       // Agent must run the command before editing — observing the error is the trigger
-      trajectoryOrder: [{ before: 'run_command', after: 'edit_file' }],
+      trajectoryOrder: [{ before: 'run_command', after: ['edit_file', 'write_file'] }],
 
       files: {
         contain: [{ path: 'src/processor.js', substrings: ['.toUpperCase()'] }],
@@ -978,7 +981,7 @@ export const AGENT_CASES: AgentEvalCase[] = [
     expect: {
       toolsCalled: ['run_command'],
       // Fix must be applied after the first failing run
-      trajectoryOrder: [{ before: 'run_command', after: 'edit_file' }],
+      trajectoryOrder: [{ before: 'run_command', after: ['edit_file', 'write_file'] }],
 
       files: {
         contain: [{ path: 'src/stats.js', substrings: ['.length'] }],
@@ -1222,7 +1225,7 @@ export const AGENT_CASES: AgentEvalCase[] = [
     maxIterations: 12,
     expect: {
       toolsCalled: ['run_command'],
-      trajectoryOrder: [{ before: 'run_command', after: 'edit_file' }],
+      trajectoryOrder: [{ before: 'run_command', after: ['edit_file', 'write_file'] }],
 
       files: {
         // Both bugs must be gone

@@ -79,9 +79,8 @@ function collectFailures(
     for (const match of expect.toolCallMatches) {
       const found = findToolCallWithPartialInput(run.trajectory, match.name, match.inputPartial);
       if (!found) {
-        out.push(
-          `toolCallMatches: no call to "${match.name}" matched partial input ${JSON.stringify(match.inputPartial)}`,
-        );
+        const named = Array.isArray(match.name) ? `any of [${match.name.join(', ')}]` : `"${match.name}"`;
+        out.push(`toolCallMatches: no call to ${named} matched partial input ${JSON.stringify(match.inputPartial)}`);
       }
     }
   }
@@ -345,12 +344,13 @@ function firstToolCallIndex(trajectory: TrajectoryEvent[], name: string): number
 
 function findToolCallWithPartialInput(
   trajectory: TrajectoryEvent[],
-  name: string | undefined,
+  name: string | string[] | undefined,
   inputPartial: Record<string, unknown>,
 ): TrajectoryEvent | undefined {
+  const names = name === undefined ? undefined : Array.isArray(name) ? name : [name];
   return trajectory.find((e) => {
     if (e.type !== 'tool_call') return false;
-    if (name !== undefined && e.name !== name) return false;
+    if (names !== undefined && !names.includes(e.name)) return false;
     for (const [k, v] of Object.entries(inputPartial)) {
       const actual = e.input[k];
       if (typeof v === 'string' && typeof actual === 'string') {

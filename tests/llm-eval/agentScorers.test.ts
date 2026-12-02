@@ -104,3 +104,50 @@ describe('trajectoryOrder', () => {
     expect(r.failures).toEqual([]);
   });
 });
+
+// Five cases named one write tool where either produces the same tracked,
+// undoable result, so a correct fix made with the other one failed.
+describe('either tracked write tool satisfies the route checks', () => {
+  const callWith = (name: string, input: Record<string, unknown>, id: string): TrajectoryEvent => ({
+    type: 'tool_call',
+    name,
+    input,
+    id,
+  });
+
+  it('toolCallMatches accepts a list of tool names', () => {
+    const r = scoreAgentCase(
+      caseWith({ toolCallMatches: [{ name: ['write_file', 'edit_file'], inputPartial: { path: 'one.ts' } }] }),
+      {
+        trajectory: [callWith('edit_file', { path: 'src/one.ts' }, 'e1')],
+        finalText: '',
+        workspaceAfter: {},
+        durationMs: 1,
+        iterationsUsed: 1,
+      },
+    );
+    expect(r.failures).toEqual([]);
+  });
+
+  it('toolCallMatches still fails when no listed tool made the call', () => {
+    const r = scoreAgentCase(
+      caseWith({ toolCallMatches: [{ name: ['write_file', 'edit_file'], inputPartial: { path: 'one.ts' } }] }),
+      {
+        trajectory: [callWith('run_command', { command: 'cat > src/one.ts' }, 'r1')],
+        finalText: '',
+        workspaceAfter: {},
+        durationMs: 1,
+        iterationsUsed: 1,
+      },
+    );
+    expect(r.failures[0]).toMatch(/no call to any of \[write_file, edit_file\]/);
+  });
+
+  it('a fix made with write_file satisfies run-before-edit ordering', () => {
+    const r = score({ trajectoryOrder: [{ before: 'run_command', after: ['edit_file', 'write_file'] }] }, [
+      'run_command',
+      'write_file',
+    ]);
+    expect(r.failures).toEqual([]);
+  });
+});
