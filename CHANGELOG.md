@@ -6,6 +6,11 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **"Resume interrupted task?" only offers tasks interrupted on this machine.** The crash-resume file
+  lives in the workspace, so a cloned repository could contain one and SideCar would offer to resume
+  it. Checkpoints now record which VS Code install wrote them and are offered only there; a
+  checkpoint dated in the future or with malformed messages is ignored. A task interrupted before
+  this update won't be offered for resume once.
 - **The agent no longer reads a repository's git config.** `read_file` now treats `.git/config` (and a
   submodule's config under `.git/modules/`) like other credential files, since a clone made with a
   token in its URL keeps the token there.
