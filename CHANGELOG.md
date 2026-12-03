@@ -6,6 +6,11 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **Python edits that span from one function into the next are no longer indented into the first.**
+  When an edit's search text reached a top-level line, such as the next `def`, SideCar indented the
+  whole replacement to match the first line, nested the following definitions inside the previous
+  one, and refused the edit as a syntax error. An edit whose search starts partway into a line's
+  indentation also no longer doubles that indentation. Scaffold 7.0.54.
 - **An imported handoff file is screened before it becomes your chat.** Importing a handoff loaded its
   conversation exactly as written, and the check that marks external text as untrusted data runs only
   when a tool result is first produced. Imported tool results are now marked as untrusted data, and

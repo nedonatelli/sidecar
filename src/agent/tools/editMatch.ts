@@ -317,10 +317,19 @@ export function findEditMatches(
   // left `load()` and ran at import time; a `return` became module-level).
   // Re-base the replacement onto the search's indentation, keeping its own
   // relative nesting.
+  // Only when the whole replacement was written from column 0 against a search
+  // that is indented throughout: a search that itself reaches column 0 (the end
+  // of one function into the next `def`) has column-0 lines on purpose, and
+  // indenting them nested the next definition inside the previous one.
   const searchIndent = leadingWhitespace(search);
+  const searchCodeLines = search.split(/\r?\n/).filter((l) => l.trim() !== '');
   const replLines = adapted.split(eol).filter((l) => l.trim() !== '');
   const rebaseFromZero =
-    options.rebaseColumnZero === true && searchIndent !== '' && replLines.some((l) => leadingWhitespace(l) === '');
+    options.rebaseColumnZero === true &&
+    searchIndent !== '' &&
+    searchCodeLines.every((l) => leadingWhitespace(l) !== '') &&
+    replLines.length > 0 &&
+    leadingWhitespace(replLines[0]) === '';
 
   const exact: EditMatch[] = [];
   for (let from = 0; ; ) {
@@ -332,11 +341,21 @@ export function findEditMatches(
       end--;
       replacement = withoutTrailingBreak(replacement);
     }
-    const atLineStart = at === 0 || text[at - 1] === '\n';
-    const rebase = rebaseFromZero && atLineStart;
+    // A search with less indentation than the file matches part-way into the
+    // line's leading whitespace. That is still a line start: the leftover
+    // whitespace stays in front of the replacement, so a replacement that
+    // carries the line's full indentation is spliced from the real line start
+    // (it was doubled), and the column-0 rebase applies there too.
+    const lineStart = text.lastIndexOf('\n', at - 1) + 1;
+    const lead = text.slice(lineStart, at);
+    const inIndent = /^[ \t]*$/.test(lead);
+    const atLineStart = at === 0 || text[at - 1] === '\n' || inIndent;
+    let start = at;
+    if (lead !== '' && inIndent && leadingWhitespace(replacement) === lead + searchIndent) start = lineStart;
+    const rebase = rebaseFromZero && atLineStart && start === at;
     if (rebase) replacement = indentAll(replacement, searchIndent, eol);
     exact.push({
-      start: absorbSplitCrlf(at),
+      start: absorbSplitCrlf(start),
       end,
       count: 0,
       tier: 'exact',
