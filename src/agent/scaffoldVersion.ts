@@ -80,6 +80,11 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **7.0.54** (2026-12) — edit_file's Python column-0 re-indent (ML-41)
+ *   applies only when every search line is indented and the replacement
+ *   starts at column 0; a match inside a line's indentation counts as a line
+ *   start (#571). PATCH. Canary (81 trigger tasks, 8 models): triggered-edit
+ *   errors 65/123 vs 69/122 (NULL), resolve 12 = 12 with no discordant pairs.
  * - **7.0.53** (2026-12) — read_file treats a repository's git config
  *   (`.git/config`, `.git/modules/<name>/config`) as a credential file and
  *   refuses it. PATCH. No recorded Lite-300 or canary run read it.
@@ -586,7 +591,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '7.0.53';
+export const SCAFFOLD_VERSION = '7.0.54';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */
