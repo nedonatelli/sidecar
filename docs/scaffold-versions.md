@@ -40,6 +40,49 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 7.0.54 — Python column-0 re-indent only for a fully indented search (2026-12)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.53, noting the patch.
+
+- **What changed**: edit_file's Python re-indent (ML-41) re-based a
+  replacement onto the search's indentation whenever any replacement line sat
+  at column 0. A search that itself reaches column 0, such as one running from
+  the end of a function into the next `def`, was indented whole and failed the
+  syntax check. The re-indent now applies only when every search line is
+  indented and the replacement starts at column 0. A match that starts inside
+  a line's indentation is treated as a line start, so the indentation is no
+  longer doubled (#571).
+- **Eval impact:** paired Lite canary, 81 trigger tasks over 8 models, seed 11. Errors on the edits the change affects: 65/123 vs 69/122 (NULL). Resolve
+  12/78 in both arms with no discordant pairs; runs breaking a passing test 14
+  vs 16.
+
+### 7.0.53 — read_file refuses a repository's git config (2026-12)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.52, noting the patch.
+
+- **What changed**: `isSensitiveFile` also matches `.git/config` and
+  `.git/modules/<name>/config` by path, so read_file answers with the
+  credential-file warning instead of the contents. A clone made with a token
+  in its URL, or a CI checkout, keeps that token there.
+- **Eval impact:** none measured. No read_file call on either path appears in
+  any recorded SWE or agent-eval run.
+
+### 7.0.52 — no scratch cleanup in a shadow run (2026-12)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.51, noting the patch.
+
+- **What changed** (#541): a run inside a shadow worktree skips scratch
+  cleanup (`skipScratchCleanup`, set by the shadow sandbox). Moving a file
+  into the shadow's `.sidecar/scratchpad/` took it out of the shadow's diff,
+  and the worktree, scratchpad included, is removed at the end of the run, so
+  the file was lost. The shadow's review is where files are dropped. The
+  end-of-run note for a direct run now says how to restore a moved file.
+- **Eval impact:** none. The SWE harness and the agent eval don't run in a
+  shadow.
+
 ### 7.0.51 — a quoted `|` no longer turns a shell search into a command (2026-11)
 
 PATCH: no mechanism in the scaffold descriptor is added, removed or

@@ -1,5 +1,8 @@
 import { window } from 'vscode';
+import * as fs from 'fs';
+import * as path from 'path';
 import { ShadowWorkspace } from './shadowWorkspace.js';
+import type { PendingEdit } from '../pendingEdits.js';
 import { runAgentLoop, type AgentCallbacks, type AgentOptions } from '../loop.js';
 import type { SideCarClient } from '../../ollama/client.js';
 import type { ChatMessage } from '../../ollama/types.js';
@@ -18,7 +21,7 @@ export interface SandboxResult {
   /** True iff the run actually modified the user's main working tree. */
   applied: boolean;
   /** Human-readable reason when `applied` is false in shadow mode. */
-  reason?: 'empty-diff' | 'rejected' | 'apply-failed' | 'deferred';
+  reason?: 'empty-diff' | 'rejected' | 'apply-failed' | 'deferred' | 'pending-review' | 'dismissed';
   /** On shadow failure / rejection, the unified diff that was almost-applied. Useful for logging and debug surfaces. */
   rejectedDiff?: string;
   /**
@@ -57,9 +60,13 @@ export interface SandboxResult {
  * via the `cwdOverride` option plumbed through the loop's
  * executor context, so fs-tool writes (`write_file`, `edit_file`, etc.)
  * land in the shadow. At run's end, if the shadow produced any diff,
- * the user is prompted via `window.showQuickPick` to accept or reject.
- * Accept → `shadow.applyToMain()` stages the patch onto main; reject
- * → the shadow is discarded and main is untouched.
+ * the user reviews it:
+ *   - with `reviewInPanel` (the chat panel) and a `pendingEdits` store, each
+ *     changed text file goes to Pending Agent Changes, for a per-file diff,
+ *     accept and discard there (#540);
+ *   - otherwise, or when a change is binary or mode-only, a QuickPick:
+ *     Accept → `shadow.applyToMain()` stages the patch onto main; Reject →
+ *     the shadow is discarded; dismissing it keeps the shadow and says where.
  *
  * Still open on this feature: per-hunk review UI, gate-command
  * integration (shadowWorkspace.gateCommand is declared but not yet run
@@ -71,7 +78,12 @@ export async function runAgentLoopInSandbox(
   callbacks: AgentCallbacks,
   signal: AbortSignal,
   options: AgentOptions = {},
-  sandboxOptions: { forceShadow?: boolean; deferPrompt?: boolean; suppressShadow?: boolean } = {},
+  sandboxOptions: {
+    forceShadow?: boolean;
+    deferPrompt?: boolean;
+    suppressShadow?: boolean;
+    reviewInPanel?: boolean;
+  } = {},
 ): Promise<SandboxResult> {
   const cfg = options.config ?? getConfig();
   const shouldSandbox =
@@ -98,6 +110,7 @@ export async function runAgentLoopInSandbox(
   // (main-tree) index, which is correct — the shadow's edits aren't indexed.
   const shadowRuntime = new ToolRuntime(shadow.path);
   let failedWithChanges = false;
+  let keepShadow = false;
   try {
     await shadow.create();
     callbacks.onText?.(`\n[shadow workspace ${shadow.id} active at ${shadow.path}]\n`);
@@ -106,6 +119,7 @@ export async function runAgentLoopInSandbox(
     try {
       finalMessages = await runAgentLoop(client, messages, callbacks, signal, {
         ...options,
+        skipScratchCleanup: true,
         cwdOverride: shadow.path,
         toolRuntime: shadowRuntime,
       });
@@ -137,6 +151,33 @@ export async function runAgentLoopInSandbox(
         shadowId: shadow.id,
         messages: finalMessages,
       };
+    }
+
+    // The chat panel reviews per file in Pending Agent Changes (#540). Binary
+    // or mode-only changes, which the store can't hold, fall back to the pick.
+    if (sandboxOptions.reviewInPanel === true && options.pendingEdits) {
+      const entries = await shadowReviewEntries(shadow).catch(() => null);
+      if (entries && entries.length > 0) {
+        for (const e of entries) {
+          options.pendingEdits.record(
+            e.filePath,
+            e.originalContent,
+            e.newContent,
+            e.newContent === null ? 'delete_file' : 'write_file',
+          );
+        }
+        callbacks.onText?.(
+          `\n[shadow ${shadow.id}: ${entries.length} change(s) are waiting in Pending Agent Changes — ` +
+            `review, accept or discard each file there]\n`,
+        );
+        return {
+          mode: 'shadow',
+          applied: false,
+          reason: 'pending-review',
+          shadowId: shadow.id,
+          messages: finalMessages,
+        };
+      }
     }
 
     const lineCount = diff.split('\n').length;
@@ -180,6 +221,16 @@ export async function runAgentLoopInSandbox(
       }
     }
 
+    if (!accept) {
+      // Escape or a click away is not a Reject: keep the run's work (#540).
+      keepShadow = true;
+      callbacks.onText?.(
+        `\n[shadow review dismissed — nothing applied, and the changes are kept in the shadow at ${shadow.path}. ` +
+          `Delete that folder to discard them.]\n`,
+      );
+      return { mode: 'shadow', applied: false, reason: 'dismissed', shadowId: shadow.id, messages: finalMessages };
+    }
+
     callbacks.onText?.(`\n[shadow ${shadow.id} rejected — main tree unchanged]\n`);
     return {
       mode: 'shadow',
@@ -194,6 +245,8 @@ export async function runAgentLoopInSandbox(
     shadowRuntime.dispose();
     if (failedWithChanges) {
       callbacks.onText?.(`\n[the run failed; its changes are preserved in the shadow at ${shadow.path}]\n`);
+    } else if (keepShadow) {
+      // The dismissed review's note already says where the shadow is.
     } else if (cfg.shadowWorkspaceAutoCleanup) {
       await shadow.dispose();
     } else {
@@ -203,4 +256,38 @@ export async function runAgentLoopInSandbox(
       callbacks.onText?.(`\n[shadow preserved at ${shadow.path} (autoCleanup=false)]\n`);
     }
   }
+}
+
+/**
+ * The shadow's changes as review entries (#540): one per changed file, with the
+ * main tree's current content as the baseline (what an accept would overwrite;
+ * `null` for a file main doesn't have) and the shadow's content as the
+ * proposal (`null` for a file the run deleted). Null when a change can't be
+ * shown as text — a binary file, a type change, or a mode-only change — so the
+ * caller keeps the whole-patch review.
+ */
+export async function shadowReviewEntries(
+  shadow: Pick<ShadowWorkspace, 'changedFiles' | 'path' | 'mainRoot'>,
+): Promise<Pick<PendingEdit, 'filePath' | 'originalContent' | 'newContent'>[] | null> {
+  const read = async (file: string): Promise<Buffer | null> => {
+    try {
+      return await fs.promises.readFile(file);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw err;
+    }
+  };
+  const text = (buf: Buffer | null): string | null | undefined =>
+    buf === null ? null : buf.includes(0) ? undefined : buf.toString('utf-8');
+  const entries: Pick<PendingEdit, 'filePath' | 'originalContent' | 'newContent'>[] = [];
+  for (const { path: rel, status } of await shadow.changedFiles()) {
+    if (status.startsWith('T')) return null;
+    const filePath = path.resolve(shadow.mainRoot, rel);
+    const before = text(await read(filePath));
+    const after = status.startsWith('D') ? null : text(await read(path.join(shadow.path, rel)));
+    if (before === undefined || after === undefined) return null; // binary
+    if (before === after) return null; // a mode-only change
+    entries.push({ filePath, originalContent: before, newContent: after });
+  }
+  return entries;
 }

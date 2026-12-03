@@ -3,6 +3,7 @@ import { fetchGitHubIssues } from './providers/github.js';
 import { fetchLinearIssues } from './providers/linear.js';
 import { fetchJiraIssues } from './providers/jira.js';
 import { fetchBitbucketPRs } from './providers/bitbucket.js';
+import { detectInjection, fenceContent } from '../agent/injectionGuard.js';
 
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const FETCH_TIMEOUT_MS = 10_000;
@@ -49,7 +50,18 @@ export function formatActiveIssues(results: ContextProviderResult[]): string {
     if (result.error) {
       sections.push(`### ${result.providerLabel}\n⚠️ ${result.error}`);
     } else if (result.issues.length > 0) {
-      const lines = result.issues.map(formatIssue).join('\n');
+      // Anyone who can open an issue on the tracker writes these titles and
+      // bodies, and they go into the system prompt, so each one is screened
+      // like a retrieved document: one that reads as instructions is fenced.
+      // The screen reads the text as written; formatIssue folds the body onto
+      // one line, which hides a pattern that must start a line (`SYSTEM:`).
+      const lines = result.issues
+        .map((issue) => {
+          const formatted = formatIssue(issue);
+          const written = [issue.title, issue.body ?? ''].join('\n');
+          return detectInjection(written).length > 0 ? fenceContent(formatted, result.providerLabel) : formatted;
+        })
+        .join('\n');
       sections.push(`### ${result.providerLabel}\n${lines}`);
     }
   }

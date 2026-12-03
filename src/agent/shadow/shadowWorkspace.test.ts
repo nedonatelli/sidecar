@@ -5,6 +5,7 @@ import * as path from 'path';
 import * as os from 'os';
 import { execFileSync } from 'child_process';
 import { ShadowWorkspace } from './shadowWorkspace.js';
+import { shadowReviewEntries } from './sandbox.js';
 
 // These tests exercise real git operations against a real tmp repo.
 // No way to mock git worktree semantics faithfully — the subtle
@@ -149,6 +150,52 @@ describe('ShadowWorkspace', () => {
         const diff = await shadow.diff();
         expect(diff).toContain('new-file.ts');
         expect(diff).toContain('+export const x = 1;');
+      } finally {
+        await shadow.dispose();
+      }
+    });
+  });
+
+  // #540: a chat shadow run's changes go to Pending Agent Changes, one entry per file.
+  describe('review entries', () => {
+    it('lists an edited, a new and a deleted file with their before and after content', async () => {
+      fs.writeFileSync(path.join(mainRoot, 'gone.txt'), 'bye\n');
+      git(mainRoot, ['add', '.']);
+      git(mainRoot, ['commit', '-q', '-m', 'add gone.txt']);
+      const shadow = new ShadowWorkspace({ mainRoot });
+      try {
+        await shadow.create();
+        fs.writeFileSync(path.join(shadow.path, 'README.md'), 'initial\nedited in shadow\n');
+        fs.writeFileSync(path.join(shadow.path, 'test_app.py'), 'def test_x():\n    pass\n');
+        fs.rmSync(path.join(shadow.path, 'gone.txt'));
+
+        expect(await shadow.changedFiles()).toEqual(
+          expect.arrayContaining([
+            { path: 'README.md', status: 'M' },
+            { path: 'gone.txt', status: 'D' },
+            { path: 'test_app.py', status: 'A' },
+          ]),
+        );
+        const entries = (await shadowReviewEntries(shadow))!;
+        const by = (name: string) => entries.find((e) => e.filePath === path.resolve(mainRoot, name));
+        expect(entries).toHaveLength(3);
+        expect(by('README.md')).toMatchObject({
+          originalContent: 'initial\n',
+          newContent: 'initial\nedited in shadow\n',
+        });
+        expect(by('test_app.py')).toMatchObject({ originalContent: null, newContent: 'def test_x():\n    pass\n' });
+        expect(by('gone.txt')).toMatchObject({ originalContent: 'bye\n', newContent: null });
+      } finally {
+        await shadow.dispose();
+      }
+    });
+
+    it('returns null when a change is binary, so the whole-patch review handles it', async () => {
+      const shadow = new ShadowWorkspace({ mainRoot });
+      try {
+        await shadow.create();
+        fs.writeFileSync(path.join(shadow.path, 'logo.bin'), Buffer.from([0x89, 0x50, 0x00, 0x01]));
+        expect(await shadowReviewEntries(shadow)).toBeNull();
       } finally {
         await shadow.dispose();
       }

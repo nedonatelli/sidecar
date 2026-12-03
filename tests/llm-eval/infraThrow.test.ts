@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { INFRA_FAILURE_PREFIX, isWrappedInfraFailure, isInfraFailure } from './agentHarness.js';
+import { describe, it, expect, vi } from 'vitest';
+import { INFRA_FAILURE_PREFIX, isWrappedInfraFailure, isInfraFailure, runSetupCommands } from './agentHarness.js';
 
 // `runAgentCase` throws on infra breakage instead of returning. That is right
 // for agent.eval.ts, where every case is its own `it`: the throw fails one test
@@ -57,9 +57,11 @@ describe('the recorder survives an infra throw', () => {
     // No bare call left outside a try.
     expect(src).not.toMatch(/^\s*const r = await runAgentCase\(/m);
     // Every runAgentCase call site guards — matching the CALL, not the import.
-    // Three of them now: the record loop, the verify loop, and the extra-trials
-    // loop, where an infra failure costs that trial rather than the case.
-    expect(src.match(/isWrappedInfraFailure\(err\)/g) ?? []).toHaveLength(3);
+    // Four of them now: the record loop, the verify loop, the extra-trials
+    // loop, where an infra failure costs that trial rather than the case, and
+    // the verify retry, where it excludes the case.
+    expect(src.match(/isWrappedInfraFailure\(err\)/g) ?? []).toHaveLength(4);
+    expect(src.match(/runAgentCase\(c, backend!\)/g) ?? []).toHaveLength(4);
     // ...and the record loop counts it, so a dead backend still trips the breaker
     // rather than looping through all 70 cases one throw at a time.
     expect(src).toMatch(/isWrappedInfraFailure\(err\)\) throw err;[\s\S]{0,120}consecutiveUnavailable\+\+/);
@@ -91,5 +93,32 @@ describe('the recorder honours SIDECAR_EVAL_TRIALS', () => {
     const s = await src();
     expect(s).toMatch(/trials: results\.length, passes/);
     expect(s).toMatch(/MARGINAL/);
+  });
+});
+
+// A case's setup command (npm install, git init) failing is the environment,
+// not the model. It was thrown unmarked, which ended a whole baseline record
+// run, and the sandbox was left behind.
+describe('setup command failures', () => {
+  it('tear the sandbox down and throw as infra', async () => {
+    const teardown = vi.fn(async () => {});
+    const err = await runSetupCommands(
+      ['git init', 'npm install --prefer-offline'],
+      (cmd) => {
+        if (cmd.startsWith('npm')) throw new Error('npm ERR! network request failed\nmore detail');
+      },
+      teardown,
+    ).catch((e: unknown) => e);
+    expect(isWrappedInfraFailure(err)).toBe(true);
+    expect((err as Error).message).toContain('setup command `npm install --prefer-offline` failed: npm ERR! network');
+    expect(teardown).toHaveBeenCalledOnce();
+  });
+
+  it('run every command and leave the sandbox when all succeed', async () => {
+    const ran: string[] = [];
+    const teardown = vi.fn(async () => {});
+    await runSetupCommands(['a', 'b'], (cmd) => ran.push(cmd), teardown);
+    expect(ran).toEqual(['a', 'b']);
+    expect(teardown).not.toHaveBeenCalled();
   });
 });

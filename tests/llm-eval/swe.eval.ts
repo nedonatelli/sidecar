@@ -502,11 +502,14 @@ const CLIFF_GATE = process.env.SIDECAR_SWE_CLIFF_GATE !== '0';
 // per repo, memoized (the build is the expensive part). Set on each task's
 // ToolRuntime so the agent's real `project_knowledge_search` tool queries it —
 // the same retrieval the product uses, not a bespoke keyword injection. Keyed by
-// repo, not commit: symbols are stable enough across a repo's task commits, and
-// rebuilding per task would dominate wall-clock.
+// repo AND commit: keyed by repo alone, a task reused the index of whichever task
+// of that repo ran first in the process, and task ids sort as text
+// (pytest-11148, 2023, before pytest-5692, 2019), so a task could search a later
+// commit's code. The disk cache below makes a repeat commit a reload.
 const repoIndexCache = new Map<string, Promise<SymbolEmbeddingIndex>>();
 function getRepoIndex(repo: string, dir: string): Promise<SymbolEmbeddingIndex> {
-  let p = repoIndexCache.get(repo);
+  const head = git(['rev-parse', 'HEAD'], dir).trim();
+  let p = repoIndexCache.get(`${repo}@${head}`);
   if (!p) {
     // SIDECAR_SWE_RAG_MAX_FILES caps how many files the in-memory index embeds.
     // Full-repo embedding (django ≈ 4000 files) is minutes of MiniLM CPU inference;
@@ -518,7 +521,7 @@ function getRepoIndex(repo: string, dir: string): Promise<SymbolEmbeddingIndex> 
     // across processes — the ~5-8min MiniLM build becomes a ~few-second reload.
     // `dir` is at base_commit (prepareRepo just reset it), so the commit pins the
     // exact tree the vectors describe. SIDECAR_SWE_RAG_NO_CACHE forces a rebuild.
-    const commit = git(['rev-parse', 'HEAD'], dir).trim().slice(0, 12);
+    const commit = head.slice(0, 12);
     const cacheBase = process.env.SIDECAR_SWE_REPO_CACHE || os.tmpdir();
     const key = `${repo.replace(/[/\\]/g, '_')}_${commit}_${maxFilesEnv || 'full'}`;
     const prefix = path.join(cacheBase, 'rag-cache', key);
@@ -527,7 +530,10 @@ function getRepoIndex(repo: string, dir: string): Promise<SymbolEmbeddingIndex> 
     } else {
       p = loadOrBuildRepoIndex(dir, prefix, opts);
     }
-    repoIndexCache.set(repo, p);
+    // Keep only the latest index: both arms of a task run back to back, and a
+    // map of one full index per commit would grow for the whole campaign.
+    repoIndexCache.clear();
+    repoIndexCache.set(`${repo}@${head}`, p);
   }
   return p;
 }
@@ -1137,12 +1143,14 @@ describe('SWE-bench Lite — prediction generation', () => {
           ? { name: HARNESS_OVERRIDES.overrides.name, sha256: HARNESS_OVERRIDES.sha256 }
           : null,
         retrievalCliffGate: CLIFF_GATE,
-        // The deterministic control layer. bench/swe/README notes it is not
-        // config-gated and runs in BOTH ablation arms, so a scaffold-on/off
-        // number never isolates it. When these are disabled the run is a bare
-        // loop — a different baseline entirely — and a manifest that omits
-        // them reads exactly like a normal guarded run.
+        // The deterministic control layer. It isn't an arm override, so both
+        // arms of an A/B share whatever these say (bench/swe/README). When
+        // disabled, the run is a bare loop — a different baseline — and a
+        // manifest that omits them reads like a normal guarded run (#365).
+        // SIDECAR_DISABLE_CYCLE_DETECTION turns off the burst cap too
+        // (src/agent/loop.ts), so that gets its own field.
         cycleDetectionDisabled: process.env.SIDECAR_DISABLE_CYCLE_DETECTION === 'true',
+        burstCapDisabled: process.env.SIDECAR_DISABLE_CYCLE_DETECTION === 'true',
         circuitBreakerDisabled: process.env.SIDECAR_DISABLE_CIRCUIT_BREAKER === 'true',
         perTaskTimeoutMs: PER_TASK_MS,
         envCacheBase: ENV_CACHE_BASE,

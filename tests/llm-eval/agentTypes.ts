@@ -161,7 +161,7 @@ export interface AgentExpectations {
    * partial match — the recorded call's input must contain every
    * key/value in the expected object, but may have additional keys.
    */
-  toolCallMatches?: Array<{ name: string; inputPartial: Record<string, unknown> }>;
+  toolCallMatches?: Array<{ name: string | string[]; inputPartial: Record<string, unknown> }>;
   /**
    * Tool-call+input pairs that must NOT appear. Same partial/substring
    * matching as `toolCallMatches`; omit `name` to forbid the input shape on

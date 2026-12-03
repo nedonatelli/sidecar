@@ -1,7 +1,7 @@
 import * as path from 'path';
 import { window, commands, workspace, ExtensionContext } from 'vscode';
 import { getConfig } from '../config/settings.js';
-import { runAutoMode, AutoModeStatusBar } from '../agent/autoMode/dispatcher.js';
+import { runAutoMode, AutoModeStatusBar, shouldOfferAutoModePr } from '../agent/autoMode/dispatcher.js';
 import { appendFailureLogEntry } from '../agent/autoMode/failureLog.js';
 import { runDraftPullRequest, type DraftPrConfig, type DraftPrUi } from '../review/draftPullRequest.js';
 import type { SideCarClient } from '../ollama/client.js';
@@ -112,10 +112,14 @@ export function registerAutoModeCommands(context: ExtensionContext, deps: AutoMo
               },
             });
             const freshCfg = getConfig();
-            if (result.stoppedReason === 'completed' && freshCfg.autoModeAutoOpenPR && workspaceRoot) {
+            // A session can "complete" with nothing done (no backlog, every item
+            // failed), and pushing is outward-facing: offer the PR only after a
+            // task succeeded, and let the user confirm the push.
+            if (shouldOfferAutoModePr(result, freshCfg.autoModeAutoOpenPR === true) && workspaceRoot) {
               const headlessUi: DraftPrUi = {
                 showInputBox: (_prompt, value) => Promise.resolve(value),
-                showConfirm: (_message, _options) => Promise.resolve('Submit'),
+                showConfirm: async (message, options) =>
+                  window.showInformationMessage(message, { modal: true }, ...options),
                 showInfo: (msg) => getChatProvider()?.notify({ command: 'assistantMessage', content: msg }),
                 showError: (msg) => getChatProvider()?.notify({ command: 'error', content: msg }),
                 openPreview: async () => {},

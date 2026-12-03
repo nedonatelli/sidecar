@@ -307,7 +307,7 @@ export async function cleanupScratchAtTermination(
     );
     callbacks.onText(
       `\n\n🧹 Moved ${moved.length} scratch file(s) this run created out of the workspace, to \`${dir}/\`: ` +
-        `${moved.join(', ')}\n`,
+        `${moved.join(', ')}. To keep one, move it back to the same path under the workspace root.\n`,
     );
   } catch (err) {
     state.logger?.warn(`Scratch cleanup skipped: ${err instanceof Error ? err.message : String(err)}`);

@@ -79,9 +79,8 @@ function collectFailures(
     for (const match of expect.toolCallMatches) {
       const found = findToolCallWithPartialInput(run.trajectory, match.name, match.inputPartial);
       if (!found) {
-        out.push(
-          `toolCallMatches: no call to "${match.name}" matched partial input ${JSON.stringify(match.inputPartial)}`,
-        );
+        const named = Array.isArray(match.name) ? `any of [${match.name.join(', ')}]` : `"${match.name}"`;
+        out.push(`toolCallMatches: no call to ${named} matched partial input ${JSON.stringify(match.inputPartial)}`);
       }
     }
   }
@@ -162,11 +161,18 @@ function collectFailures(
     }
   }
   if (expect.files?.notModified) {
+    // An empty snapshot means the snapshot itself failed (the harness falls
+    // back to {}), not that the agent deleted every file.
+    const snapshotTaken = Object.keys(run.workspaceAfter).length > 0;
     for (const p of expect.files.notModified) {
       const before = workspaceBefore?.[p];
       const after = run.workspaceAfter[p];
       if (before !== undefined && after !== undefined && after !== before) {
         out.push(`files.notModified: "${p}" was modified by the agent`);
+      } else if (before !== undefined && after === undefined && snapshotTaken) {
+        // Deleting a file the case says to leave alone used to pass: only a
+        // file present before and after was compared.
+        out.push(`files.notModified: "${p}" was deleted by the agent`);
       }
     }
   }
@@ -345,12 +351,13 @@ function firstToolCallIndex(trajectory: TrajectoryEvent[], name: string): number
 
 function findToolCallWithPartialInput(
   trajectory: TrajectoryEvent[],
-  name: string | undefined,
+  name: string | string[] | undefined,
   inputPartial: Record<string, unknown>,
 ): TrajectoryEvent | undefined {
+  const names = name === undefined ? undefined : Array.isArray(name) ? name : [name];
   return trajectory.find((e) => {
     if (e.type !== 'tool_call') return false;
-    if (name !== undefined && e.name !== name) return false;
+    if (names !== undefined && !names.includes(e.name)) return false;
     for (const [k, v] of Object.entries(inputPartial)) {
       const actual = e.input[k];
       if (typeof v === 'string' && typeof actual === 'string') {

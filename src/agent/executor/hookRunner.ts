@@ -16,6 +16,13 @@ import { runSpawnedHook } from '../spawnHook.js';
  * Secrets are redacted from SIDECAR_INPUT / SIDECAR_OUTPUT before the
  * child process inherits the environment (audit cycle-3 MEDIUM #7).
  */
+/** The hooks in the user's own settings, without any workspace value. */
+function userHooks(): SideCarConfig['hooks'] {
+  const cfg = workspace.getConfiguration('sidecar');
+  const inspected = typeof cfg.inspect === 'function' ? cfg.inspect<SideCarConfig['hooks']>('hooks') : undefined;
+  return inspected?.globalValue ?? {};
+}
+
 export async function runHook(
   phase: 'pre' | 'post',
   toolName: string,
@@ -24,10 +31,8 @@ export async function runHook(
   injectedConfig?: SideCarConfig,
 ): Promise<string | undefined> {
   const config = injectedConfig ?? getConfig();
-  const hooks = config.hooks;
-  const toolHook = hooks[toolName]?.[phase];
-  const globalHook = hooks['*']?.[phase];
-  const command = toolHook || globalHook;
+  const pick = (hooks: SideCarConfig['hooks']) => hooks[toolName]?.[phase] || hooks['*']?.[phase];
+  let command = pick(config.hooks);
 
   if (!command) return undefined;
 
@@ -37,7 +42,9 @@ export async function runHook(
     'SideCar: This workspace defines hook commands that will execute shell commands. Only trust hooks from repositories you control.',
     { modal: true },
   );
-  if (hookTrust === 'blocked') return undefined;
+  // Blocking the workspace's hooks keeps the user's own: they still run.
+  if (hookTrust === 'blocked') command = pick(userHooks());
+  if (!command) return undefined;
 
   const cwd = workspace.workspaceFolders?.[0]?.uri.fsPath;
   // Redact secret patterns out of the tool input/output before handing
