@@ -6,6 +6,13 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **Forks, facets and shadow runs no longer share Audit Mode's write buffer.** With Audit Mode on,
+  parallel runs writing the same file overwrote each other in one shared buffer, read each other's
+  content, and left their own diffs empty; the mix was later applied to your workspace. Runs in
+  their own tree now skip the buffer, since their diff review is already the approval step.
+- **The security check after a write looks at the file just written.** In a shadow or Audit Mode run
+  it read your workspace's copy instead, so a secret the agent wrote was never reported to it.
+  Scaffold 7.0.57.
 - **Scratch cleanup no longer moves tests the agent wrote beside your code.** A new file with test
   functions in it, such as `src/test_parser.py` or a root `test_app.py` next to `app.py`, now stays
   where the agent put it. Root files that only check the agent's own fix, such as `test_fix.py`, are
