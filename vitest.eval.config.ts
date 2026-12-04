@@ -3,6 +3,9 @@ import { defineConfig } from 'vitest/config';
 // Tells the shared lock which kind of run holds it, so the refusal message can
 // say whether a sweep is at risk.
 process.env.SIDECAR_VITEST_KIND = 'eval';
+// One id per run, inherited by every worker, so eval-failures.md is cleared once
+// per run rather than once per eval file (evalReporter.ts).
+process.env.SIDECAR_EVAL_RUN_ID ??= `${Date.now()}-${process.pid}`;
 
 // ---------------------------------------------------------------------------
 // LLM evaluation harness — separate from the main unit suite.
