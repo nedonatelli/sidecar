@@ -114,6 +114,8 @@ export class ChatState {
   notebookModeActive = false;
   notebookRequireCitations: 'strict' | 'advisory' | 'off' = 'strict';
   private pendingConfirms = new Map<string, (choice: string | undefined) => void>();
+  /** The card message each pending confirm or clarify posted, replayed to a rebuilt view (#563). */
+  private pendingCards = new Map<string, ExtensionMessage>();
   /** The buttons each pending confirm card offers; clarify cards have none. */
   private pendingConfirmActions = new Map<string, string[]>();
 
@@ -229,12 +231,29 @@ export class ChatState {
       content: serializeContent(m.content),
     }));
     this.context.workspaceState.update('sidecar.chatHistory', serializable);
+    // Beside the history, so the next autosave after a window reload updates
+    // this session instead of saving a duplicate (#563).
+    this.context.workspaceState.update('sidecar.chatSessionId', this.currentSessionId);
   }
 
   loadHistory(): ChatMessage[] {
     const messages = this.context.workspaceState.get<ChatMessage[]>('sidecar.chatHistory', []);
+    // Only restore an id while the conversation it belongs to is restored too.
+    if (messages.length > 0 && this.currentSessionId === null) {
+      this.currentSessionId = this.context.workspaceState.get<string | null>('sidecar.chatSessionId', null);
+    }
     // Filter out stale placeholder entries from pre-v0.11.0 history
     return messages.filter((m) => m.content !== '[message with images]');
+  }
+
+  /**
+   * Re-post what a running loop shows, for a chat view rebuilt mid-run: the
+   * busy state (so Stop works) and every open approval or question card. The
+   * run otherwise waited on an approval nobody could see (#563).
+   */
+  replayRunState(): void {
+    if (this.abortController) this.postMessage({ command: 'setLoading', isLoading: true });
+    for (const card of this.pendingCards.values()) this.postMessage(card);
   }
 
   abort(): void {
@@ -282,13 +301,15 @@ export class ChatState {
     return new Promise((resolve) => {
       this.pendingConfirms.set(id, resolve);
       this.pendingConfirmActions.set(id, actions);
-      this.postMessage({
+      const card: ExtensionMessage = {
         command: 'confirm',
         content: message,
         confirmId: id,
         confirmActions: actions,
         diffBlock: options?.diffBlock,
-      });
+      };
+      this.pendingCards.set(id, card);
+      this.postMessage(card);
     });
   }
 
@@ -297,6 +318,7 @@ export class ChatState {
     if (resolve) {
       this.pendingConfirms.delete(id);
       this.pendingConfirmActions.delete(id);
+      this.pendingCards.delete(id);
       resolve(choice);
     }
   }
@@ -312,6 +334,7 @@ export class ChatState {
     }
     this.pendingConfirms.clear();
     this.pendingConfirmActions.clear();
+    this.pendingCards.clear();
   }
 
   /**
@@ -337,13 +360,15 @@ export class ChatState {
     const id = `clarify_${++this.confirmCounter}`;
     return new Promise((resolve) => {
       this.pendingConfirms.set(id, resolve);
-      this.postMessage({
+      const card: ExtensionMessage = {
         command: 'clarify',
         content: question,
         clarifyId: id,
         clarifyOptions: options,
         clarifyAllowCustom: allowCustom,
-      });
+      };
+      this.pendingCards.set(id, card);
+      this.postMessage(card);
     });
   }
 
@@ -351,6 +376,7 @@ export class ChatState {
     const resolve = this.pendingConfirms.get(id);
     if (resolve) {
       this.pendingConfirms.delete(id);
+      this.pendingCards.delete(id);
       resolve(choice);
     }
   }

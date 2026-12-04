@@ -12,6 +12,12 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **Reloading the window no longer saves a duplicate of your conversation.** The open session's id
+  was lost on reload, so the next autosave created a new copy.
+- **Importing a handoff or resuming a checkpoint fully replaces the conversation.** A plan or question
+  left pending from the previous conversation could run in the new one.
+- **Reopening the chat panel mid-run brings back Stop and any open approval.** The run used to wait on
+  an approval card that was no longer shown.
 - **Stop works for a chat message sent while `/batch` runs.** When the batch finished it cleared the
   newer run's Stop. The facet review offer can now be stopped too, and a message sent during it is
   refused as busy instead of starting a second run in the same bubble.

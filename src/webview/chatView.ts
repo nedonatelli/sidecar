@@ -1,3 +1,4 @@
+import { replaceConversation } from './replaceConversation.js';
 import {
   workspace,
   window,
@@ -216,6 +217,7 @@ export class ChatViewProvider implements WebviewViewProvider {
   private pushInitialState(): void {
     if (this.state.messages.length === 0) this.state.messages = this.state.loadHistory();
     if (this.state.messages.length > 0) this.postMessage({ command: 'init', messages: this.state.messages });
+    this.state.replayRunState();
     if (this.lastIndexingStatus?.phase === 'indexing') {
       this.postMessage({
         command: 'indexingStatus',
@@ -312,9 +314,10 @@ export class ChatViewProvider implements WebviewViewProvider {
   }
 
   public async resumeFromCheckpoint(checkpoint: PlanCheckpoint): Promise<void> {
-    this._state.messages = [...checkpoint.messages];
+    // The full teardown, as Load session does: this used to set the messages
+    // and nothing else, so a pending plan or a running loop survived (#563).
+    replaceConversation(this._state, [...checkpoint.messages], null);
     this.state.pendingResumePlan = checkpoint.plan ?? null;
-    this.postMessage({ command: 'init', messages: checkpoint.messages });
     if (this.webviewView) this.webviewView.show(true);
     const resumePrompt = '(Resuming previous task. Continue where you left off.)';
     this.postMessage({ command: 'addUserMessage', content: resumePrompt });
