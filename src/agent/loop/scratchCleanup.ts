@@ -43,7 +43,11 @@ import { resolveToolNameAlias } from '../executor/toolNameAlias.js';
 //   the change needs; never under `.sidecar/`;
 // - never a file that defines tests (`def test_…`, `class Test…`, `describe(`,
 //   `it(`, `test(`) unless its name says `repro`, `reproduce` or `scratch`
-//   outright: `test_fix_parser.py` with test functions is a test (#541).
+//   outright, when it sits below the root (`src/test_fix_parser.py`) or at the
+//   root beside what it names (`test_app.py` next to `app.py` or `app/`) (#541).
+//   A root `test_fix.py` names nothing there: it is the agent checking its own
+//   fix as pytest functions, and in recorded SWE runs that was 31 of every 32
+//   test-defining files the rule would otherwise keep.
 // There is no rule for other root scripts: `convert.py`, `jest.config.js`,
 // `conftest.py` and `setup.py` look the same as a throwaway script.
 // ---------------------------------------------------------------------------
@@ -58,6 +62,8 @@ const NAMED_SCRATCH = /(^|[_.-])(repro|reproduce|scratch)([_.-]|$)/i;
 /** Test definitions, by language: a file with one is a test, not scratch (#541). Python follows pytest's `test*` / `Test*` collection. */
 const PY_TESTS = /^[ \t]*(?:async[ \t]+)?def[ \t]+test\w*[ \t]*\(|^[ \t]*class[ \t]+Test\w*/m;
 const JS_TESTS = /^[ \t]*(?:describe|it|test)(?:\.\w+)?[ \t]*\(/m;
+/** What a test file's name says it tests: `app` for `test_app.py`, `app.test.ts`, `app_spec.js`. Matched against the stem. */
+const TESTED_NAME = /^tests?[_-](.+)$|^(.+?)[._-](?:tests?|spec)$/i;
 /** A directory segment that holds tests. */
 const TEST_DIR = /^(tests?|__tests__|testing|specs?|e2e)$|^tests?[_-]|[_-]tests?$/i;
 /** Files larger than this are never read for the reference check — and a file that big isn't scratch. */
@@ -143,7 +149,7 @@ export function definesTests(base: string, text: string): boolean {
  * @param created   workspace-relative paths of files the run created and that still exist
  * @param contents  the text of every other file in the change (created or edited), for the reference check
  * @param userText  the user's request
- * @param rootFiles names of the files at the workspace root that the run did not create
+ * @param rootFiles names of the files at the workspace root that the run did not create, and of its directories
  */
 export function selectScratchFiles(
   created: readonly string[],
@@ -152,6 +158,15 @@ export function selectScratchFiles(
   rootFiles: readonly string[] = [],
 ): string[] {
   const rootHas = new Set(rootFiles.filter((b) => SCRIPT_EXT.test(b)).map(rootPrefix));
+  // Everything at the root a test file could be beside: what was there, what the run created, the top of each changed path.
+  const rootNames = new Set(
+    [...rootFiles, ...created, ...contents.keys()].map((p) =>
+      p
+        .split('/')[0]
+        .replace(/\.[^.]+$/, '')
+        .toLowerCase(),
+    ),
+  );
   // The candidates that pass the name rules, with the pattern that finds a reference to each.
   const toMove = new Map<string, RegExp>();
   for (const rel of created) {
@@ -161,9 +176,14 @@ export function selectScratchFiles(
     const stem = base.replace(/\.[^.]+$/, '');
     // A root-only prefix the project already uses at its root (`test_app.py` next to `app.py`).
     if (!rel.includes('/') && !SCRATCH_ANYWHERE.test(stem) && rootHas.has(rootPrefix(base))) continue;
-    // A file that defines tests is a test, unless its name says scratch outright (#541).
+    // A file that defines tests is a test, below the root or beside what it names at the root,
+    // unless its name says scratch outright (#541).
     const text = contents.get(rel);
-    if (text !== undefined && definesTests(base, text) && !NAMED_SCRATCH.test(stem)) continue;
+    if (text !== undefined && definesTests(base, text) && !NAMED_SCRATCH.test(stem)) {
+      const tested = TESTED_NAME.exec(stem);
+      const named = tested ? (tested[1] ?? tested[2]).toLowerCase() : null;
+      if (rel.includes('/') || (named !== null && rootNames.has(named))) continue;
+    }
     toMove.set(rel, new RegExp(`(^|[^\\w])${escapeRe(stem)}([^\\w]|$)`));
   }
   // A reference keeps a candidate only when it comes from a file that stays
@@ -221,12 +241,14 @@ async function createdThisRun(state: LoopState, s: ScratchRunState, root: string
   return out.sort();
 }
 
-/** Names of the files at the workspace root, minus the ones the run created. */
+/** Names of the files and directories at the workspace root, minus the files the run created. */
 async function rootFilesBefore(root: string | undefined, created: readonly string[]): Promise<string[]> {
   const mine = new Set(created.filter((p) => !p.includes('/')));
   try {
     const entries = await workspace.fs.readDirectory(uriFor(root, '.'));
-    return entries.filter(([name, type]) => type === FileType.File && !mine.has(name)).map(([name]) => name);
+    return entries
+      .filter(([name, type]) => (type === FileType.File && !mine.has(name)) || type === FileType.Directory)
+      .map(([name]) => name);
   } catch {
     return [];
   }

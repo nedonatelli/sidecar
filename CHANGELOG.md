@@ -6,6 +6,10 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **Scratch cleanup no longer moves tests the agent wrote beside your code.** A new file with test
+  functions in it, such as `src/test_parser.py` or a root `test_app.py` next to `app.py`, now stays
+  where the agent put it. Root files that only check the agent's own fix, such as `test_fix.py`, are
+  still moved to `.sidecar/scratchpad/`. Scaffold 7.0.55.
 - **Python edits that span from one function into the next are no longer indented into the first.**
   When an edit's search text reached a top-level line, such as the next `def`, SideCar indented the
   whole replacement to match the first line, nested the following definitions inside the previous
