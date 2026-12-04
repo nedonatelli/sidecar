@@ -56,6 +56,7 @@ function makeState(messages: ChatMessage[] = []): ImportableState & {
     currentSteerDisposer: null,
     currentSteerQueue: null,
     currentSessionId: null,
+    clearPendingInteractions: vi.fn(),
     postMessage: vi.fn(),
     saveHistory: vi.fn(),
   } as never;
@@ -220,6 +221,15 @@ describe('runImportHandoff', () => {
     expect(result).toMatch(/^\[UNTRUSTED CONTENT from an imported handoff file/);
     expect(result).toContain('export const a = 1;');
     expect(String(forged.content)).toMatch(/^\[UNTRUSTED CONTENT from an imported handoff file/);
+  });
+
+  // #563: with a plan pending, importing a handoff and typing "ok" ran the OLD
+  // plan and replaced the imported conversation: import skipped this teardown.
+  it("drops the previous conversation's pending plan and questions", async () => {
+    const state = makeState();
+    const ui = makeUi({ readFile: vi.fn(async () => validBundleJson) });
+    await runImportHandoff(state, ui);
+    expect(state.clearPendingInteractions).toHaveBeenCalledOnce();
   });
 
   it('happy path: calls cancelCallbacks and currentSteerDisposer when they are set', async () => {

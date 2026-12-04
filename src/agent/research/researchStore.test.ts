@@ -24,6 +24,16 @@ describe('ResearchStore', () => {
   });
 
   describe('createProject', () => {
+    // #580: a second project with the same title overwrote the first.
+    it('numbers the slug instead of overwriting an existing project', async () => {
+      vi.mocked(sd.readJson).mockImplementation(async (rel: string) =>
+        rel === 'research/fir-vs-wavelet/project.yaml' ? ({ slug: 'fir-vs-wavelet' } as never) : null,
+      );
+      const p = await store.createProject('FIR vs Wavelet', 'Again?');
+      expect(p.slug).toBe('fir-vs-wavelet-2');
+      expect(sd.writeJson).not.toHaveBeenCalledWith('research/fir-vs-wavelet/project.yaml', expect.anything());
+    });
+
     it('slugifies the title', async () => {
       const p = await store.createProject('FIR vs Wavelet', 'Does wavelet beat FFT?');
       expect(p.slug).toBe('fir-vs-wavelet');

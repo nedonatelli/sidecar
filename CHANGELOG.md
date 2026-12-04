@@ -4,11 +4,71 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ## [Unreleased]
 
+### Removed
+
+- **Two settings that did nothing.** `sidecar.shadowWorkspace.gateCommand` was never wired (shadow
+  runs never ran it), and `sidecar.audit.autoApproveReads` was read but never used. If you set either,
+  you can delete it.
+
 ### Fixed
 
 - **Saving a chat turn no longer rewrites every saved session.** All sessions were stored together, so
   each autosave rewrote all of them. Each session is now stored on its own. Existing sessions move to
   the new layout automatically the first time this version starts.
+- **A scheduled task triggered by saving runs once per burst of saves.** Every save used to queue
+  another autonomous run, so 30 auto-saves queued 30 runs, and turning the task off did not stop the
+  queued ones. Saves made during a run now lead to one more run after it.
+- **Fork and Arena runs can be cancelled.** They run in a progress notification with a Cancel button,
+  as facet runs do.
+- **A failed fork or facet run says where its changes were kept.** The note naming the preserved
+  shadow worktree went to a stream nobody saw; it is now part of the error.
+- **Reloading the window no longer saves a duplicate of your conversation.** The open session's id
+  was lost on reload, so the next autosave created a new copy.
+- **Importing a handoff or resuming a checkpoint fully replaces the conversation.** A plan or question
+  left pending from the previous conversation could run in the new one.
+- **Reopening the chat panel mid-run brings back Stop and any open approval.** The run used to wait on
+  an approval card that was no longer shown.
+- **Stop works for a chat message sent while `/batch` runs.** When the batch finished it cleared the
+  newer run's Stop. The facet review offer can now be stopped too, and a message sent during it is
+  refused as busy instead of starting a second run in the same bubble.
+- **`/compact` no longer drops its summary into a different conversation.** A New chat or a new turn
+  during the summary used to receive it.
+- **A deleted session stays deleted.** Deleting the open conversation in the Sessions view saved it
+  again on the next autosave.
+- **Deleting a reply that used a tool no longer breaks the conversation.** The tool call's result
+  was left orphaned, and OpenAI-compatible backends rejected every later turn; only the reply's text
+  is removed now.
+- **Forks, facets and shadow runs no longer share Audit Mode's write buffer.** With Audit Mode on,
+  parallel runs writing the same file overwrote each other in one shared buffer, read each other's
+  content, and left their own diffs empty; the mix was later applied to your workspace. Runs in
+  their own tree now skip the buffer, since their diff review is already the approval step.
+- **The security check after a write looks at the file just written.** In a shadow or Audit Mode run
+  it read your workspace's copy instead, so a secret the agent wrote was never reported to it.
+  Scaffold 7.0.57.
+- **A change to `.sidecar/policy.json` takes effect without a reload.** The repository policy was read
+  once at startup, so a policy pulled mid-session wasn't enforced until you reloaded the window. It now
+  reloads when the file changes. In a multi-root workspace, each tool gets the strictest level any
+  root's policy sets; before, only the first root's policy was read.
+- **"Suggest commit message" works on the repository you clicked.** In a workspace with more than one
+  repository it always used the first, so the second repository's button wrote the first one's
+  message into the first one. A failed or cancelled generation no longer replaces your draft with a
+  partial message, and it says what went wrong.
+- **A new research project never replaces one with the same title.** It used to overwrite the existing
+  project, emptying its hypotheses; the new one now gets a numbered name.
+- **Fork and facet reviews list files whose paths contain spaces or special characters.** They were
+  left out of the file lists and the overlap warnings.
+- **A regression guard says when it gives up.** After its attempts ran out, a guard stopped running
+  without telling the model or you. It now posts its "giving up" notice once.
+- **The `no-new-todos` guard checks only what you added.** Any edit to a file whose path contains
+  TODO, such as `TODO.md`, failed it, and a new file full of TODOs passed. Scaffold 7.0.56.
+- **Push approvals no longer ask you to sign in to GitHub.** The approval looked up the repository's
+  visibility with a token request that prompted for sign-in when you had none, even for a GitLab
+  remote. It now uses a GitHub session only if one already exists.
+- **GitHub tools act only on github.com remotes.** A remote whose path merely mentioned `github.com`,
+  such as a corporate mirror, was read as the public repository it named.
+- **`/release delete` deletes the release you named.** A tag containing `#` was cut at the `#`, and
+  any error looking up a tag fell back to treating it as a release ID.
+- **`/browse` on a file path works.** It failed with `data.map is not a function`.
 - **`.sidecar/.gitignore` now covers shadow worktrees and saved scheduled-run patches.** `shadows/` and
   `scheduled-patches/` hold working copies, not project files. They are added to new and existing
   `.sidecar/.gitignore` files on activation, unless a line there already covers them.

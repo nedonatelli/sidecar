@@ -21,12 +21,14 @@ import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { downloadAndUnzipVSCode, resolveCliPathFromVSCodeExecutablePath } from '@vscode/test-electron';
 import { parseSidecarLog, checkRun, topSelfTime, DEFAULT_BUDGETS } from './lib/vsixSmoke.mjs';
 
 // Same pin as .vscode-test.mjs, so the smoke test and the integration suite run one VS Code.
 const VSCODE_VERSION = '1.142.0';
-const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/(\w:)/, '$1')), '..');
+// fileURLToPath decodes %20; URL.pathname kept it, so a repo path with a space broke every file path (#579).
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 function parseArgs(argv) {
   const args = { runs: 3, timeoutS: 900, build: false, vsix: undefined, out: undefined, port: 9333 };
@@ -179,12 +181,16 @@ async function runOnce(n, { vscodeExe, cli, vsix, outDir, timeoutS, port }) {
         2,
       ),
     );
+    // The Windows CLI is a .cmd, which needs a shell, and the shell joins the
+    // arguments unquoted: quote every path so one with a space stays one argument.
+    const onWin = process.platform === 'win32';
+    const q = (s) => (onWin ? `"${s}"` : s);
     execFileSync(
-      cli,
-      ['--extensions-dir', extDir, '--user-data-dir', userDir, '--install-extension', vsix, '--force'],
+      q(cli),
+      ['--extensions-dir', q(extDir), '--user-data-dir', q(userDir), '--install-extension', q(vsix), '--force'],
       {
         stdio: 'ignore',
-        shell: process.platform === 'win32',
+        shell: onWin,
         env: CLEAN_ENV,
       },
     );
