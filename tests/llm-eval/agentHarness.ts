@@ -827,6 +827,8 @@ export async function runAgentCase(
     model,
     baseUrl: backend.baseUrl(),
     apiKey: backend.apiKey(),
+    // Name the backend: left to the URL, an Ollama on :11435 reads as Kickstand (no seed, max_tokens 4096).
+    provider: backend.name,
     systemPrompt,
     options,
     callbacks,
