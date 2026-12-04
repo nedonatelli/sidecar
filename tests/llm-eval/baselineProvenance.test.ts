@@ -1,5 +1,10 @@
-import { describe, it, expect } from 'vitest';
-import { compareProvenance, currentProvenance, type BaselineProvenance } from './baselineProvenance.js';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import {
+  compareProvenance,
+  currentProvenance,
+  DEFAULT_EVAL_SURFACE,
+  type BaselineProvenance,
+} from './baselineProvenance.js';
 
 // The guard that decides whether a recorded baseline can be compared against
 // the current run at all.
@@ -188,5 +193,62 @@ describe('compareProvenance', () => {
       };
       expect(compareProvenance(reordered, base())).toEqual({ comparable: true });
     });
+  });
+});
+
+// #578 item 9: the context window and the eval surface switches change what the
+// model sees, so a baseline recorded under different values is not comparable.
+describe('eval surface', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('records the defaults when nothing is set', () => {
+    for (const k of [
+      'SIDECAR_OLLAMA_NUM_CTX',
+      'SIDECAR_EVAL_SYSTEM_PROMPT',
+      'SIDECAR_EVAL_TOOL_TIER',
+      'SIDECAR_EVAL_RAG_ORIENTATION',
+      'SIDECAR_EVAL_INJECT_CONTEXT',
+    ])
+      vi.stubEnv(k, '');
+    expect(currentProvenance('gemma4:e4b', {}).surface).toEqual(DEFAULT_EVAL_SURFACE);
+  });
+
+  it('reads each switch the harness and backend read', () => {
+    vi.stubEnv('SIDECAR_OLLAMA_NUM_CTX', '131072');
+    vi.stubEnv('SIDECAR_EVAL_SYSTEM_PROMPT', 'minimal');
+    vi.stubEnv('SIDECAR_EVAL_TOOL_TIER', 'read');
+    vi.stubEnv('SIDECAR_EVAL_RAG_ORIENTATION', '1');
+    vi.stubEnv('SIDECAR_EVAL_RAG_TOPK', '3');
+    vi.stubEnv('SIDECAR_EVAL_INJECT_CONTEXT', '4000');
+    expect(currentProvenance('gemma4:e4b', {}).surface).toEqual({
+      numCtx: 131072,
+      systemPrompt: 'minimal',
+      toolTier: 'read',
+      ragOrientation: '1 topK=3',
+      injectContext: 4000,
+    });
+  });
+
+  it('takes the setting over the env for the context window, as the backend does', () => {
+    vi.stubEnv('SIDECAR_OLLAMA_NUM_CTX', '131072');
+    expect(currentProvenance('gemma4:e4b', { ollamaNumCtx: 32768 }).surface?.numCtx).toBe(32768);
+  });
+
+  it('is not comparable when any switch differs', () => {
+    const now: BaselineProvenance = { ...base(), surface: { ...DEFAULT_EVAL_SURFACE, numCtx: 131072 } };
+    expect(compareProvenance({ ...base(), surface: DEFAULT_EVAL_SURFACE }, now)).toEqual({
+      comparable: false,
+      divergences: ['numCtx: recorded null, current 131072'],
+    });
+    const tier: BaselineProvenance = { ...base(), surface: { ...DEFAULT_EVAL_SURFACE, toolTier: 'read' } };
+    expect(compareProvenance(base(), tier)).toEqual({
+      comparable: false,
+      divergences: ['toolTier: recorded full, current read'],
+    });
+  });
+
+  it('reads a baseline recorded before the surface was tracked as the defaults', () => {
+    // No eval script set any of these, so an old baseline stays comparable with a default run.
+    expect(compareProvenance(base(), { ...base(), surface: DEFAULT_EVAL_SURFACE })).toEqual({ comparable: true });
   });
 });

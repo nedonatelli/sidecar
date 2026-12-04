@@ -8,8 +8,8 @@
  *   1. FINALIZE_CASE / PLAN_CASE — deep refactor with custom diff reporting
  *   2. LIVE_CASES — simpler add/extend tasks, generic runner
  *
- * Run all:  npm run eval:llm
- * Run one:  SIDECAR_EVAL_CASE=live-repo-semver-lte npm run eval:llm
+ * Run all:  npm run eval:retrieval
+ * Run one:  SIDECAR_EVAL_CASE=live-repo-semver-lte npm run eval:retrieval
  */
 
 import * as nodeFs from 'node:fs';
