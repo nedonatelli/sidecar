@@ -6,6 +6,10 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **A change to `.sidecar/policy.json` takes effect without a reload.** The repository policy was read
+  once at startup, so a policy pulled mid-session wasn't enforced until you reloaded the window. It now
+  reloads when the file changes. In a multi-root workspace, each tool gets the strictest level any
+  root's policy sets; before, only the first root's policy was read.
 - **Scratch cleanup no longer moves tests the agent wrote beside your code.** A new file with test
   functions in it, such as `src/test_parser.py` or a root `test_app.py` next to `app.py`, now stays
   where the agent put it. Root files that only check the agent's own fix, such as `test_fix.py`, are
