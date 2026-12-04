@@ -6,6 +6,10 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **A change to `.sidecar/policy.json` takes effect without a reload.** The repository policy was read
+  once at startup, so a policy pulled mid-session wasn't enforced until you reloaded the window. It now
+  reloads when the file changes. In a multi-root workspace, each tool gets the strictest level any
+  root's policy sets; before, only the first root's policy was read.
 - **"Suggest commit message" works on the repository you clicked.** In a workspace with more than one
   repository it always used the first, so the second repository's button wrote the first one's
   message into the first one. A failed or cancelled generation no longer replaces your draft with a
