@@ -6,6 +6,14 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **"Suggest commit message" works on the repository you clicked.** In a workspace with more than one
+  repository it always used the first, so the second repository's button wrote the first one's
+  message into the first one. A failed or cancelled generation no longer replaces your draft with a
+  partial message, and it says what went wrong.
+- **A new research project never replaces one with the same title.** It used to overwrite the existing
+  project, emptying its hypotheses; the new one now gets a numbered name.
+- **Fork and facet reviews list files whose paths contain spaces or special characters.** They were
+  left out of the file lists and the overlap warnings.
 - **Scratch cleanup no longer moves tests the agent wrote beside your code.** A new file with test
   functions in it, such as `src/test_parser.py` or a root `test_app.py` next to `app.py`, now stays
   where the agent put it. Root files that only check the agent's own fix, such as `test_fix.py`, are
