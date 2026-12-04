@@ -72,8 +72,16 @@ function listFiles() {
 const files = listFiles();
 const has = (re) => files.some((f) => re.test(f));
 
-const platform = target ? targetToPlatformDir(target).split('/')[0] : process.platform; // 'darwin' | 'linux' | 'win32'
-const hostSharp = new RegExp(`@img[/\\\\]sharp-${platform}-`);
+// 'darwin' | 'linux' | 'win32', and 'x64' | 'arm64'. The CPU matters: matching
+// only `sharp-linux-` passed a linux-arm64 VSIX that carried sharp-linux-x64 (#579).
+const [platform, arch] = target ? targetToPlatformDir(target).split('/') : [process.platform, process.arch];
+// sharp names Alpine's (musl) packages linuxmusl.
+const sharpOs = target?.startsWith('alpine-') ? 'linuxmusl' : platform;
+const hostSharp = new RegExp(`@img[/\\\\]sharp-${sharpOs}-${arch}[/\\\\]`);
+// On linux and darwin, sharp's binary loads libvips from its own package; npm can
+// skip that optional dependency and leave embeddings broken in the installed build.
+// The win32 package carries its DLLs itself.
+const hostLibvips = new RegExp(`@img[/\\\\]sharp-libvips-${sharpOs}-${arch}[/\\\\]`);
 
 const checks = [
   // The file the bundle's import() resolves, not just any file in the package:
@@ -84,7 +92,8 @@ const checks = [
   // Without it, embedding falls back to the extension host's own thread, which
   // every extension in the window shares (#399).
   ['embedding worker', /(^|[/\\])dist[/\\]embeddingWorker\.js\b/],
-  [`host sharp native binary (${platform})`, hostSharp],
+  [`host sharp native binary (${sharpOs}-${arch})`, hostSharp],
+  ...(platform === 'win32' ? [] : [[`sharp libvips (${sharpOs}-${arch})`, hostLibvips]]),
   ['onnxruntime native binary', /onnxruntime-node[/\\]bin[/\\]napi-v6[/\\].+\.(node|dylib|so|dll)/],
   // screenshot_page require()s it at runtime. It was a devDependency and never
   // shipped, so the tool was dead in every installed SideCar -- unnoticed
