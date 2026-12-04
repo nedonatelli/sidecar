@@ -77,11 +77,15 @@ const has = (re) => files.some((f) => re.test(f));
 const [platform, arch] = target ? targetToPlatformDir(target).split('/') : [process.platform, process.arch];
 // sharp names Alpine's (musl) packages linuxmusl.
 const sharpOs = target?.startsWith('alpine-') ? 'linuxmusl' : platform;
-const hostSharp = new RegExp(`@img[/\\\\]sharp-${sharpOs}-${arch}[/\\\\]`);
+// Escaped: the target comes from the command line. targetToPlatformDir already
+// restricts it, but a pattern is never built from unescaped input.
+const escapeRe = (text) => String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const sharpTag = `${escapeRe(sharpOs)}-${escapeRe(arch)}`;
+const hostSharp = new RegExp(`@img[/\\\\]sharp-${sharpTag}[/\\\\]`);
 // On linux and darwin, sharp's binary loads libvips from its own package; npm can
 // skip that optional dependency and leave embeddings broken in the installed build.
 // The win32 package carries its DLLs itself.
-const hostLibvips = new RegExp(`@img[/\\\\]sharp-libvips-${sharpOs}-${arch}[/\\\\]`);
+const hostLibvips = new RegExp(`@img[/\\\\]sharp-libvips-${sharpTag}[/\\\\]`);
 
 const checks = [
   // The file the bundle's import() resolves, not just any file in the package:
