@@ -3923,7 +3923,7 @@
     "deadcode": "knip --no-progress",
     "deadcode:prod": "knip --config knip.production.jsonc --production --include files --no-progress",
     "deadcode:fix": "knip --fix --no-progress",
-    "promptlab": "npx --yes tsx bench/promptlab/cli.ts"
+    "promptlab": "tsx bench/promptlab/cli.ts"
   },
   "devDependencies": {
     "@duckdb/node-api": "^1.5.2-r.1",
@@ -3955,6 +3955,7 @@
     "pg": "^8.20.0",
     "prettier": "^3.8.3",
     "tree-sitter-wasms": "^0.1.13",
+    "tsx": "^4.23.15",
     "typescript": "^5.3.0",
     "vitest": "^4.1.10"
   },

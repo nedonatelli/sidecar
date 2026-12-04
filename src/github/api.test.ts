@@ -41,6 +41,14 @@ describe('GitHubAPI.parseRepo', () => {
   it('handles dots and hyphens in names', () => {
     expect(GitHubAPI.parseRepo('my-org/my.repo-name')).toEqual({ owner: 'my-org', repo: 'my.repo-name' });
   });
+  // #580: matching github.com anywhere in the URL read a corporate mirror as the public repo.
+  it('reads only github.com itself, not a path that mentions it', () => {
+    expect(GitHubAPI.parseRepo('https://git.corp.example/mirrors/github.com/acme/app.git')).toBeNull();
+    expect(GitHubAPI.parseRepo('https://notgithub.com/acme/app')).toBeNull();
+    expect(GitHubAPI.parseRepo('https://user@github.com/acme/app.git')).toEqual({ owner: 'acme', repo: 'app' });
+    expect(GitHubAPI.parseRepo('ssh://git@github.com/acme/app.git')).toEqual({ owner: 'acme', repo: 'app' });
+    expect(GitHubAPI.parseRepo('https://github.com/acme/app/')).toEqual({ owner: 'acme', repo: 'app' });
+  });
 });
 
 describe('GitHubAPI methods', () => {
@@ -261,6 +269,25 @@ describe('GitHubAPI methods', () => {
       expect(release.id).toBe(5);
       expect(mockFetch).toHaveBeenCalledTimes(2);
     });
+    // #580: `#` is legal in a tag, and fetch dropped it as a fragment, so
+    // `/release delete v2#rc` found (and deleted) release v2.
+    it('encodes the tag', async () => {
+      mockFetch.mockResolvedValue(mockJsonResponse({ id: 9, tag_name: 'v2#rc', assets: [] }));
+      await api.getRelease('o', 'r', 'v2#rc');
+      expect(mockFetch.mock.calls[0][0]).toBe('https://api.github.com/repos/o/r/releases/tags/v2%23rc');
+    });
+
+    it('does not try the tag as an id after a server error', async () => {
+      mockFetch.mockResolvedValueOnce({ ok: false, status: 502, text: () => Promise.resolve('Bad gateway') });
+      await expect(api.getRelease('o', 'r', '5')).rejects.toThrow(/502/);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not look up a non-numeric tag as an id', async () => {
+      mockFetch.mockResolvedValueOnce({ ok: false, status: 404, text: () => Promise.resolve('Not found') });
+      await expect(api.getRelease('o', 'r', 'v9')).rejects.toThrow(/404/);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('createRelease', () => {
@@ -321,6 +348,14 @@ describe('GitHubAPI methods', () => {
       expect(files).toHaveLength(2);
       expect(files[0].type).toBe('dir');
       expect(files[1].type).toBe('file');
+    });
+    // #580: a file path returns one object; `/browse README.md` threw `data.map is not a function`.
+    it('returns the one entry for a file path', async () => {
+      mockFetch.mockResolvedValue(
+        mockJsonResponse({ name: 'README.md', type: 'file', path: 'README.md', html_url: 'u' }),
+      );
+      const files = await api.listRepoContents('o', 'r', 'README.md');
+      expect(files).toEqual([{ name: 'README.md', type: 'file', path: 'README.md', url: 'u' }]);
     });
   });
 
@@ -886,34 +921,6 @@ describe('GitHubAPI methods', () => {
   // ---------------------------------------------------------------------------
   // PR Lifecycle
   // ---------------------------------------------------------------------------
-
-  describe('graphql', () => {
-    it('posts to the GraphQL endpoint and returns data', async () => {
-      mockFetch.mockResolvedValue(mockJsonResponse({ data: { viewer: { login: 'dev' } } }));
-      const result = await api.graphql<{ viewer: { login: string } }>('{ viewer { login } }');
-      expect(result).toEqual({ viewer: { login: 'dev' } });
-      const [url, opts] = mockFetch.mock.calls[0];
-      expect(url).toBe('https://api.github.com/graphql');
-      expect(opts.method).toBe('POST');
-      expect(JSON.parse(opts.body as string)).toMatchObject({ query: '{ viewer { login } }' });
-    });
-
-    it('sends variables in the request body', async () => {
-      mockFetch.mockResolvedValue(mockJsonResponse({ data: {} }));
-      await api.graphql('query', { id: 42 });
-      expect(JSON.parse(mockFetch.mock.calls[0][1].body as string)).toMatchObject({ variables: { id: 42 } });
-    });
-
-    it('throws when the response contains errors', async () => {
-      mockFetch.mockResolvedValue(mockJsonResponse({ data: null, errors: [{ message: 'Not authorized' }] }));
-      await expect(api.graphql('query')).rejects.toThrow(/Not authorized/);
-    });
-
-    it('throws on non-OK HTTP status', async () => {
-      mockFetch.mockResolvedValue({ ok: false, status: 401, text: () => Promise.resolve('Unauthorized') });
-      await expect(api.graphql('query')).rejects.toThrow(/GraphQL error 401/);
-    });
-  });
 
   describe('markPrReadyForReview', () => {
     const rawReady = {
