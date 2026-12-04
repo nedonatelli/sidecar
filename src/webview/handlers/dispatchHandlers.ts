@@ -595,29 +595,39 @@ export function buildDispatchHandlers(
       const { createClient } = await import('../../ollama/factory.js');
       const config = cfg();
       const mainRoot = getWorkspaceMainRoot();
-      await runForkDispatchCommand({
-        ui: createDefaultForkCommandUi(),
-        createClient,
-        agentOptions: { mcpManager: state.mcpManager },
-        config: {
-          enabled: config.forkEnabled,
-          defaultCount: config.forkDefaultCount,
-          maxConcurrent: config.forkMaxConcurrent,
-        },
-        preFilledTask: task,
-        reviewDeps: mainRoot ? { ui: createDefaultForkReviewUi(), mainRoot } : undefined,
-        onBatchProgress: (batchState) =>
-          postMessage({
-            command: 'batchProgress',
-            batchProgress: {
-              kind: 'forks',
-              task: batchState.task,
-              items: batchState.items,
-              doneCount: batchState.done,
-              totalCount: batchState.total,
+      // Cancellable, as facets are: the fork used a fresh AbortController that
+      // nothing could abort (#566).
+      const controller = new AbortController();
+      await window.withProgress(
+        { location: ProgressLocation.Notification, title: 'SideCar: running forks…', cancellable: true },
+        async (_progress, token) => {
+          token.onCancellationRequested(() => controller.abort());
+          await runForkDispatchCommand({
+            signal: controller.signal,
+            ui: createDefaultForkCommandUi(),
+            createClient,
+            agentOptions: { mcpManager: state.mcpManager },
+            config: {
+              enabled: config.forkEnabled,
+              defaultCount: config.forkDefaultCount,
+              maxConcurrent: config.forkMaxConcurrent,
             },
-          }),
-      });
+            preFilledTask: task,
+            reviewDeps: mainRoot ? { ui: createDefaultForkReviewUi(), mainRoot } : undefined,
+            onBatchProgress: (batchState) =>
+              postMessage({
+                command: 'batchProgress',
+                batchProgress: {
+                  kind: 'forks',
+                  task: batchState.task,
+                  items: batchState.items,
+                  doneCount: batchState.done,
+                  totalCount: batchState.total,
+                },
+              }),
+          });
+        },
+      );
     },
 
     bgStop: (msg) => {

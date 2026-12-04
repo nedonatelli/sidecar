@@ -12,6 +12,13 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **A scheduled task triggered by saving runs once per burst of saves.** Every save used to queue
+  another autonomous run, so 30 auto-saves queued 30 runs, and turning the task off did not stop the
+  queued ones. Saves made during a run now lead to one more run after it.
+- **Fork and Arena runs can be cancelled.** They run in a progress notification with a Cancel button,
+  as facet runs do.
+- **A failed fork or facet run says where its changes were kept.** The note naming the preserved
+  shadow worktree went to a stream nobody saw; it is now part of the error.
 - **Reloading the window no longer saves a duplicate of your conversation.** The open session's id
   was lost on reload, so the next autosave created a new copy.
 - **Importing a handoff or resuming a checkpoint fully replaces the conversation.** A plan or question

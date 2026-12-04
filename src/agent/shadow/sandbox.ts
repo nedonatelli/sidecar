@@ -126,6 +126,12 @@ export async function runAgentLoopInSandbox(
       // A run that fails partway may still have done work worth keeping, and
       // the worktree is the only copy of it: don't clean that up.
       failedWithChanges = (await shadow.diff().catch(() => '')) !== '';
+      // In the error as well as the stream: fork, facet and Auto Mode runs use
+      // silent callbacks, so the note below reached nobody and the worktree sat
+      // there unmentioned (the sweep keeps registered worktrees) (#566).
+      if (failedWithChanges && err instanceof Error) {
+        err.message += ` [its changes are preserved in the shadow at ${shadow.path}]`;
+      }
       throw err;
     }
 

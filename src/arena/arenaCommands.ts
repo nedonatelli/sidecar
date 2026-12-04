@@ -82,20 +82,31 @@ export async function openArenaAgent(
   const ctrl = new AbortController();
   const labels = models.map((m) => shortLabel(m));
 
-  const batch = await dispatchForks(client, callbacks, {
-    task: task.trim(),
-    numForks: models.length,
-    maxConcurrent: models.length,
-    signal: ctrl.signal,
-    labels,
-    // Per-fork model overrides: each fork runs with its own model. Approval
-    // comes from sandboxedRunApproval in the fork dispatcher, which overrides
-    // anything set here.
-    agentOptions: {
-      ...(deps.mcpManager ? { mcpManager: deps.mcpManager } : {}),
+  // Cancellable: the arena's controller was never connected to anything (#566).
+  const batch = await vscode.window.withProgress(
+    {
+      location: vscode.ProgressLocation.Notification,
+      title: `SideCar: Arena (${models.length} models)…`,
+      cancellable: true,
     },
-    modelOverrides: models,
-  });
+    async (_progress, token) => {
+      token.onCancellationRequested(() => ctrl.abort());
+      return dispatchForks(client, callbacks, {
+        task: task.trim(),
+        numForks: models.length,
+        maxConcurrent: models.length,
+        signal: ctrl.signal,
+        labels,
+        // Per-fork model overrides: each fork runs with its own model. Approval
+        // comes from sandboxedRunApproval in the fork dispatcher, which overrides
+        // anything set here.
+        agentOptions: {
+          ...(deps.mcpManager ? { mcpManager: deps.mcpManager } : {}),
+        },
+        modelOverrides: models,
+      });
+    },
+  );
 
   const review = await reviewForkBatch(batch, reviewDeps);
 
