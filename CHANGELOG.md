@@ -4,6 +4,12 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ## [Unreleased]
 
+### Removed
+
+- **Two settings that did nothing.** `sidecar.shadowWorkspace.gateCommand` was never wired (shadow
+  runs never ran it), and `sidecar.audit.autoApproveReads` was read but never used. If you set either,
+  you can delete it.
+
 ### Fixed
 
 - **Scratch cleanup no longer moves tests the agent wrote beside your code.** A new file with test

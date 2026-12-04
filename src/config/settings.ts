@@ -303,12 +303,10 @@ export interface SideCarConfig {
   /* Shadow Workspaces */
   shadowWorkspaceMode: 'off' | 'opt-in' | 'always';
   shadowWorkspaceAutoCleanup: boolean;
-  shadowWorkspaceGateCommand: string;
   /** Sweep orphan shadow worktrees left behind by a prior VS Code crash at activation.
    *  Default `true`. Disable when doing crash-recovery forensics on your own shadows. */
   shadowWorkspaceSweepOnActivation: boolean;
   /* Audit Mode */
-  auditAutoApproveReads: boolean;
   auditBufferGitCommits: boolean;
   /* Project Knowledge Index */
   projectKnowledgeEnabled: boolean;
@@ -748,10 +746,8 @@ function readConfig(): SideCarConfig {
     /* Shadow Workspaces */
     shadowWorkspaceMode: cfg.get<'off' | 'opt-in' | 'always'>('shadowWorkspace.mode', 'off'),
     shadowWorkspaceAutoCleanup: cfg.get<boolean>('shadowWorkspace.autoCleanup', true),
-    shadowWorkspaceGateCommand: cfg.get<string>('shadowWorkspace.gateCommand', 'npm run check'),
     shadowWorkspaceSweepOnActivation: cfg.get<boolean>('shadowWorkspace.sweepStaleOnActivation', true),
     /* Audit Mode */
-    auditAutoApproveReads: cfg.get<boolean>('audit.autoApproveReads', true),
     auditBufferGitCommits: cfg.get<boolean>('audit.bufferGitCommits', true),
     /* Project Knowledge Index */
     projectKnowledgeEnabled: cfg.get<boolean>('projectKnowledge.enabled', true),

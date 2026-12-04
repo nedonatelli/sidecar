@@ -359,7 +359,6 @@ describe('settings tools', () => {
           'visualVerify.allowedDomains',
           'visualVerify.browserPath',
           'regressionGuards',
-          'shadowWorkspace.gateCommand',
           'agentMode',
           'sandbox.enabled',
           'injectionGuard.enabled',
