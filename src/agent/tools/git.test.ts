@@ -62,6 +62,7 @@ vi.mock('../../github/repoVisibility.js', () => ({
 
 vi.mock('../../github/auth.js', () => ({
   getGitHubToken: vi.fn().mockResolvedValue('fake-token'),
+  getGitHubTokenSilently: vi.fn().mockResolvedValue('fake-token'),
 }));
 
 vi.mock('child_process', () => ({
@@ -505,9 +506,10 @@ describe('gitPush — branch protection', () => {
     expect(result).toContain('pushed ok');
   });
 
-  it('falls through when getGitHubToken rejects (no token configured)', async () => {
-    const { getGitHubToken } = await import('../../github/auth.js');
-    vi.mocked(getGitHubToken).mockRejectedValueOnce(new Error('no token'));
+  it('falls through when no GitHub session exists (never prompts for one)', async () => {
+    const { getGitHubToken, getGitHubTokenSilently } = await import('../../github/auth.js');
+    vi.mocked(getGitHubTokenSilently).mockResolvedValueOnce(null);
+    vi.mocked(getGitHubToken).mockClear();
     vi.spyOn(settings, 'getConfig').mockReturnValue({
       branchProtectionEnabled: true,
       branchProtectionWarnEvenIfPassing: false,
@@ -520,6 +522,8 @@ describe('gitPush — branch protection', () => {
     );
     const result = await gitPush({});
     expect(result).toContain('pushed ok despite no token');
+    // #580: the prompting variant asked for GitHub sign-in on every push approval.
+    expect(getGitHubToken).not.toHaveBeenCalled();
   });
 });
 

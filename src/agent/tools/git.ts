@@ -3,7 +3,7 @@ import { promisify } from 'util';
 import type { ToolDefinition } from '../../ollama/types.js';
 import { GitCLI } from '../../github/git.js';
 import { GitHubAPI } from '../../github/api.js';
-import { getGitHubToken } from '../../github/auth.js';
+import { getGitHubTokenSilently } from '../../github/auth.js';
 import { fetchRepoVisibility } from '../../github/repoVisibility.js';
 import { canPushDirect, summarizeProtection, formatProtectionMarkdown } from '../../github/branchProtection.js';
 import { resolveRoot, formatToolError, type ToolExecutorContext, type RegisteredTool } from './shared.js';
@@ -272,7 +272,7 @@ export async function describeShellGitPush(command: string, cwd?: string): Promi
     // Unresolvable names are reported below rather than blocking the prompt.
   }
   if (!url) return `Pushes to: ${remote || '(unknown remote)'}, which has no URL configured here`;
-  const token = await getGitHubToken().catch(() => null);
+  const token = await getGitHubTokenSilently();
   const visibility = await fetchRepoVisibility(url, token);
   const where = visibility ? ` (${visibility === 'public' ? 'PUBLIC' : visibility} repository)` : '';
   const lines = [`Pushes to: ${isUrl ? url : `${remote} → ${url}`}${where}`];
@@ -301,7 +301,7 @@ export async function describeGitPush(input: Record<string, unknown>, cwd?: stri
   } catch (err) {
     return `Push target could not be resolved: ${formatToolError(err)}`;
   }
-  const token = await getGitHubToken().catch(() => null);
+  const token = await getGitHubTokenSilently();
   const visibility = target.url ? await fetchRepoVisibility(target.url, token) : null;
   const where = visibility ? ` (${visibility === 'public' ? 'PUBLIC' : visibility} repository)` : '';
   const lines = [
@@ -340,7 +340,7 @@ export async function gitPush(input: Record<string, unknown>, context?: ToolExec
     try {
       const parsed = target.url ? GitHubAPI.parseRepo(target.url) : null;
       if (parsed) {
-        const token = await getGitHubToken().catch(() => null);
+        const token = await getGitHubTokenSilently();
         if (token) {
           const api = new GitHubAPI(token);
           const protection = await api.getBranchProtection(parsed.owner, parsed.repo, target.branch).catch(() => null);

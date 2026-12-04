@@ -6,6 +6,14 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **Push approvals no longer ask you to sign in to GitHub.** The approval looked up the repository's
+  visibility with a token request that prompted for sign-in when you had none, even for a GitLab
+  remote. It now uses a GitHub session only if one already exists.
+- **GitHub tools act only on github.com remotes.** A remote whose path merely mentioned `github.com`,
+  such as a corporate mirror, was read as the public repository it named.
+- **`/release delete` deletes the release you named.** A tag containing `#` was cut at the `#`, and
+  any error looking up a tag fell back to treating it as a release ID.
+- **`/browse` on a file path works.** It failed with `data.map is not a function`.
 - **Scratch cleanup no longer moves tests the agent wrote beside your code.** A new file with test
   functions in it, such as `src/test_parser.py` or a root `test_app.py` next to `app.py`, now stays
   where the agent put it. Root files that only check the agent's own fix, such as `test_fix.py`, are
