@@ -127,3 +127,12 @@ logs/**
 **/*-venv/**
 **/site-packages/**
 **/dist-packages/**
+# Local output folders. vsce does not read .gitignore, so a local
+# `npm run test:vsix -- --build` packed the previous smoke run's logs and CPU
+# profile into the VSIX it then tested (#579). CI builds from a clean checkout.
+.vsix-smoke/**
+.stryker-tmp/**
+graphify-out/**
+dogfood-tmp/**
+.itest-*/**
+reports/**

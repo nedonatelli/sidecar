@@ -80,6 +80,17 @@ const INFRA_SIGNATURES = [
   'enginecore encountered an issue',
 ];
 
+/**
+ * The failure reason after the solve threw. When the per-task timer already
+ * recorded its reason, the throw is usually the abort the timer caused, which
+ * classifies as infra (`aborted`) and would drop the task from both arms; the
+ * timer's reason is kept (#573).
+ */
+export function reasonAfterThrow(previous: string | null | undefined, err: unknown): FailureClassification {
+  if (previous && PER_TASK_TIMEOUT_RE.test(previous.trim())) return { reason: previous, kind: 'harness-timeout' };
+  return classifyFailure(err);
+}
+
 export function classifyFailure(err: unknown): FailureClassification {
   if (err === null || err === undefined) return { reason: '', kind: 'none' };
   const reason = err instanceof Error ? err.message : String(err);

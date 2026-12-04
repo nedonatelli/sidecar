@@ -14,6 +14,21 @@ All notable changes to the SideCar extension will be documented in this file.
   project, emptying its hypotheses; the new one now gets a numbered name.
 - **Fork and facet reviews list files whose paths contain spaces or special characters.** They were
   left out of the file lists and the overlap warnings.
+- **A regression guard says when it gives up.** After its attempts ran out, a guard stopped running
+  without telling the model or you. It now posts its "giving up" notice once.
+- **The `no-new-todos` guard checks only what you added.** Any edit to a file whose path contains
+  TODO, such as `TODO.md`, failed it, and a new file full of TODOs passed. Scaffold 7.0.56.
+- **Push approvals no longer ask you to sign in to GitHub.** The approval looked up the repository's
+  visibility with a token request that prompted for sign-in when you had none, even for a GitLab
+  remote. It now uses a GitHub session only if one already exists.
+- **GitHub tools act only on github.com remotes.** A remote whose path merely mentioned `github.com`,
+  such as a corporate mirror, was read as the public repository it named.
+- **`/release delete` deletes the release you named.** A tag containing `#` was cut at the `#`, and
+  any error looking up a tag fell back to treating it as a release ID.
+- **`/browse` on a file path works.** It failed with `data.map is not a function`.
+- **`.sidecar/.gitignore` now covers shadow worktrees and saved scheduled-run patches.** `shadows/` and
+  `scheduled-patches/` hold working copies, not project files. They are added to new and existing
+  `.sidecar/.gitignore` files on activation, unless a line there already covers them.
 - **Scratch cleanup no longer moves tests the agent wrote beside your code.** A new file with test
   functions in it, such as `src/test_parser.py` or a root `test_app.py` next to `app.py`, now stays
   where the agent put it. Root files that only check the agent's own fix, such as `test_fix.py`, are

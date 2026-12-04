@@ -80,6 +80,10 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **7.0.56** (2026-12) — regression guards: the "giving up" notice fires
+ *   once the attempt budget is spent, and the built-in `no-new-todos` guard
+ *   reads added lines only (not the `+++` path header) and includes new files
+ *   (#580). PATCH. No eval: no eval configures a regression guard.
  * - **7.0.55** (2026-12) — scratch cleanup keeps a created file that defines
  *   tests when it sits below the root or, at the root, beside what it names
  *   (`test_app.py` next to `app.py` or `app/`) (#541). PATCH. The broad rule's
@@ -596,7 +600,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '7.0.55';
+export const SCAFFOLD_VERSION = '7.0.56';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */
