@@ -42,6 +42,7 @@ export function handleLoadSession(state: ChatState, id: string): void {
 
 export function handleDeleteSession(state: ChatState, id: string): void {
   state.sessionManager.delete(id);
+  state.sessionDeleted(id);
   handleListSessions(state);
 }
 
