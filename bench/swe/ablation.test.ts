@@ -270,3 +270,16 @@ describe('computeAblation with a task missing from one arm', () => {
     expect(formatAblationReport(r, env)).toContain('1 task(s) excluded: no prediction in one arm');
   });
 });
+
+// #573 item 1: setup (index build, venv) fell on whichever arm ran a repo's
+// first task, so latency compares the agent's time only.
+describe('computeAblation latency excludes setup', () => {
+  const withSetup = predictions.map((p) =>
+    p.instance_id === 't1' && p.arm === 'scaffold-off' ? { ...p, durationMs: 61_000, setupMs: 60_000 } : p,
+  );
+  it('subtracts setupMs before comparing arms', () => {
+    const r = computeAblation(tasks, withSetup, new Set(), new Set());
+    expect(r.off.meanDurationMs).toBeCloseTo(1000, 5);
+    expect(r.latencyDeltaMs).toBeCloseTo(1000, 5);
+  });
+});

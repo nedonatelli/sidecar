@@ -61,7 +61,8 @@ function armReport(arm: ArmName, tasks: SweTask[], predictions: SwePrediction[],
   const ids = tasks.map((t) => t.instance_id);
   const resolvedIds = ids.filter((id) => resolved.has(id));
   const mean = (xs: number[]): number => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
-  const meanDurationMs = mean(scored.map((p) => p.durationMs));
+  // The agent's time: setup (index build, venv) lands on one arm (#573).
+  const meanDurationMs = mean(scored.map((p) => p.durationMs - (p.setupMs ?? 0)));
   const meanTurns = mean(scored.map((p) => p.turns ?? 0));
   const meanScaffoldInterventions = mean(scored.map((p) => p.scaffoldInterventions ?? 0));
   // Cost (#261): only runs that carry a price. Older meta files and local
