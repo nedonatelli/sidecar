@@ -40,6 +40,19 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 7.0.56 — regression guard notice and the no-new-todos check (2026-12)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.55, noting the patch.
+
+- **What changed**: once a regression guard spends its attempt budget, it now
+  tells the model it is giving up, once. The check for "already told" read the
+  last message as a string, and in the loop it is always a block array, so the
+  notice never fired. The built-in `no-new-todos` guard reads added lines only
+  (the `+++ b/<path>` header matched on any edit to `TODO.md`) and also checks
+  new, untracked files (#580).
+- **Eval impact:** none. No eval configures a regression guard.
+
 ### 7.0.55 — scratch cleanup keeps tests beside the code they test (2026-12)
 
 PATCH: no mechanism in the scaffold descriptor is added, removed or

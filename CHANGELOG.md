@@ -6,6 +6,10 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **A regression guard says when it gives up.** After its attempts ran out, a guard stopped running
+  without telling the model or you. It now posts its "giving up" notice once.
+- **The `no-new-todos` guard checks only what you added.** Any edit to a file whose path contains
+  TODO, such as `TODO.md`, failed it, and a new file full of TODOs passed. Scaffold 7.0.56.
 - **Scratch cleanup no longer moves tests the agent wrote beside your code.** A new file with test
   functions in it, such as `src/test_parser.py` or a root `test_app.py` next to `app.py`, now stays
   where the agent put it. Root files that only check the agent's own fix, such as `test_fix.py`, are
