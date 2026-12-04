@@ -15,7 +15,7 @@
  */
 
 import { ExtensionContext, ViewColumn, WebviewPanel, window } from 'vscode';
-import { GitCLI } from '../github/git.js';
+import { applyDiffToMain } from '../agent/diffReview/shared.js';
 import { planForkReview } from '../agent/fork/forkReview.js';
 import { planFacetReview } from '../agent/facets/facetReview.js';
 import type { ForkDispatchBatchResult } from '../agent/fork/forkDispatcher.js';
@@ -86,13 +86,7 @@ async function applyPatch(
   diff: string,
   applyDiff?: (root: string, d: string) => Promise<string>,
 ): Promise<void> {
-  if (applyDiff) {
-    await applyDiff(mainRoot, diff);
-  } else {
-    const git = new GitCLI(mainRoot);
-    await git.applyPatch(diff, { check: true, stage: true });
-    await git.applyPatch(diff, { stage: true });
-  }
+  await (applyDiff ?? applyDiffToMain)(mainRoot, diff);
 }
 
 // ---------------------------------------------------------------------------

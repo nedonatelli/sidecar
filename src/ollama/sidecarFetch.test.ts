@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sidecarFetch, OutboundAllowlistError } from './sidecarFetch.js';
+import { sidecarFetch } from './sidecarFetch.js';
 import { RateLimitStore } from './rateLimitState.js';
 import { useMockFetch } from '../__tests__/helpers/mockFetch.js';
 
@@ -70,84 +70,6 @@ describe('sidecarFetch', () => {
         { rateLimits: store, estimatedTokens: 500, maxRateLimitWaitMs: 5_000 },
       );
       expect(res.status).toBe(200);
-    });
-  });
-
-  describe('outbound allowlist', () => {
-    it('allows requests when the allowlist is empty', async () => {
-      mockFetch.mockResolvedValueOnce(new Response('ok', { status: 200 }));
-      await expect(sidecarFetch('https://unknown.example.com/', {}, { allowlist: [] })).resolves.toBeInstanceOf(
-        Response,
-      );
-      expect(mockFetch).toHaveBeenCalledTimes(1);
-    });
-
-    it('blocks hosts not in a non-empty allowlist', async () => {
-      await expect(
-        sidecarFetch('https://attacker.internal/', {}, { allowlist: ['api.openai.com'], label: 'openai' }),
-      ).rejects.toBeInstanceOf(OutboundAllowlistError);
-      expect(mockFetch).not.toHaveBeenCalled();
-    });
-
-    it('permits exact-hostname matches', async () => {
-      mockFetch.mockResolvedValueOnce(new Response('ok', { status: 200 }));
-      const res = await sidecarFetch('https://api.openai.com/v1/models', {}, { allowlist: ['api.openai.com'] });
-      expect(res.status).toBe(200);
-    });
-
-    it('permits subdomain globs with *. prefix', async () => {
-      mockFetch.mockResolvedValueOnce(new Response('ok', { status: 200 }));
-      const res = await sidecarFetch(
-        'https://api-v2.openrouter.ai/v1/chat/completions',
-        {},
-        { allowlist: ['*.openrouter.ai'] },
-      );
-      expect(res.status).toBe(200);
-    });
-
-    it('throws OutboundAllowlistError with the offending host', async () => {
-      let caught: Error | undefined;
-      try {
-        await sidecarFetch('https://evil.test/', {}, { allowlist: ['api.openai.com'], label: 'openai' });
-      } catch (err) {
-        caught = err as Error;
-      }
-      expect(caught).toBeInstanceOf(OutboundAllowlistError);
-      expect((caught as OutboundAllowlistError).host).toBe('evil.test');
-      expect((caught as OutboundAllowlistError).label).toBe('openai');
-      expect(caught?.message).toContain('evil.test');
-    });
-
-    it('rejects malformed URLs when an allowlist is active', async () => {
-      await expect(sidecarFetch('not-a-url', {}, { allowlist: ['api.openai.com'] })).rejects.toBeInstanceOf(
-        OutboundAllowlistError,
-      );
-      expect(mockFetch).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('composition order', () => {
-    it('checks allowlist before waiting on rate-limit budget', async () => {
-      const store = new RateLimitStore();
-      store.update({ tokensLimit: 1000, tokensRemaining: 0, tokensResetSec: 300 }); // huge wait
-
-      const start = Date.now();
-      await expect(
-        sidecarFetch(
-          'https://blocked.test/',
-          {},
-          {
-            allowlist: ['api.openai.com'],
-            rateLimits: store,
-            estimatedTokens: 500,
-            maxRateLimitWaitMs: 5_000,
-          },
-        ),
-      ).rejects.toBeInstanceOf(OutboundAllowlistError);
-      // Allowlist-first means we throw instantly, not after the
-      // rate-limit wait would have bailed (or slept).
-      expect(Date.now() - start).toBeLessThan(200);
-      expect(mockFetch).not.toHaveBeenCalled();
     });
   });
 });

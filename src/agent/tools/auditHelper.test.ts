@@ -81,3 +81,19 @@ describe('shouldBufferCommits', () => {
     expect(shouldBufferCommits()).toBe(false);
   });
 });
+
+// #560: the audit buffer is one process-wide singleton keyed by relative path,
+// so forks, facets and shadows writing the same file overwrote each other in
+// it. A run in its own tree (context.cwd) skips it: the shadow is the review.
+describe('audit mode in a run with its own tree', () => {
+  it('is off for writes and commits when context.cwd is set', () => {
+    const ctx = { ...makeContext('audit', true), cwd: '/shadow/fork-1' };
+    expect(isAuditModeActive(ctx as never)).toBe(false);
+    expect(shouldBufferCommits(ctx as never)).toBe(false);
+  });
+
+  it('is still on in the main tree', () => {
+    expect(isAuditModeActive(makeContext('audit') as never)).toBe(true);
+    expect(shouldBufferCommits(makeContext('audit', true) as never)).toBe(true);
+  });
+});

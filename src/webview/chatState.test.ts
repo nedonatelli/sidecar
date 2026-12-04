@@ -48,6 +48,28 @@ describe('ChatState', () => {
     expect(mockPostMessage).toHaveBeenCalledWith({ command: 'done' });
   });
 
+  // #563: deleting the open session from the Sessions view, then the next
+  // autosave, saved it again under a new id.
+  it('sessionDeleted clears the open conversation without saving it again', () => {
+    const state = createState();
+    state.messages = [{ role: 'user', content: 'hello' }];
+    state.currentSessionId = 's1';
+    const autoSave = vi.spyOn(state, 'autoSave');
+    state.sessionDeleted('s1');
+    expect(autoSave).not.toHaveBeenCalled();
+    expect(state.messages).toEqual([]);
+    expect(state.currentSessionId).toBeNull();
+  });
+
+  it('sessionDeleted leaves the conversation alone for another session', () => {
+    const state = createState();
+    state.messages = [{ role: 'user', content: 'hello' }];
+    state.currentSessionId = 's1';
+    state.sessionDeleted('s2');
+    expect(state.messages).toHaveLength(1);
+    expect(state.currentSessionId).toBe('s1');
+  });
+
   it('clearChat resets all state and sends chatCleared', () => {
     mockPostMessage.mockClear();
     const state = createState();

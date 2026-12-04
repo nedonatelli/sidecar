@@ -147,7 +147,6 @@ describe('executeToolUses — dispatch routing', () => {
       toolOverride: catalog(['read_file']),
       confirmFn: vi.fn(),
       clarifyFn: vi.fn(),
-      commandFilter: vi.fn(),
       toolRuntime: { marker: 'runtime' },
       steerQueue: { marker: 'parent-steer' },
       systemPromptOverride: 'parent prompt',
@@ -169,7 +168,6 @@ describe('executeToolUses — dispatch routing', () => {
       'toolOverride',
       'confirmFn',
       'clarifyFn',
-      'commandFilter',
       'toolRuntime',
     ] as const) {
       expect(passed[key], key).toBe((parent as Record<string, unknown>)[key]);

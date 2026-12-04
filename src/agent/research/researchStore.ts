@@ -69,7 +69,12 @@ export class ResearchStore {
   constructor(private readonly sidecarDir: SidecarDir) {}
 
   async createProject(title: string, question: string): Promise<ResearchProject> {
-    const slug = slugify(title) || `project-${Date.now()}`;
+    // A title already in use gets a numbered slug: writing a fresh project.yaml
+    // over the old one emptied its hypotheses and orphaned its experiments and
+    // observations (#580).
+    const base = slugify(title) || `project-${Date.now()}`;
+    let slug = base;
+    for (let n = 2; await this.loadProject(slug); n++) slug = `${base}-${n}`;
     const project: ResearchProject = {
       slug,
       title,
@@ -233,10 +238,6 @@ export class ResearchStore {
 
   getExperimentPath(slug: string, id: string): string {
     return this.sidecarDir.getPath('research', seg(slug), 'experiments', seg(id), 'manifest.yaml');
-  }
-
-  getObservationPath(slug: string, filename: string): string {
-    return this.sidecarDir.getPath('research', seg(slug), 'observations', seg(filename));
   }
 
   async generateReport(slug: string): Promise<{ markdown: string; filePath: string } | null> {
