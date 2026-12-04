@@ -2,7 +2,7 @@ import { describe, it, afterEach } from 'vitest';
 import * as path from 'path';
 import * as fs from 'fs';
 import { runAgentCase, pickAgentBackend } from './agentHarness.js';
-import { renderAgentReport } from './agentScorers.js';
+import { agentScoreCounts, renderAgentReport } from './agentScorers.js';
 import { renderReliabilityReport, type ReliabilityRow } from './reliabilityMetrics.js';
 import type { AgentCaseResult } from './agentTypes.js';
 import { HistoryDb } from '../../src/agent/history/historyDb.js';
@@ -293,8 +293,8 @@ describe.skipIf(!backend)('llm-eval :: agent loop', () => {
   }
 
   it('summary', () => {
-    const passed = allResults.filter((r) => r.passed).length;
-    writeSummary(passed, allResults.length);
+    const { passed, scored, unavailable: unanswered } = agentScoreCounts(allResults);
+    writeSummary(passed, scored, unanswered);
     // Denominator integrity, stated rather than left to be noticed. A run that
     // recorded fewer trials than it requested, or that retried timeouts, is not
     // directly comparable with one that did neither — and the shortfall lands on
