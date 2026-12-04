@@ -9,7 +9,7 @@ import {
 } from '../agent/handoff/handoff.js';
 import type { ChatMessage } from '../ollama/types.js';
 import type { ChatViewProvider } from '../webview/chatView.js';
-import type { ExtensionMessage } from '../webview/chatWebview.js';
+import { replaceConversation, type ConversationOwner } from '../webview/replaceConversation.js';
 
 export interface HandoffCommandDeps {
   getChatProvider: () => ChatViewProvider | undefined;
@@ -35,19 +35,7 @@ export interface HandoffCommandUi {
  * State surface needed for session surgery on import. Structural subset
  * of ChatState so tests can provide a plain object without VS Code deps.
  */
-export interface ImportableState {
-  messages: ChatMessage[];
-  autoSave(): void;
-  abort(): void;
-  cancelCallbacks: (() => void) | null;
-  abortController: unknown;
-  chatGeneration: number;
-  currentSteerDisposer: (() => void) | null;
-  currentSteerQueue: unknown;
-  currentSessionId: unknown;
-  postMessage(msg: ExtensionMessage): void;
-  saveHistory(): void;
-}
+export type ImportableState = ConversationOwner;
 
 export async function runExportHandoff(messages: ChatMessage[], ui: HandoffCommandUi): Promise<void> {
   if (messages.length === 0) {
@@ -82,21 +70,7 @@ export async function runImportHandoff(state: ImportableState, ui: HandoffComman
   const ok = await ui.showBundlePreview(bundle);
   if (!ok) return;
 
-  state.autoSave();
-  state.abort();
-  state.cancelCallbacks?.();
-  state.abortController = null;
-  state.cancelCallbacks = null;
-  state.chatGeneration++;
-  state.currentSteerDisposer?.();
-  state.currentSteerDisposer = null;
-  state.currentSteerQueue = null;
-  state.postMessage({ command: 'steerQueueUpdate', steerQueue: [], steerEnabled: false });
-  state.messages = screenImportedMessages(bundle.messages);
-  state.currentSessionId = null;
-  state.saveHistory();
-  state.postMessage({ command: 'chatCleared' });
-  state.postMessage({ command: 'init', messages: state.messages });
+  replaceConversation(state, screenImportedMessages(bundle.messages), null);
 
   ui.showInfo(`Handoff loaded: "${bundle.task}"${bundle.note ? ` — ${bundle.note}` : ''}`);
 }

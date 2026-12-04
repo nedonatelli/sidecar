@@ -6,6 +6,12 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **Reloading the window no longer saves a duplicate of your conversation.** The open session's id
+  was lost on reload, so the next autosave created a new copy.
+- **Importing a handoff or resuming a checkpoint fully replaces the conversation.** A plan or question
+  left pending from the previous conversation could run in the new one.
+- **Reopening the chat panel mid-run brings back Stop and any open approval.** The run used to wait on
+  an approval card that was no longer shown.
 - **`.sidecar/.gitignore` now covers shadow worktrees and saved scheduled-run patches.** `shadows/` and
   `scheduled-patches/` hold working copies, not project files. They are added to new and existing
   `.sidecar/.gitignore` files on activation, unless a line there already covers them.
