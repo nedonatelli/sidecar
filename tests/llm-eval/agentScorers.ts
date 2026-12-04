@@ -374,14 +374,28 @@ function findToolCallWithPartialInput(
 // --- report rendering ---
 
 /**
+ * The score's numerator and denominator. A result the API never answered is
+ * not a failure and is left out of the denominator. Shared by the markdown
+ * report and eval-failures.md's summary line, which used to count those
+ * results as failures, so the two printed totals disagreed.
+ */
+export function agentScoreCounts(results: readonly AgentCaseResult[]): {
+  passed: number;
+  unavailable: number;
+  scored: number;
+} {
+  const passed = results.filter((r) => r.passed).length;
+  const unavailable = results.filter((r) => r.apiUnavailable && !r.passed).length;
+  return { passed, unavailable, scored: results.length - unavailable };
+}
+
+/**
  * Render a markdown summary of a batch of agent-case results. Mirrors
  * the shape of the prompt layer's renderReport so the two can be
  * concatenated in a combined run.
  */
 export function renderAgentReport(results: AgentCaseResult[]): string {
-  const passed = results.filter((r) => r.passed).length;
-  const unavailable = results.filter((r) => r.apiUnavailable && !r.passed).length;
-  const scored = results.length - unavailable;
+  const { passed, unavailable, scored } = agentScoreCounts(results);
   const lines: string[] = [];
   lines.push(`# LLM Eval Report — Agent Loop`);
   lines.push('');

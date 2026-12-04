@@ -62,6 +62,8 @@ export class SidecarDir {
     'memory/durable-instructions.json',
     'plans/active.json',
     'history.db',
+    'shadows/',
+    'scheduled-patches/',
     '',
   ].join('\n');
 
@@ -228,15 +230,27 @@ export class SidecarDir {
  *   is committed.
  * - `history.db`: the local run history.
  */
-const ALWAYS_IGNORED = ['memory/durable-instructions.json', 'plans/active.json', 'history.db'] as const;
+/**
+ * Lines every .sidecar/.gitignore must have, added to one written by an older
+ * version. A trailing `/` marks a directory: shadow worktrees and patches a
+ * scheduled run left unapplied are working copies, not project files.
+ */
+const ALWAYS_IGNORED = [
+  'memory/durable-instructions.json',
+  'plans/active.json',
+  'history.db',
+  'shadows/',
+  'scheduled-patches/',
+] as const;
 
-/** Whether a line of a .sidecar/.gitignore ignores `file` itself or a directory containing it. */
+/** Whether a line of a .sidecar/.gitignore ignores `file` itself or a directory containing it. A trailing `/` names a directory. */
 function ignoresFile(gitignore: string, file: string): boolean {
   const lines = new Set(gitignore.split(/\r?\n/).map((line) => line.trim()));
-  const parts = file.split('/');
+  const isDir = file.endsWith('/');
+  const parts = file.replace(/\/$/, '').split('/');
   for (let i = 1; i <= parts.length; i++) {
     const p = parts.slice(0, i).join('/');
-    const forms = i === parts.length ? [p] : [p, `${p}/`, `${p}/*`, `${p}/**`];
+    const forms = i === parts.length && !isDir ? [p] : [p, `${p}/`, `${p}/*`, `${p}/**`];
     if (forms.some((f) => lines.has(f) || lines.has(`/${f}`))) return true;
   }
   return false;

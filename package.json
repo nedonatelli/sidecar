@@ -3893,16 +3893,18 @@
     "test:mutation": "stryker run",
     "test:vsix": "node scripts/vsix-smoke.mjs",
     "test:integration": "node scripts/integration-clean.mjs pre && npm run compile && npm run bundle && tsc -p src/test/integration/tsconfig.json && node scripts/integration-clean.mjs post && vscode-test",
-    "eval:llm": "vitest run --config vitest.eval.config.ts",
+    "eval:llm": "vitest run --config vitest.eval.config.ts tests/llm-eval/prompt.eval.ts tests/llm-eval/agent.eval.ts",
     "eval:smoke": "cross-env SIDECAR_EVAL_TAGS=smoke vitest run --config vitest.eval.config.ts tests/llm-eval/agent.eval.ts",
     "eval:agent": "vitest run --config vitest.eval.config.ts tests/llm-eval/agent.eval.ts",
     "eval:agent:baseline": "cross-env SIDECAR_AGENT_SEED=42 vitest run --config vitest.eval.config.ts tests/llm-eval/agentBaseline.eval.ts",
     "eval:agent:baseline:record": "cross-env SIDECAR_RECORD_AGENT_BASELINE=1 SIDECAR_AGENT_SEED=42 vitest run --config vitest.eval.config.ts tests/llm-eval/agentBaseline.eval.ts",
-    "eval:ablation": "vitest run --config vitest.eval.config.ts tests/llm-eval/ablation.eval.ts",
+    "eval:ablation": "cross-env SIDECAR_EVAL_ABLATION=1 vitest run --config vitest.eval.config.ts tests/llm-eval/ablation.eval.ts",
+    "eval:arms": "cross-env SIDECAR_EVAL_ABLATION=1 vitest run --config vitest.eval.config.ts tests/llm-eval/armsAblation.eval.ts",
     "eval:prompt": "vitest run --config vitest.eval.config.ts tests/llm-eval/prompt.eval.ts",
     "eval:case": "vitest run --config vitest.eval.config.ts tests/llm-eval/agent.eval.ts tests/llm-eval/prompt.eval.ts",
     "eval:parity": "vitest run --config vitest.eval.config.ts tests/llm-eval/embeddingParity.eval.ts",
     "eval:parity:record": "cross-env SIDECAR_RECORD_PARITY_BASELINE=1 vitest run --config vitest.eval.config.ts tests/llm-eval/embeddingParity.eval.ts",
+    "eval:retrieval": "vitest run --config vitest.eval.config.ts tests/llm-eval/retrieval.eval.ts tests/llm-eval/liveRepoCase.eval.ts",
     "eval:compare": "vitest run --config vitest.eval.config.ts tests/llm-eval/modelComparison.eval.ts",
     "eval:guardprobe": "cross-env SIDECAR_EVAL_TRAJECTORY_DIR=.sidecar/logs/eval-trajectories vitest run --config vitest.eval.config.ts tests/llm-eval/guardProbe.eval.ts",
     "eval:reliability": "cross-env SIDECAR_EVAL_TAGS=smoke SIDECAR_EVAL_TRIALS=3 vitest run --config vitest.eval.config.ts tests/llm-eval/agent.eval.ts",
@@ -3921,7 +3923,7 @@
     "deadcode": "knip --no-progress",
     "deadcode:prod": "knip --config knip.production.jsonc --production --include files --no-progress",
     "deadcode:fix": "knip --fix --no-progress",
-    "promptlab": "npx --yes tsx bench/promptlab/cli.ts"
+    "promptlab": "tsx bench/promptlab/cli.ts"
   },
   "devDependencies": {
     "@duckdb/node-api": "^1.5.2-r.1",
@@ -3953,6 +3955,7 @@
     "pg": "^8.20.0",
     "prettier": "^3.8.3",
     "tree-sitter-wasms": "^0.1.13",
+    "tsx": "^4.23.15",
     "typescript": "^5.3.0",
     "vitest": "^4.1.10"
   },
