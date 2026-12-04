@@ -285,6 +285,12 @@ export interface AblationReport {
    * the surviving tasks only.
    */
   infraExcludedIds: string[];
+  /**
+   * Tasks dropped because one arm has no prediction for them (a stopped or
+   * killed run). Counting the missing row as unresolved scored a task cut
+   * between its arms as rescued or regressed.
+   */
+  unpairedIds: string[];
   /** Uncertainty + significance on the paired lift. */
   significance: AblationSignificance;
 }

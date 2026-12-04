@@ -43,7 +43,7 @@ import { parseTasks, sampleTasks } from '../../bench/swe/loader.js';
 import { armConfigOverrides } from '../../bench/swe/arms.js';
 import { SCAFFOLD_VERSION, describeScaffold } from '../../src/agent/scaffoldVersion.js';
 import { toPredictionsJsonl } from '../../bench/swe/predictions.js';
-import { classifyFailure } from '../../bench/swe/failureClassification.js';
+import { classifyFailure, reasonAfterThrow } from '../../bench/swe/failureClassification.js';
 import { startSuspendWatch, suspendReason } from '../../bench/swe/hostSuspend.js';
 import { hideHistoryPastBase } from '../../bench/swe/hideFutureHistory.js';
 import { captureDiff, snapshotShellWorkspace } from '../../bench/swe/captureDiff.js';
@@ -914,7 +914,7 @@ async function solve(task: SweTask, arm: ArmName): Promise<SwePrediction> {
     // OLLAMA_HOST into 150 instant 'EMPTY' rows that looked like model
     // behavior (observed live). The `[kind]` tag makes that class of mistake
     // visible at a glance instead of after 150 rows.
-    const classified = classifyFailure(err);
+    const classified = reasonAfterThrow(failureReason, err);
     failureReason = classified.reason;
     console.error(`[swe] solve failed for ${task.instance_id} (${arm}) [${classified.kind}]:`, classified.reason);
   } finally {
