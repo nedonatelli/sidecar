@@ -51,6 +51,12 @@ export interface SwePrediction {
   /** Wall-clock for the agent run, for the latency side of the ablation. */
   durationMs: number;
   /**
+   * The part of durationMs spent before the agent started: clone reset, venv
+   * build, RAG index, cold start. It fell on whichever arm ran a repo's first
+   * task, so latency comparisons subtract it. Absent in older runs.
+   */
+  setupMs?: number;
+  /**
    * F1 failure-taxonomy bucket the loop classified this run into (null =
    * natural completion). Diagnostic only — never reaches the official
    * predictions JSONL (toPredictionsJsonl projects instance_id/model_patch
