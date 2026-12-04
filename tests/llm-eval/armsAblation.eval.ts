@@ -1,5 +1,5 @@
 import { describe, it } from 'vitest';
-import { AGENT_CASES } from './agentCases.js';
+import { ALL_AGENT_CASES } from './allCases.js';
 import { runAgentCase, pickAgentBackend } from './agentHarness.js';
 import type { AgentEvalCase } from './agentTypes.js';
 import { contrastAllArms, renderArmContrasts, type ArmedRun } from '../../src/agent/ablationStats.js';
@@ -26,7 +26,7 @@ import { contrastAllArms, renderArmContrasts, type ArmedRun } from '../../src/ag
 //
 // Run:
 //   SIDECAR_ARMS_REPS=13 SIDECAR_EVAL_MODEL=qwen2.5-coder:7b \
-//     npx vitest run --config vitest.eval.config.ts tests/llm-eval/armsAblation.eval.ts
+//     npm run eval:arms
 //
 // Pick REPS from the reliability baseline: a case with pass rate p yields
 // discordant pairs at 2p(1−p) per rep, and six discordant pairs are needed before
@@ -78,9 +78,12 @@ const SEED_BASE = parseInt(process.env.SIDECAR_ARMS_SEED_BASE ?? '7000', 10) || 
 // Only cases that can actually go either way. A saturated case passes (or fails) in
 // every arm, contributes only concordant pairs, and burns GPU to say nothing.
 const CASE_FILTER = process.env.SIDECAR_EVAL_CASE?.split(',').map((s) => s.trim());
-const CASES = AGENT_CASES.filter((c) => (CASE_FILTER ? CASE_FILTER.includes(c.id) : c.tags.includes('smoke')));
+const CASES = ALL_AGENT_CASES.filter((c) => (CASE_FILTER ? CASE_FILTER.includes(c.id) : c.tags.includes('smoke')));
 
-describe.skipIf(!backend)('llm-eval :: whole-harness arms', () => {
+// Hundreds of real-model runs: never part of a bare `vitest run --config vitest.eval.config.ts`. Its npm script sets this.
+const ABLATION_ENABLED = process.env.SIDECAR_EVAL_ABLATION === '1';
+
+describe.skipIf(!backend || !ABLATION_ENABLED)('llm-eval :: whole-harness arms', () => {
   const runs: ArmedRun[] = [];
 
   for (const evalCase of CASES) {

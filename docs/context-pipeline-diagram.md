@@ -128,12 +128,12 @@ RRF works well for this problem because it only needs **ordinal rank** from each
 
 ## Observability
 
-The RAG-eval harness at [`src/test/retrieval-eval/`](https://github.com/nedonatelli/sidecar/tree/main/src/test/retrieval-eval/) runs every golden case through the metrics suite (`contextPrecisionAtK`, `contextRecallAtK`, `f1ScoreAtK`, `reciprocalRank`) and a CI ratchet in [`baseline.test.ts`](https://github.com/nedonatelli/sidecar/blob/main/src/test/retrieval-eval/baseline.test.ts) gates retrieval quality against floor thresholds. An LLM-as-judge layer at `tests/llm-eval/retrieval.eval.ts` runs under `npm run eval:llm` and adds `Faithfulness` + `AnswerRelevancy` scoring.
+The RAG-eval harness at [`src/test/retrieval-eval/`](https://github.com/nedonatelli/sidecar/tree/main/src/test/retrieval-eval/) runs every golden case through the metrics suite (`contextPrecisionAtK`, `contextRecallAtK`, `f1ScoreAtK`, `reciprocalRank`) and a CI ratchet in [`baseline.test.ts`](https://github.com/nedonatelli/sidecar/blob/main/src/test/retrieval-eval/baseline.test.ts) gates retrieval quality against floor thresholds. An LLM-as-judge layer at `tests/llm-eval/retrieval.eval.ts` runs under `npm run eval:retrieval` and adds `Faithfulness` + `AnswerRelevancy` scoring.
 
 ## Source layout
 
-| File                                                                                        | Role                                                                                     |
-| ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| File                                                                                                                                      | Role                                                                                     |
+| ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | [`src/agent/retrieval/index.ts`](https://github.com/nedonatelli/sidecar/blob/main/src/agent/retrieval/index.ts)                           | `fuseRetrievers` + `renderFusedContext` — the public fusion entrypoint                   |
 | [`src/agent/retrieval/retriever.ts`](https://github.com/nedonatelli/sidecar/blob/main/src/agent/retrieval/retriever.ts)                   | `Retriever` interface + `RetrievalHit` type                                              |
 | [`src/agent/retrieval/fusion.ts`](https://github.com/nedonatelli/sidecar/blob/main/src/agent/retrieval/fusion.ts)                         | `reciprocalRankFusion` — pure function, side-effect-free                                 |

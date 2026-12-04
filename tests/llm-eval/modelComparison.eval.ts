@@ -1,6 +1,5 @@
 import { describe, it, afterAll } from 'vitest';
-import { AGENT_CASES } from './agentCases.js';
-import { CODE_QUALITY_CASES } from './codeQualityCases.js';
+import { ALL_AGENT_CASES } from './allCases.js';
 import { runAgentCase, AGENT_BACKENDS, DEFAULT_CASE_TIMEOUT_MS } from './agentHarness.js';
 import type { AgentEvalBackend } from './agentHarness.js';
 import type { AgentCaseResult, AgentEvalCase } from './agentTypes.js';
@@ -29,7 +28,14 @@ import type { AgentCaseResult, AgentEvalCase } from './agentTypes.js';
 // model had regressions, printing the full cross-model table first.
 // ---------------------------------------------------------------------------
 
-const ALL_CASES: AgentEvalCase[] = [...AGENT_CASES, ...CODE_QUALITY_CASES];
+// The full case set, narrowed the way the other suites are: SIDECAR_EVAL_CASE (ids) or SIDECAR_EVAL_TAGS (all tags).
+const CASE_FILTER = process.env.SIDECAR_EVAL_CASE?.split(',').map((s) => s.trim());
+const TAG_FILTER = process.env.SIDECAR_EVAL_TAGS?.split(',').map((s) => s.trim());
+const ALL_CASES: AgentEvalCase[] = ALL_AGENT_CASES.filter((c) => {
+  if (CASE_FILTER) return CASE_FILTER.some((f) => c.id.includes(f));
+  if (TAG_FILTER) return TAG_FILTER.every((t) => c.tags.includes(t));
+  return true;
+});
 
 interface ModelSpec {
   label: string;
@@ -126,7 +132,8 @@ describe.skipIf(!models)('llm-eval :: model comparison', () => {
     for (const spec of models ?? []) {
       const failed = ALL_CASES.filter((c) => {
         const outcome = matrix.get(c.id)?.get(spec.label);
-        return outcome && !('infra' in outcome) && !outcome.passed;
+        // An API that never answered is not a model failing the case.
+        return outcome && !('infra' in outcome) && !outcome.apiUnavailable && !outcome.passed;
       });
       if (failed.length > 0) {
         regressions.push(`${spec.label}: ${failed.length} regression(s) — ${failed.map((c) => c.id).join(', ')}`);
@@ -196,6 +203,7 @@ function renderComparisonReport(
       const outcome = matrix.get(c.id)?.get(s.label);
       if (!outcome) return '⋯';
       if ('infra' in outcome) return '💥 infra';
+      if (outcome.apiUnavailable) return '⚠ no answer';
       return outcome.passed ? `✅ ${fmtMs(outcome.durationMs)}` : `❌ ${fmtMs(outcome.durationMs)}`;
     });
     lines.push(row([c.id, ...cells]));
