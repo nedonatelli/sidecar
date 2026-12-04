@@ -6,6 +6,9 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **Saving a chat turn no longer rewrites every saved session.** All sessions were stored together, so
+  each autosave rewrote all of them. Each session is now stored on its own. Existing sessions move to
+  the new layout automatically the first time this version starts.
 - **`.sidecar/.gitignore` now covers shadow worktrees and saved scheduled-run patches.** `shadows/` and
   `scheduled-patches/` hold working copies, not project files. They are added to new and existing
   `.sidecar/.gitignore` files on activation, unless a line there already covers them.
