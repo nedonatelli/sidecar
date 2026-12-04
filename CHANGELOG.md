@@ -14,6 +14,9 @@ All notable changes to the SideCar extension will be documented in this file.
 - **`/release delete` deletes the release you named.** A tag containing `#` was cut at the `#`, and
   any error looking up a tag fell back to treating it as a release ID.
 - **`/browse` on a file path works.** It failed with `data.map is not a function`.
+- **`.sidecar/.gitignore` now covers shadow worktrees and saved scheduled-run patches.** `shadows/` and
+  `scheduled-patches/` hold working copies, not project files. They are added to new and existing
+  `.sidecar/.gitignore` files on activation, unless a line there already covers them.
 - **Scratch cleanup no longer moves tests the agent wrote beside your code.** A new file with test
   functions in it, such as `src/test_parser.py` or a root `test_app.py` next to `app.py`, now stays
   where the agent put it. Root files that only check the agent's own fix, such as `test_fix.py`, are

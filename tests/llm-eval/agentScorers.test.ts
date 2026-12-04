@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { scoreAgentCase } from './agentScorers.js';
-import type { AgentEvalCase, AgentExpectations, TrajectoryEvent } from './agentTypes.js';
+import { agentScoreCounts, scoreAgentCase } from './agentScorers.js';
+import type { AgentCaseResult, AgentEvalCase, AgentExpectations, TrajectoryEvent } from './agentTypes.js';
 
 // The code that decides every pass and fail in the agent eval, and it had no
 // tests. A scorer defect is invisible in exactly the way that matters: the
@@ -177,5 +177,66 @@ describe('files.notModified', () => {
 
   it('does not blame the agent when the snapshot came back empty', () => {
     expect(probe({}).failures).toEqual([]);
+  });
+});
+
+// #578 item 12: checks the scorer had no tests for.
+describe('files.notContain', () => {
+  const probe = (workspaceAfter: Record<string, string>) =>
+    scoreAgentCase(caseWith({ files: { notContain: [{ path: 'a.ts', substrings: ['a - b'] }] } }), {
+      trajectory: [],
+      finalText: '',
+      workspaceAfter,
+      durationMs: 1,
+      iterationsUsed: 1,
+    });
+
+  it('fails when the text is still there', () => {
+    expect(probe({ 'a.ts': 'return a - b;' }).failures).toEqual(['files.notContain: "a.ts" still contains "a - b"']);
+  });
+
+  it('passes when the text is gone', () => {
+    expect(probe({ 'a.ts': 'return a + b;' }).passed).toBe(true);
+  });
+
+  it('passes when the file is absent, by design: pair it with a positive check', () => {
+    expect(probe({}).passed).toBe(true);
+  });
+});
+
+describe('finalTextContains synonym groups', () => {
+  const probe = (finalText: string) =>
+    scoreAgentCase(caseWith({ finalTextContains: ['fixed', ['two', '2']] }), {
+      trajectory: [],
+      finalText,
+      workspaceAfter: {},
+      durationMs: 1,
+      iterationsUsed: 1,
+    });
+
+  it('passes when any member of a group appears, case-insensitively', () => {
+    expect(probe('Fixed it: 2 files changed').passed).toBe(true);
+    expect(probe('FIXED both, two files').passed).toBe(true);
+  });
+
+  it('names the whole group when none appears', () => {
+    expect(probe('fixed the files').failures).toEqual(['finalTextContains: none of ["two", "2"]']);
+  });
+
+  it('still requires a plain string', () => {
+    expect(probe('changed 2 files').failures).toEqual(['finalTextContains: missing "fixed"']);
+  });
+});
+
+describe('agentScoreCounts', () => {
+  const r = (passed: boolean, apiUnavailable?: boolean) => ({ passed, apiUnavailable }) as AgentCaseResult;
+
+  it('leaves results the API never answered out of the denominator', () => {
+    // eval-failures.md counted them as failures while the report excluded them.
+    expect(agentScoreCounts([r(true), r(false), r(false, true), r(false, true)])).toEqual({
+      passed: 1,
+      unavailable: 2,
+      scored: 2,
+    });
   });
 });
