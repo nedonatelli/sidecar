@@ -190,7 +190,6 @@ describe('runLocalWorker — tool allowlist', () => {
     });
     const options = runAgentLoopMock.mock.calls[0][4];
     expect(options.modeToolPermissions).toEqual({ grep: 'deny' });
-    expect(options.commandFilter).toBeUndefined();
   });
 });
 

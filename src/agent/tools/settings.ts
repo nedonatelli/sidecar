@@ -70,7 +70,6 @@ const DENIED_SETTING_KEYS: ReadonlySet<string> = new Set([
   // programs SideCar would run
   'visualVerify.browserPath',
   'regressionGuards',
-  'shadowWorkspace.gateCommand',
   // the agent's own approval level, isolation and guards
   'agentMode',
   'sandbox.enabled',

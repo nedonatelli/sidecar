@@ -1,82 +1,32 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-
-vi.mock('fs', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('fs')>();
-  return {
-    ...actual,
-    promises: {
-      ...actual.promises,
-      mkdir: vi.fn().mockResolvedValue(undefined),
-      readFile: vi.fn().mockResolvedValue(''),
-      writeFile: vi.fn().mockResolvedValue(undefined),
-    },
-  };
-});
-
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { workspace } from 'vscode';
 import { ThinkingStore } from './thinkingStore.js';
 
+// The disk format is covered in issue116.test.ts. This checks the store keeps
+// nothing per task once that task's writes have landed: one store serves every
+// run in the session.
 describe('ThinkingStore', () => {
-  let store: ThinkingStore;
-
+  let root: string;
+  let folders: unknown;
   beforeEach(() => {
-    store = new ThinkingStore();
-    vi.clearAllMocks();
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'sidecar-think-'));
+    folders = workspace.workspaceFolders;
+    (workspace as { workspaceFolders: unknown }).workspaceFolders = [{ uri: { fsPath: root } }];
+  });
+  afterEach(() => {
+    (workspace as { workspaceFolders: unknown }).workspaceFolders = folders;
+    fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it('returns empty array for unknown taskId', () => {
-    expect(store.get('unknown-task')).toEqual([]);
-  });
-
-  it('appends a thinking entry to the in-memory buffer', async () => {
-    await store.append('task-1', 'First thought', 'single');
-    const entries = store.get('task-1');
-    expect(entries).toHaveLength(1);
-    expect(entries[0]).toContain('First thought');
-  });
-
-  it('accumulates multiple entries for the same task', async () => {
-    await store.append('task-2', 'Thought A', 'single');
-    await store.append('task-2', 'Thought B', 'single');
-    await store.append('task-2', 'Thought C', 'single');
-    expect(store.get('task-2')).toHaveLength(3);
-  });
-
-  it('enforces MAX_ENTRIES ring-buffer cap per task', async () => {
-    const MAX = 50;
-    for (let i = 0; i < MAX + 5; i++) {
-      await store.append('task-ring', `entry-${i}`, 'single');
-    }
-    const entries = store.get('task-ring');
-    expect(entries).toHaveLength(MAX);
-    expect(entries[0]).toContain(`entry-5`);
-  });
-
-  it('isolates entries between different tasks', async () => {
-    await store.append('task-a', 'Alpha', 'single');
-    await store.append('task-b', 'Beta', 'self-debate');
-    expect(store.get('task-a')).toHaveLength(1);
-    expect(store.get('task-b')).toHaveLength(1);
-    expect(store.get('task-a')[0]).toContain('Alpha');
-    expect(store.get('task-b')[0]).toContain('Beta');
-  });
-
-  it('clear removes entries for the specified task', async () => {
-    await store.append('task-c', 'To be cleared', 'single');
-    store.clear('task-c');
-    expect(store.get('task-c')).toEqual([]);
-  });
-
-  it('clear does not affect other tasks', async () => {
-    await store.append('task-d', 'Keep me', 'single');
-    await store.append('task-e', 'Clear me', 'single');
-    store.clear('task-e');
-    expect(store.get('task-d')).toHaveLength(1);
-    expect(store.get('task-e')).toEqual([]);
-  });
-
-  it('includes timestamp in appended entries', async () => {
-    await store.append('task-ts', 'With time', 'single');
-    const entry = store.get('task-ts')[0];
-    expect(entry).toMatch(/^\[\d{4}-\d{2}-\d{2}T/);
+  it('writes each task in order and forgets it once its writes land', async () => {
+    const store = new ThinkingStore();
+    await Promise.all([store.append('a', 'one', 'single'), store.append('a', 'two', 'single')]);
+    await store.append('b', 'other', 'single');
+    const text = fs.readFileSync(path.join(root, '.sidecar', 'thinking', 'a.md'), 'utf-8');
+    expect(text.indexOf('one')).toBeLessThan(text.indexOf('two'));
+    expect((store as unknown as { writes: Map<string, unknown> }).writes.size).toBe(0);
   });
 });
