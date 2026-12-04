@@ -12,6 +12,9 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **Saving a chat turn no longer rewrites every saved session.** All sessions were stored together, so
+  each autosave rewrote all of them. Each session is now stored on its own. Existing sessions move to
+  the new layout automatically the first time this version starts.
 - **A scheduled task triggered by saving runs once per burst of saves.** Every save used to queue
   another autonomous run, so 30 auto-saves queued 30 runs, and turning the task off did not stop the
   queued ones. Saves made during a run now lead to one more run after it.
