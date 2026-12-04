@@ -4,6 +4,11 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ## [Unreleased]
 
+### Security
+
+- **mysql2 updated to 3.26.1.** Earlier versions inflated compressed MySQL protocol packets without a
+  size limit, so a malicious or compromised server could exhaust memory through the database tools.
+
 ### Removed
 
 - **Two settings that did nothing.** `sidecar.shadowWorkspace.gateCommand` was never wired (shadow
