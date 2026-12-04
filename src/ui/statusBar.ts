@@ -1,6 +1,6 @@
 import { window, commands, workspace, ExtensionContext, StatusBarAlignment, ThemeColor, MarkdownString } from 'vscode';
 import { getConfig, detectProvider, providerDisplayLabel } from '../config/settings.js';
-import { getActivePolicy } from '../agent/policy/policyLoader.js';
+import { getActivePolicy, onActivePolicyChange } from '../agent/policy/policyLoader.js';
 import { healthStatus, type HealthSnapshot } from '../ollama/healthStatus.js';
 import { spendTracker, formatUsd } from '../ollama/spendTracker.js';
 import { circuitBreaker } from '../ollama/circuitBreaker.js';
@@ -129,6 +129,8 @@ export function registerStatusBar(context: ExtensionContext, deps: StatusBarDeps
   context.subscriptions.push(
     statusBar,
     healthStatus.onDidChange((snap) => renderStatusBar(snap)),
+    // The shield follows a policy reload.
+    onActivePolicyChange(() => renderStatusBar(healthStatus.get())),
     spendTracker.onDidChange(() => renderStatusBar(healthStatus.get())),
     spendBar,
     spendTracker.onDidChange((snap) => {

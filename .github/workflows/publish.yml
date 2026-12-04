@@ -122,7 +122,12 @@ jobs:
           node-version: 24
           cache: npm
 
+      # Same CUDA-download skip as the build legs: this job needs only vsce, and
+      # a timeout on that 301 MB download would fail the release after every
+      # build had passed (#579).
       - run: npm ci
+        env:
+          ONNXRUNTIME_NODE_INSTALL: skip
 
       - uses: actions/download-artifact@v4
         with:
