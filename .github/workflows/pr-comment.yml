@@ -44,6 +44,12 @@ jobs:
         run: npm run lint 2>&1 | tee /tmp/lint.txt
         continue-on-error: true
 
+      # The real-grammar tree-sitter suites need grammars/, as in ci.yml. Without
+      # it those suites fail; tee's exit code used to hide that, so every PR
+      # comment said the tests passed (#579).
+      - name: Copy tree-sitter grammars
+        run: npm run copy-grammars
+
       - name: Tests
         id: tests
         # `shell: bash` adds -o pipefail. The default shell has none, so the step
