@@ -233,6 +233,8 @@ export function captureDiff(
   git(['add', '-A', '--', ...paths], root);
   return {
     ...result(),
-    patch: git(['diff', '--cached', baseCommit, '--', ...paths], root),
+    // --binary: without it a binary file becomes "Binary files differ", which
+    // git apply refuses, so the whole patch failed to score (#573).
+    patch: git(['diff', '--cached', '--binary', baseCommit, '--', ...paths], root),
   };
 }
