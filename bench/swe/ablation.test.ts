@@ -243,3 +243,30 @@ describe('computeRatchetComparison (third arm — keep-best do-no-harm)', () => 
     expect(c.revertRate).toBe(0);
   });
 });
+
+// #573 item 2: a task with no row in one arm was scored as unresolved there.
+describe('computeAblation with a task missing from one arm', () => {
+  // t3 ran only scaffold-on (the cell was stopped before its off arm).
+  const partial = predictions.filter((p) => !(p.instance_id === 't3' && p.arm === 'scaffold-off'));
+  const r = computeAblation(tasks, partial, new Set(['t1', 't3']), new Set(['t1']));
+
+  it('compares only the tasks both arms ran, and names the rest', () => {
+    expect(r.unpairedIds).toEqual(['t3']);
+    expect(r.on.total).toBe(2);
+    expect(r.rescuedIds).toEqual([]); // t3 would have counted as rescued
+  });
+
+  it('reports the exclusion', () => {
+    const env = {
+      model: 'm',
+      quantization: 'n/a',
+      backend: 'ollama',
+      contextTokens: 1,
+      dataset: 'canary',
+      taskCount: 3,
+      maxIterations: 150,
+      swebenchHarnessVersion: '5.0.2',
+    };
+    expect(formatAblationReport(r, env)).toContain('1 task(s) excluded: no prediction in one arm');
+  });
+});
