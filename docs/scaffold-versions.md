@@ -40,6 +40,20 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 7.0.57 — shadow runs: no audit buffer, security scan of the written file (2026-12)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.56, noting the patch.
+
+- **What changed**: a fork, facet, arena or shadow run (one with its own
+  tree) no longer writes into the audit buffer, which is one process-wide
+  store keyed by relative path: runs writing the same file overwrote each
+  other there and left every shadow diff empty. The post-write security scan
+  now scans the content just written, in the run's tree or the audit buffer,
+  instead of reading the main tree's copy (#560).
+- **Eval impact:** none. Evals run in the main tree, where the content
+  scanned is the same file as before.
+
 ### 7.0.56 — regression guard notice and the no-new-todos check (2026-12)
 
 PATCH: no mechanism in the scaffold descriptor is added, removed or

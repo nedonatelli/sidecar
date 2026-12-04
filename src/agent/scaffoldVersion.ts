@@ -80,6 +80,11 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **7.0.57** (2026-12) — in a run with its own tree (fork, facet, arena,
+ *   shadow) audit mode no longer buffers writes, and the post-write security
+ *   scan reads the file as written there rather than the main tree's copy
+ *   (#560). PATCH. No eval: evals run in the main tree, where the scanned
+ *   content is the same file.
  * - **7.0.56** (2026-12) — regression guards: the "giving up" notice fires
  *   once the attempt budget is spent, and the built-in `no-new-todos` guard
  *   reads added lines only (not the `+++` path header) and includes new files
@@ -600,7 +605,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '7.0.56';
+export const SCAFFOLD_VERSION = '7.0.57';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */
