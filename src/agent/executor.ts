@@ -9,7 +9,7 @@ import type { MCPManager } from './mcpManager.js';
 import { getConfig } from '../config/settings.js';
 import { checkWorkspaceConfigTrust } from '../config/workspaceTrust.js';
 import type { AgentLogger } from './logger.js';
-import { scanFile, formatIssues } from './securityScanner.js';
+import { scanContent, formatIssues } from './securityScanner.js';
 import { detectStubs } from './stubValidator.js';
 import { reportSecurityIssues, reportStubs } from './sidecarDiagnostics.js';
 import { scanToolOutput, buildInjectionWarning } from './injectionScanner.js';
@@ -40,6 +40,7 @@ import { isGenericClarification, CANNED_CLARIFICATION } from './executor/generic
 import { handleReviewModeTool, computePendingOverlay, REVIEW_OVERLAY_TOOLS } from './executor/reviewModeHandler.js';
 import { getActivePolicy, mergePermLevel } from './policy/policyLoader.js';
 import { previewEditFile, readCurrentText } from './tools/fs.js';
+import { resolveRootUri } from './tools/shared.js';
 import { fileToolName, failed, type ToolOutcome } from './tools/toolOutcome.js';
 import { delegatedMcpToolName } from './tools/mcpDelegate.js';
 import { describeGitPush, describeShellGitPush } from './tools/git.js';
@@ -704,31 +705,28 @@ async function runTool(toolUse: ToolUseContentBlock, opts: ExecuteToolOptions): 
     let securityWarnings = '';
     if (WRITE_TOOLS.has(toolUse.name) && toolUse.input.path) {
       const relPath = toolUse.input.path as string;
-      const issues = await scanFile(relPath);
+      // The file as the write left it, in the run's own tree or the audit
+      // buffer. write_file's content is the whole file. For edit_file the
+      // stub scan used to run on the `replace` snippet: its line numbers were
+      // the snippet's, and since a report replaces the file's whole set, stubs
+      // found earlier in the file disappeared (#165 ML-38). The security scan
+      // read the MAIN tree's copy, so in a shadow or audit run the model never
+      // saw a warning about what it had just written (#560).
+      const writtenContent =
+        typeof toolUse.input.content === 'string'
+          ? (toolUse.input.content as string)
+          : await readCurrentText(executorContext, relPath);
+      const issues = writtenContent ? scanContent(writtenContent, relPath) : [];
       if (issues.length > 0) {
         securityWarnings = `\n\n⚠️ Security scan:\n${formatIssues(issues)}`;
         logger?.warn(`[SECURITY] ${issues.length} issue(s) in ${relPath}`);
       }
-      // Resolve absolute path for the DiagnosticCollection — workspace
-      // folders keep it workspace-relative otherwise.
-      const root = workspace.workspaceFolders?.[0]?.uri;
-      if (root) {
-        const absPath = Uri.joinPath(root, relPath).fsPath;
-        reportSecurityIssues(absPath, issues);
-
-        // Stub / placeholder scan — detect TODO / FIXME / unimplemented
-        // markers the agent may have emitted and publish them under the
-        // sidecar-stubs source. write_file's content is the whole file. For
-        // edit_file the scan used to run on the `replace` snippet: its line
-        // numbers were the snippet's, and since a report replaces the file's
-        // whole set, stubs found earlier in the file disappeared (#165 ML-38).
-        // It now scans the file as the edit left it.
-        const writtenContent =
-          typeof toolUse.input.content === 'string'
-            ? (toolUse.input.content as string)
-            : await readCurrentText(executorContext, relPath);
-        if (writtenContent) reportStubs(absPath, writtenContent, detectStubs(relPath, writtenContent));
-      }
+      // Absolute path for the DiagnosticCollection, in the tree that was written.
+      const absPath = Uri.joinPath(resolveRootUri(executorContext), relPath).fsPath;
+      reportSecurityIssues(absPath, issues);
+      // Stub / placeholder scan: TODO / FIXME / unimplemented markers, published
+      // under the sidecar-stubs source.
+      if (writtenContent) reportStubs(absPath, writtenContent, detectStubs(relPath, writtenContent));
     }
 
     // Review-mode overlay: for search tools that hit the disk directly

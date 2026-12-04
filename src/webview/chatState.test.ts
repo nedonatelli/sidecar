@@ -48,6 +48,28 @@ describe('ChatState', () => {
     expect(mockPostMessage).toHaveBeenCalledWith({ command: 'done' });
   });
 
+  // #563: deleting the open session from the Sessions view, then the next
+  // autosave, saved it again under a new id.
+  it('sessionDeleted clears the open conversation without saving it again', () => {
+    const state = createState();
+    state.messages = [{ role: 'user', content: 'hello' }];
+    state.currentSessionId = 's1';
+    const autoSave = vi.spyOn(state, 'autoSave');
+    state.sessionDeleted('s1');
+    expect(autoSave).not.toHaveBeenCalled();
+    expect(state.messages).toEqual([]);
+    expect(state.currentSessionId).toBeNull();
+  });
+
+  it('sessionDeleted leaves the conversation alone for another session', () => {
+    const state = createState();
+    state.messages = [{ role: 'user', content: 'hello' }];
+    state.currentSessionId = 's1';
+    state.sessionDeleted('s2');
+    expect(state.messages).toHaveLength(1);
+    expect(state.currentSessionId).toBe('s1');
+  });
+
   it('clearChat resets all state and sends chatCleared', () => {
     mockPostMessage.mockClear();
     const state = createState();
@@ -781,5 +803,48 @@ describe('ChatState', () => {
       expect(fresh.currentSteerQueue).toBeNull();
       expect(fresh.currentSteerDisposer).toBeNull();
     });
+  });
+});
+
+// #563: chat state that a window reload or a rebuilt view used to lose.
+describe('ChatState across a reload or a rebuilt view (#563)', () => {
+  it('saves the open session id beside the history and restores it with the history', () => {
+    const store = new Map<string, unknown>();
+    mockWorkspaceState.update.mockImplementation((k: string, v: unknown) => store.set(k, v));
+    mockWorkspaceState.get.mockImplementation((k: string, d: unknown) => (store.has(k) ? store.get(k) : d));
+    try {
+      const before = createState();
+      before.messages = [{ role: 'user', content: 'hello' }];
+      before.currentSessionId = 's1';
+      before.saveHistory();
+      const after = createState(); // the window reloaded
+      after.messages = after.loadHistory();
+      expect(after.currentSessionId).toBe('s1');
+    } finally {
+      mockWorkspaceState.update.mockReset();
+      mockWorkspaceState.get.mockReset().mockReturnValue([]);
+    }
+  });
+
+  it('replays the busy state and open approval cards to a rebuilt view, and not answered ones', async () => {
+    const state = createState();
+    state.abortController = new AbortController();
+    const answer = state.requestConfirm('Run `rm -rf build`?', ['Allow', 'Deny']);
+    mockPostMessage.mockClear();
+    state.replayRunState();
+    expect(mockPostMessage).toHaveBeenCalledWith({ command: 'setLoading', isLoading: true });
+    expect(mockPostMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ command: 'confirm', content: 'Run `rm -rf build`?' }),
+    );
+    const id = (
+      mockPostMessage.mock.calls.find((c) => (c[0] as { command: string }).command === 'confirm')![0] as {
+        confirmId: string;
+      }
+    ).confirmId;
+    state.resolveConfirm(id, 'Allow');
+    await answer;
+    mockPostMessage.mockClear();
+    state.replayRunState();
+    expect(mockPostMessage).not.toHaveBeenCalledWith(expect.objectContaining({ command: 'confirm' }));
   });
 });

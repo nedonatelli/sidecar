@@ -106,7 +106,6 @@ export const SENSITIVE_WORKSPACE_KEYS: readonly string[] = [
   // Programs and commands SideCar would run
   'visualVerify.browserPath',
   'eventHooks',
-  'shadowWorkspace.gateCommand',
   'skills.teamRegistries', // cloned, and their skills loaded into the prompt
   'skills.userRegistry',
   'skills.trustedRegistries', // skips the registry consent prompt

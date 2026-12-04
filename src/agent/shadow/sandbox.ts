@@ -68,9 +68,8 @@ export interface SandboxResult {
  *     Accept → `shadow.applyToMain()` stages the patch onto main; Reject →
  *     the shadow is discarded; dismissing it keeps the shadow and says where.
  *
- * Still open on this feature: per-hunk review UI, gate-command
- * integration (shadowWorkspace.gateCommand is declared but not yet run
- * here), conflict-rebase handling, and symlinked build dirs.
+ * Still open on this feature: per-hunk review UI, conflict-rebase
+ * handling, and symlinked build dirs.
  */
 export async function runAgentLoopInSandbox(
   client: SideCarClient,

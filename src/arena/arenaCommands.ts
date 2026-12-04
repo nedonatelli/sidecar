@@ -97,9 +97,10 @@ export async function openArenaAgent(
         maxConcurrent: models.length,
         signal: ctrl.signal,
         labels,
-        // Per-fork model overrides: each fork runs with its own model.
+        // Per-fork model overrides: each fork runs with its own model. Approval
+        // comes from sandboxedRunApproval in the fork dispatcher, which overrides
+        // anything set here.
         agentOptions: {
-          approvalMode: 'autonomous',
           ...(deps.mcpManager ? { mcpManager: deps.mcpManager } : {}),
         },
         modelOverrides: models,

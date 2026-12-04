@@ -351,10 +351,6 @@ async function executeOne(ctx: ExecutionContext, toolUse: ToolUseContentBlock): 
       // of the main working tree. Transparent to tools that don't
       // consult cwd — they use the workspace-folder fallback.
       cwd: options.cwdOverride,
-      // Command filtering: when set, run_command validates commands
-      // against this predicate before execution. Used by delegate_task
-      // workers to restrict to read-only shell commands.
-      commandFilter: options.commandFilter,
       // Config injected from the loop's state so tools don't call the
       // global getConfig() singleton — enables unit test injection.
       config: state.config,
@@ -439,7 +435,6 @@ export function subAgentInheritedOptions(parent: AgentOptions): AgentOptions {
     toolTier: parent.toolTier,
     extraTools: parent.extraTools,
     toolRuntime: parent.toolRuntime,
-    commandFilter: parent.commandFilter,
     extraPolicyHooks: parent.extraPolicyHooks,
     cwdOverride: parent.cwdOverride,
     config: parent.config,

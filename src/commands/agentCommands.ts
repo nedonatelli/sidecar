@@ -1,4 +1,4 @@
-import { window, commands, workspace, ProgressLocation, ExtensionContext } from 'vscode';
+import { window, commands, workspace, ProgressLocation, ExtensionContext, type Uri } from 'vscode';
 import { logger } from '../system/logger.js';
 import { getConfig } from '../config/settings.js';
 import { clearAll as clearSidecarDiagnostics } from '../agent/sidecarDiagnostics.js';
@@ -205,9 +205,10 @@ export function registerAgentCommands(context: ExtensionContext, extensionId: st
     commands.registerCommand('sidecar.openWalkthrough', () => {
       commands.executeCommand('workbench.action.openWalkthrough', `${extensionId}#sidecar.gettingStarted`, false);
     }),
-    commands.registerCommand('sidecar.scm.suggestCommitMessage', async () => {
+    // From the scm/title button VS Code passes the repository's SourceControl.
+    commands.registerCommand('sidecar.scm.suggestCommitMessage', async (sourceControl?: { rootUri?: Uri }) => {
       const { suggestCommitMessage } = await import('../scm/commitMessageHelper.js');
-      await suggestCommitMessage(createClient);
+      await suggestCommitMessage(createClient, sourceControl);
     }),
   );
 }

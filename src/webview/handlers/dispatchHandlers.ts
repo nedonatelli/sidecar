@@ -130,6 +130,10 @@ async function runFacetReview(state: ChatState, facetIds: string[], displayName:
   // was finalized as its own message (one bubble per token). See chatStream.ts.
   const callbacks: AgentCallbacks = chatStreamCallbacks((m) => state.postMessage(m));
   const controller = new AbortController();
+  // On the chat state, so the panel's Stop reaches it and a message sent
+  // mid-review is refused as busy rather than starting a second run that
+  // streams into the same bubble (#563).
+  state.abortController = controller;
   let outcome: Awaited<ReturnType<typeof runFacetDispatchCommand>> | undefined;
   try {
     outcome = await window.withProgress(
@@ -168,6 +172,7 @@ async function runFacetReview(state: ChatState, facetIds: string[], displayName:
     );
   } finally {
     state.postMessage({ command: 'done' });
+    if (state.abortController === controller) state.abortController = null;
   }
   // Synthesize the read-only reviews into ONE markdown report (O2). For a
   // single reviewer this is the same single-review doc as before; for a
