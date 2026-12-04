@@ -5,20 +5,15 @@ import { workspace } from 'vscode';
 export type ThinkingMode = 'single' | 'self-debate' | 'tree-of-thought' | 'red-team';
 
 /**
- * Persistent store for thinking blocks from agent loops.
- * Maintains an in-memory ring buffer and persists to `.sidecar/thinking/<taskId>.md`.
+ * Persistent store for thinking blocks from agent loops, written to
+ * `.sidecar/thinking/<taskId>.md`. It used to keep an in-memory ring buffer
+ * too, with get()/clear(); nothing read it (#569).
  *
  * Each thinking block is appended as a timestamped entry. The first write
  * includes a frontmatter header with the mode selection.
  */
 export class ThinkingStore {
-  // In-memory ring buffer: Map<taskId, string[]> with max 50 entries per task,
-  // for the MAX_TASKS most recent tasks (one store serves every run, and
-  // nothing else clears it).
-  private buffer = new Map<string, string[]>();
-  private readonly MAX_ENTRIES = 50;
-  private readonly MAX_TASKS = 20;
-  /** Per-task write queue: appends run in order, never concurrently. */
+  /** Per-task write queue: appends run in order, never concurrently. A task's entry is dropped once its queue drains. */
   private writes = new Map<string, Promise<void>>();
   private thinkingDir: string | undefined;
 
@@ -32,30 +27,14 @@ export class ThinkingStore {
 
   /**
    * Append a thinking block to the store.
-   * Adds to in-memory buffer and writes to disk asynchronously.
+   * Writes to disk after the task's earlier appends.
    * @param taskId Unique identifier for the task/session
    * @param content The thinking content (markdown text)
    * @param mode The thinking mode (single, self-debate, tree-of-thought, red-team)
    */
   async append(taskId: string, content: string, mode: ThinkingMode): Promise<void> {
-    // Maintain in-memory ring buffer
-    if (!this.buffer.has(taskId)) {
-      this.buffer.set(taskId, []);
-      while (this.buffer.size > this.MAX_TASKS) {
-        const oldest = this.buffer.keys().next().value as string;
-        this.buffer.delete(oldest);
-        this.writes.delete(oldest);
-      }
-    }
-
-    const entries = this.buffer.get(taskId)!;
-    if (entries.length >= this.MAX_ENTRIES) {
-      entries.shift(); // Remove oldest entry
-    }
-
     const timestamp = new Date().toISOString();
     const entry = `[${timestamp}]\n${content}`;
-    entries.push(entry);
 
     // Append just this entry, after the task's earlier appends.
     if (this.thinkingDir) {
@@ -66,6 +45,8 @@ export class ThinkingStore {
         });
       this.writes.set(taskId, queued);
       await queued;
+      // One store serves every run: forget a task whose writes have all landed.
+      if (this.writes.get(taskId) === queued) this.writes.delete(taskId);
     }
   }
 
@@ -87,20 +68,5 @@ export class ThinkingStore {
       head = `---\nmode: ${mode}\ntaskId: ${taskId}\ncreatedAt: ${new Date().toISOString()}\n---\n\n`;
     }
     await fs.promises.appendFile(thinkingPath, `${head}${entry}\n\n`, 'utf-8');
-  }
-
-  /**
-   * Retrieve the thinking history for a task.
-   * Returns the in-memory buffer entries.
-   */
-  get(taskId: string): string[] {
-    return this.buffer.get(taskId) || [];
-  }
-
-  /**
-   * Clear the in-memory buffer for a task (but leave the disk file intact).
-   */
-  clear(taskId: string): void {
-    this.buffer.delete(taskId);
   }
 }

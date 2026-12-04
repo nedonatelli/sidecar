@@ -4,6 +4,12 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ## [Unreleased]
 
+### Removed
+
+- **Two settings that did nothing.** `sidecar.shadowWorkspace.gateCommand` was never wired (shadow
+  runs never ran it), and `sidecar.audit.autoApproveReads` was read but never used. If you set either,
+  you can delete it.
+
 ### Fixed
 
 - **A change to `.sidecar/policy.json` takes effect without a reload.** The repository policy was read
