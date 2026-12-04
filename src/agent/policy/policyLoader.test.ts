@@ -15,7 +15,9 @@ vi.mock('fs', async (importOriginal) => {
 
 import * as fs from 'fs';
 import {
+  combinePolicies,
   loadRepoPolicy,
+  onActivePolicyChange,
   mergePermLevel,
   setActivePolicy,
   getActivePolicy,
@@ -139,5 +141,37 @@ describe('loadRepoPolicy', () => {
     mockReadFile.mockResolvedValue(JSON.stringify({ version: 1 }));
     await loadRepoPolicy('/my/project');
     expect(mockReadFile).toHaveBeenCalledWith(expect.stringContaining(path.join('.sidecar', 'policy.json')), 'utf-8');
+  });
+});
+
+// #580: the policy was read once, from the first root only. A reload combines
+// every root and tells listeners (the status bar's shield) it changed.
+describe('combinePolicies', () => {
+  it('takes the strictest level per tool across roots', () => {
+    expect(
+      combinePolicies([
+        { version: 1, toolPermissions: { run_command: 'ask', write_file: 'deny' } },
+        null,
+        { version: 1, toolPermissions: { run_command: 'deny', git_push: 'ask' } },
+      ]),
+    ).toEqual({ version: 1, toolPermissions: { run_command: 'deny', write_file: 'deny', git_push: 'ask' } });
+  });
+
+  it('is null when no root has a policy', () => {
+    expect(combinePolicies([null, null])).toBeNull();
+    expect(combinePolicies([])).toBeNull();
+  });
+});
+
+describe('onActivePolicyChange', () => {
+  it('runs after every setActivePolicy until disposed', () => {
+    const seen: (string | null)[] = [];
+    const sub = onActivePolicyChange(() => seen.push(getActivePolicy() ? 'policy' : null));
+    setActivePolicy({ version: 1, toolPermissions: {} });
+    setActivePolicy(null);
+    sub.dispose();
+    setActivePolicy({ version: 1, toolPermissions: {} });
+    expect(seen).toEqual(['policy', null]);
+    setActivePolicy(null);
   });
 });

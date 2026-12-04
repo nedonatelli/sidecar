@@ -4,6 +4,12 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ## [Unreleased]
 
+### Removed
+
+- **Two settings that did nothing.** `sidecar.shadowWorkspace.gateCommand` was never wired (shadow
+  runs never ran it), and `sidecar.audit.autoApproveReads` was read but never used. If you set either,
+  you can delete it.
+
 ### Fixed
 
 - **Forks, facets and shadow runs no longer share Audit Mode's write buffer.** With Audit Mode on,
@@ -13,6 +19,33 @@ All notable changes to the SideCar extension will be documented in this file.
 - **The security check after a write looks at the file just written.** In a shadow or Audit Mode run
   it read your workspace's copy instead, so a secret the agent wrote was never reported to it.
   Scaffold 7.0.57.
+- **A change to `.sidecar/policy.json` takes effect without a reload.** The repository policy was read
+  once at startup, so a policy pulled mid-session wasn't enforced until you reloaded the window. It now
+  reloads when the file changes. In a multi-root workspace, each tool gets the strictest level any
+  root's policy sets; before, only the first root's policy was read.
+- **"Suggest commit message" works on the repository you clicked.** In a workspace with more than one
+  repository it always used the first, so the second repository's button wrote the first one's
+  message into the first one. A failed or cancelled generation no longer replaces your draft with a
+  partial message, and it says what went wrong.
+- **A new research project never replaces one with the same title.** It used to overwrite the existing
+  project, emptying its hypotheses; the new one now gets a numbered name.
+- **Fork and facet reviews list files whose paths contain spaces or special characters.** They were
+  left out of the file lists and the overlap warnings.
+- **A regression guard says when it gives up.** After its attempts ran out, a guard stopped running
+  without telling the model or you. It now posts its "giving up" notice once.
+- **The `no-new-todos` guard checks only what you added.** Any edit to a file whose path contains
+  TODO, such as `TODO.md`, failed it, and a new file full of TODOs passed. Scaffold 7.0.56.
+- **Push approvals no longer ask you to sign in to GitHub.** The approval looked up the repository's
+  visibility with a token request that prompted for sign-in when you had none, even for a GitLab
+  remote. It now uses a GitHub session only if one already exists.
+- **GitHub tools act only on github.com remotes.** A remote whose path merely mentioned `github.com`,
+  such as a corporate mirror, was read as the public repository it named.
+- **`/release delete` deletes the release you named.** A tag containing `#` was cut at the `#`, and
+  any error looking up a tag fell back to treating it as a release ID.
+- **`/browse` on a file path works.** It failed with `data.map is not a function`.
+- **`.sidecar/.gitignore` now covers shadow worktrees and saved scheduled-run patches.** `shadows/` and
+  `scheduled-patches/` hold working copies, not project files. They are added to new and existing
+  `.sidecar/.gitignore` files on activation, unless a line there already covers them.
 - **Scratch cleanup no longer moves tests the agent wrote beside your code.** A new file with test
   functions in it, such as `src/test_parser.py` or a root `test_app.py` next to `app.py`, now stays
   where the agent put it. Root files that only check the agent's own fix, such as `test_fix.py`, are

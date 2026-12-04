@@ -925,15 +925,6 @@
             ],
             "markdownDescription": "Global override for `sidecar.regressionGuards`.\n\n- `strict` (default) — honor each guard's per-entry `blocking` flag.\n- `warn` — force every guard to non-blocking, so failures surface as warnings but don't halt the agent. Useful for short-term opt-out during a known-broken refactor without editing every entry.\n- `off` — disable all guards regardless of config. Useful for emergency bypass."
           },
-          "sidecar.audit.autoApproveReads": {
-            "type": "boolean",
-            "default": true,
-            "order": 23,
-            "tags": [
-              "sidecar"
-            ],
-            "markdownDescription": "*(Audit Mode, v0.60)* When true (default), `read_file` / `list_directory` calls don't need to go through the audit buffer review — reads don't mutate state, so they pass through even when the agent is running in `audit` mode. Set to `false` to require explicit approval for every read (rarely useful; mostly for auditing sessions where the set of files consulted is itself sensitive)."
-          },
           "sidecar.audit.bufferGitCommits": {
             "type": "boolean",
             "default": true,
@@ -1366,7 +1357,7 @@
             "tags": [
               "sidecar"
             ],
-            "markdownDescription": "Controls the Shadow Workspace feature — a git-worktree sandbox at `.sidecar/shadows/<task-id>/` where the agent iterates without touching the main working tree. On task completion, the user sees a diff and can accept (apply to main) or reject (discard).\n\n- `off` (default) — disabled. Agent writes land directly in main.\n- `opt-in` — agent tasks run in the main tree; opt a specific task into a shadow with `/sandbox <task>` in chat. (An explicit `/sandbox` request shadows the task in any mode, including `off`.)\n- `always` — every agent task runs in a shadow. Safe but introduces per-task setup cost (worktree checkout) and a review step at end.\n\nStill open on this feature: per-hunk review UI, gate-command integration (`shadowWorkspace.gateCommand` is declared but not yet run), symlinked build dirs, and rebase-on-moved-main conflict handling."
+            "markdownDescription": "Controls the Shadow Workspace feature — a git-worktree sandbox at `.sidecar/shadows/<task-id>/` where the agent iterates without touching the main working tree. On task completion, the user sees a diff and can accept (apply to main) or reject (discard).\n\n- `off` (default) — disabled. Agent writes land directly in main.\n- `opt-in` — agent tasks run in the main tree; opt a specific task into a shadow with `/sandbox <task>` in chat. (An explicit `/sandbox` request shadows the task in any mode, including `off`.)\n- `always` — every agent task runs in a shadow. Safe but introduces per-task setup cost (worktree checkout) and a review step at end.\n\nStill open on this feature: per-hunk review UI, symlinked build dirs, and rebase-on-moved-main conflict handling."
           },
           "sidecar.shadowWorkspace.autoCleanup": {
             "type": "boolean",
@@ -1376,15 +1367,6 @@
               "sidecar"
             ],
             "markdownDescription": "When true, `git worktree remove` + directory cleanup run after every shadow regardless of accept/reject. Set to `false` to keep failed or rejected shadows around for post-mortem inspection at `.sidecar/shadows/<task-id>/` — useful when debugging why the agent's shadow work didn't apply cleanly."
-          },
-          "sidecar.shadowWorkspace.gateCommand": {
-            "type": "string",
-            "default": "npm run check",
-            "order": 20,
-            "tags": [
-              "sidecar"
-            ],
-            "markdownDescription": "Shell command intended to run inside the shadow before the accept/reject prompt opens, so failing builds can't ship as accepted diffs. Override for non-JS projects (e.g. `cargo check && cargo test`, `pytest && mypy`).\n\n**Not yet wired** — shadow runs currently go straight to the accept/reject prompt without running this command. The setting is declared so the gate can land zero-config when wired."
           },
           "sidecar.shadowWorkspace.sweepStaleOnActivation": {
             "type": "boolean",
@@ -3923,7 +3905,7 @@
     "deadcode": "knip --no-progress",
     "deadcode:prod": "knip --config knip.production.jsonc --production --include files --no-progress",
     "deadcode:fix": "knip --fix --no-progress",
-    "promptlab": "npx --yes tsx bench/promptlab/cli.ts"
+    "promptlab": "tsx bench/promptlab/cli.ts"
   },
   "devDependencies": {
     "@duckdb/node-api": "^1.5.2-r.1",
@@ -3955,6 +3937,7 @@
     "pg": "^8.20.0",
     "prettier": "^3.8.3",
     "tree-sitter-wasms": "^0.1.13",
+    "tsx": "^4.23.15",
     "typescript": "^5.3.0",
     "vitest": "^4.1.10"
   },

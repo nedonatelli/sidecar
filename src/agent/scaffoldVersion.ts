@@ -85,6 +85,10 @@
  *   scan reads the file as written there rather than the main tree's copy
  *   (#560). PATCH. No eval: evals run in the main tree, where the scanned
  *   content is the same file.
+ * - **7.0.56** (2026-12) — regression guards: the "giving up" notice fires
+ *   once the attempt budget is spent, and the built-in `no-new-todos` guard
+ *   reads added lines only (not the `+++` path header) and includes new files
+ *   (#580). PATCH. No eval: no eval configures a regression guard.
  * - **7.0.55** (2026-12) — scratch cleanup keeps a created file that defines
  *   tests when it sits below the root or, at the root, beside what it names
  *   (`test_app.py` next to `app.py` or `app/`) (#541). PATCH. The broad rule's

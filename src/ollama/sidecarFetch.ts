@@ -9,23 +9,14 @@
 //     store.update(parseXRateLimitHeaders(res.headers));
 //     if (!res.ok) throw ...
 //
-// `sidecarFetch` collapses that into a single call and adds two new
-// capabilities shared by everyone:
+// `sidecarFetch` collapses that into a single call with a consistent
+// composition order: rate-limit pre-flight → retry/fetch → rate-limit
+// post-flight. Doing the rate-limit update last captures headers even when
+// the caller handles a non-OK status upstream.
 //
-//   1. **Outbound allowlist enforcement** — when a caller passes a
-//      non-empty `allowlist`, the URL's hostname is matched against it
-//      *before* the network is touched. Empty / omitted = allow all
-//      (preserves current behavior for backends whose hosts aren't in
-//      the user's curated list). The allowlist pattern semantics match
-//      `matchAllowlistHost()` so tool-path fetches and backend-path
-//      fetches can share the same user config.
-//
-//   2. **Consistent composition order** — allowlist → rate-limit
-//      pre-flight → retry/fetch → rate-limit post-flight. Doing the
-//      allowlist check first means a denied URL never contributes to
-//      the token budget wait, and doing the rate-limit update last
-//      captures headers even when the caller handles a non-OK status
-//      upstream.
+// It has no host allowlist: `sidecar.outboundAllowlist` covers only URLs
+// fetched from chat (config/workspace.ts), not backends. An allowlist option
+// here that no backend passed was removed (#569).
 //
 // Circuit breaking intentionally stays at `SideCarClient`-level — it
 // is a cross-request concern per provider (carries state across many
@@ -35,7 +26,6 @@
 
 import { fetchWithRetry, type RetryOptions } from './retry.js';
 import { maybeWaitForRateLimit, RateLimitStore, type RateLimitUpdate } from './rateLimitState.js';
-import { matchAllowlistHost } from '../config/workspace.js';
 
 export const DEFAULT_MAX_RATE_LIMIT_WAIT_MS = 60_000;
 
@@ -66,45 +56,8 @@ export interface SidecarFetchOptions {
    */
   parseRateLimitHeaders?: (headers: Headers) => RateLimitUpdate;
 
-  /**
-   * Outbound-host allowlist. Empty / undefined → no host restriction
-   * (matches current backend behavior pre-v0.64). When non-empty, the
-   * URL's hostname must match at least one pattern or the call throws
-   * `OutboundAllowlistError` before any network activity.
-   *
-   * Pattern syntax matches `config/workspace.matchAllowlistHost`:
-   * exact hostnames (`api.openai.com`) or `*.`-prefixed subdomain globs
-   * (`*.openrouter.ai`).
-   */
-  allowlist?: readonly string[];
-
   /** Short label for errors/telemetry — typically the provider key. */
   label?: string;
-}
-
-/**
- * Thrown when the target URL's hostname does not appear in a non-empty
- * `allowlist`. Callers should surface this as a user-actionable error
- * ("this host is not in your sidecar.outboundAllowlist") rather than a
- * generic network failure.
- */
-export class OutboundAllowlistError extends Error {
-  readonly host: string;
-  readonly label: string | undefined;
-
-  constructor(url: string, label?: string) {
-    let host = url;
-    try {
-      host = new URL(url).hostname || url;
-    } catch {
-      // keep raw string — URL parsing failed
-    }
-    const prefix = label ? `[${label}] ` : '';
-    super(`${prefix}Outbound host ${host} blocked by allowlist.`);
-    this.name = 'OutboundAllowlistError';
-    this.host = host;
-    this.label = label;
-  }
 }
 
 /**
@@ -118,21 +71,7 @@ export async function sidecarFetch(
   init: RequestInit = {},
   options: SidecarFetchOptions = {},
 ): Promise<Response> {
-  // 1. Allowlist — check before any network or rate-limit wait, so a
-  //    denied host doesn't eat budget or burn a retry slot.
-  if (options.allowlist && options.allowlist.length > 0) {
-    let host: string;
-    try {
-      host = new URL(url).hostname;
-    } catch {
-      throw new OutboundAllowlistError(url, options.label);
-    }
-    if (!matchAllowlistHost(host, options.allowlist)) {
-      throw new OutboundAllowlistError(url, options.label);
-    }
-  }
-
-  // 2. Rate-limit pre-flight.
+  // 1. Rate-limit pre-flight.
   if (options.rateLimits && options.estimatedTokens !== undefined) {
     await maybeWaitForRateLimit(
       options.rateLimits,
