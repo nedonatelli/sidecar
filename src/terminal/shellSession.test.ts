@@ -436,7 +436,8 @@ describeWindows("ShellSession on Windows — output is the command's, and only t
     // its interpreter, which is not what this pins.
     const dotSlash = await session.execute('./runtests.py 2>&1 || true');
     expect(dotSlash.stdout).not.toMatch(/is not recognized/);
-  }, 60_000);
+    // 6 s on a quiet Windows runner; past 60 s once on a busy one (Dec 3).
+  }, 120_000);
 
   it('keeps later commands clean too, and preserves exit codes', async () => {
     session = new ShellSession(os.tmpdir());
