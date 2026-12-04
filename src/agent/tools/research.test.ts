@@ -14,7 +14,6 @@ function makeStore(): ResearchStore {
     addObservation: vi.fn(),
     listObservations: vi.fn(),
     getExperimentPath: vi.fn(),
-    getObservationPath: vi.fn(),
     updateHypothesisStatus: vi.fn(),
     setProjectStatus: vi.fn(),
     generateReport: vi.fn(),
