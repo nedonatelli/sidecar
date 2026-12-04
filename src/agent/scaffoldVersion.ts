@@ -80,6 +80,11 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **7.0.55** (2026-12) — scratch cleanup keeps a created file that defines
+ *   tests when it sits below the root or, at the root, beside what it names
+ *   (`test_app.py` next to `app.py` or `app/`) (#541). PATCH. The broad rule's
+ *   canary kept 53 files vs 26 with resolve 13 = 13, but 31 of 32 were root
+ *   self-checks; this rule keeps none of the 129 recorded trigger files.
  * - **7.0.54** (2026-12) — edit_file's Python column-0 re-indent (ML-41)
  *   applies only when every search line is indented and the replacement
  *   starts at column 0; a match inside a line's indentation counts as a line
@@ -591,7 +596,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '7.0.54';
+export const SCAFFOLD_VERSION = '7.0.55';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */

@@ -40,6 +40,23 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 7.0.55 — scratch cleanup keeps tests beside the code they test (2026-12)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.54, noting the patch.
+
+- **What changed**: a file the run created that defines tests (`def test_…`,
+  `class Test…`, `describe(`, `it(`, `test(`) is no longer moved as scratch
+  when it sits below the root, or at the root beside what its name says it
+  tests (`test_app.py` next to `app.py` or `app/`, `utils.test.ts` next to
+  `utils.ts`). A name that says `repro`, `reproduce` or `scratch` still moves
+  (#541).
+- **Eval impact:** none expected. A canary of a broader version (any
+  test-defining file, 55 pairs) found resolve 13 = 13 and no harm, but 31 of
+  qwen3-coder's 32 kept files were root self-checks such as `test_fix.py`.
+  This rule keeps none of the 129 test-defining files cleanup moved in the
+  Lite-300 trajectories: all are at the root and none names anything there.
+
 ### 7.0.54 — Python column-0 re-indent only for a fully indented search (2026-12)
 
 PATCH: no mechanism in the scaffold descriptor is added, removed or
