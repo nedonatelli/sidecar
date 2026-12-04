@@ -1,6 +1,5 @@
 import { describe, it } from 'vitest';
-import { AGENT_CASES } from './agentCases.js';
-import { CODE_QUALITY_CASES } from './codeQualityCases.js';
+import { ALL_AGENT_CASES } from './allCases.js';
 import { runAgentCase, pickAgentBackend } from './agentHarness.js';
 import type { AgentEvalCase } from './agentTypes.js';
 import { summarizeAblation, formatAblationReport, type AblationRun } from '../../src/agent/ablation.js';
@@ -52,8 +51,7 @@ const PAIR_SEED_BASE = parseInt(process.env.SIDECAR_ABLATION_SEED_BASE ?? '1000'
 
 // Default to the smoke set — ablating the full suite × dimensions × arms is
 // hours of real-model time. The operator narrows to scaffold-relevant cases.
-const ALL_CASES = [...AGENT_CASES, ...CODE_QUALITY_CASES];
-const SELECTED_CASES = ALL_CASES.filter((c) => {
+const SELECTED_CASES = ALL_AGENT_CASES.filter((c) => {
   if (CASE_FILTER) return CASE_FILTER.some((f) => c.id.includes(f));
   if (TAG_FILTER) return TAG_FILTER.every((t) => c.tags.includes(t));
   return c.tags.includes('smoke');
@@ -61,8 +59,10 @@ const SELECTED_CASES = ALL_CASES.filter((c) => {
 const DIMENSIONS = DIM_FILTER ? ALL_DIMENSIONS.filter((d) => DIM_FILTER.includes(d.scaffold)) : ALL_DIMENSIONS;
 
 const backend = pickAgentBackend();
+// Hundreds of real-model runs: never part of a bare `vitest run --config vitest.eval.config.ts`. Its npm script sets this.
+const ABLATION_ENABLED = process.env.SIDECAR_EVAL_ABLATION === '1';
 
-describe.skipIf(!backend)('llm-eval :: scaffold ablation', () => {
+describe.skipIf(!backend || !ABLATION_ENABLED)('llm-eval :: scaffold ablation', () => {
   const runs: AblationRun[] = [];
 
   for (const dim of DIMENSIONS) {
