@@ -427,8 +427,19 @@ export class ChatState {
     this.pendingFacetReview = null;
   }
 
-  clearChat(): void {
-    this.autoSave();
+  /**
+   * The session store deleted `id`. When it is the open conversation, clear it
+   * without saving: the next autosave used to save it again under a new id, so
+   * the deleted session came back (#563).
+   */
+  sessionDeleted(id: string): void {
+    if (id !== this.currentSessionId) return;
+    this.currentSessionId = null;
+    this.clearChat({ save: false });
+  }
+
+  clearChat(opts: { save?: boolean } = {}): void {
+    if (opts.save !== false) this.autoSave();
     // Abort any in-flight agent loop so its post-loop code doesn't
     // overwrite the cleared messages with old conversation history.
     this.abort();

@@ -12,6 +12,16 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **Stop works for a chat message sent while `/batch` runs.** When the batch finished it cleared the
+  newer run's Stop. The facet review offer can now be stopped too, and a message sent during it is
+  refused as busy instead of starting a second run in the same bubble.
+- **`/compact` no longer drops its summary into a different conversation.** A New chat or a new turn
+  during the summary used to receive it.
+- **A deleted session stays deleted.** Deleting the open conversation in the Sessions view saved it
+  again on the next autosave.
+- **Deleting a reply that used a tool no longer breaks the conversation.** The tool call's result
+  was left orphaned, and OpenAI-compatible backends rejected every later turn; only the reply's text
+  is removed now.
 - **Forks, facets and shadow runs no longer share Audit Mode's write buffer.** With Audit Mode on,
   parallel runs writing the same file overwrote each other in one shared buffer, read each other's
   content, and left their own diffs empty; the mix was later applied to your workspace. Runs in

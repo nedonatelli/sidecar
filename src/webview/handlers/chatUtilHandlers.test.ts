@@ -227,3 +227,45 @@ describe('userContentWithImages', () => {
     expect(block.source?.data).toBe('anVzdA==');
   });
 });
+
+// #563: deleting an assistant bubble that also made a tool call left the next
+// message's tool_result orphaned, and OpenAI-compatible backends then returned
+// 400 on every later turn.
+describe('handleDeleteMessage with tool activity (#563)', () => {
+  it('keeps the tool calls and removes only the text', () => {
+    const state = {
+      messages: [
+        { role: 'user', content: 'go' },
+        {
+          role: 'assistant',
+          content: [
+            { type: 'text', text: 'Reading it.' },
+            { type: 'tool_use', id: 't1', name: 'read_file', input: { path: 'a.ts' } },
+          ],
+        },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'x' }] },
+      ],
+      abortController: null,
+      saveHistory: vi.fn(),
+      postMessage: vi.fn(),
+    };
+    handleDeleteMessage(state as never, 1);
+    expect(state.messages).toHaveLength(3);
+    expect(state.messages[1].content).toEqual([
+      { type: 'tool_use', id: 't1', name: 'read_file', input: { path: 'a.ts' } },
+    ]);
+    expect(state.saveHistory).toHaveBeenCalled();
+  });
+
+  it('refuses a message that holds only tool activity', () => {
+    const state = {
+      messages: [{ role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'x' }] }],
+      abortController: null,
+      saveHistory: vi.fn(),
+      postMessage: vi.fn(),
+    };
+    handleDeleteMessage(state as never, 0);
+    expect(state.messages).toHaveLength(1);
+    expect(state.saveHistory).not.toHaveBeenCalled();
+  });
+});
