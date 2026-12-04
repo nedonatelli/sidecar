@@ -149,31 +149,41 @@ export function registerAgentCommands(context: ExtensionContext, extensionId: st
       const cfg = getConfig();
       const mainRoot = getWorkspaceMainRoot();
       const provider = deps.getChatProvider?.();
-      await runForkDispatchCommand({
-        ui: createDefaultForkCommandUi(),
-        createClient,
-        agentOptions: deps.mcpManager ? { mcpManager: deps.mcpManager } : undefined,
-        config: {
-          enabled: cfg.forkEnabled,
-          defaultCount: cfg.forkDefaultCount,
-          maxConcurrent: cfg.forkMaxConcurrent,
+      // Cancellable, as facets are: forks used a fresh AbortController that
+      // nothing could abort (#566).
+      const controller = new AbortController();
+      await window.withProgress(
+        { location: ProgressLocation.Notification, title: 'SideCar: running forks…', cancellable: true },
+        async (_progress, token) => {
+          token.onCancellationRequested(() => controller.abort());
+          await runForkDispatchCommand({
+            signal: controller.signal,
+            ui: createDefaultForkCommandUi(),
+            createClient,
+            agentOptions: deps.mcpManager ? { mcpManager: deps.mcpManager } : undefined,
+            config: {
+              enabled: cfg.forkEnabled,
+              defaultCount: cfg.forkDefaultCount,
+              maxConcurrent: cfg.forkMaxConcurrent,
+            },
+            review: mainRoot ? (batch, reviewDeps) => reviewForkBatchWithPanel(batch, reviewDeps, context) : undefined,
+            reviewDeps: mainRoot ? { ui: createDefaultForkReviewUi(), mainRoot } : undefined,
+            onBatchProgress: provider
+              ? (state) =>
+                  provider.notify({
+                    command: 'batchProgress',
+                    batchProgress: {
+                      kind: 'forks',
+                      task: state.task,
+                      items: state.items,
+                      doneCount: state.done,
+                      totalCount: state.total,
+                    },
+                  })
+              : undefined,
+          });
         },
-        review: mainRoot ? (batch, reviewDeps) => reviewForkBatchWithPanel(batch, reviewDeps, context) : undefined,
-        reviewDeps: mainRoot ? { ui: createDefaultForkReviewUi(), mainRoot } : undefined,
-        onBatchProgress: provider
-          ? (state) =>
-              provider.notify({
-                command: 'batchProgress',
-                batchProgress: {
-                  kind: 'forks',
-                  task: state.task,
-                  items: state.items,
-                  doneCount: state.done,
-                  totalCount: state.total,
-                },
-              })
-          : undefined,
-      });
+      );
     }),
     commands.registerCommand('sidecar.resolveConflicts', async () => {
       const wsFolder = workspace.workspaceFolders?.[0];

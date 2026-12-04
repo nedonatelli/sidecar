@@ -6,6 +6,13 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **A scheduled task triggered by saving runs once per burst of saves.** Every save used to queue
+  another autonomous run, so 30 auto-saves queued 30 runs, and turning the task off did not stop the
+  queued ones. Saves made during a run now lead to one more run after it.
+- **Fork and Arena runs can be cancelled.** They run in a progress notification with a Cancel button,
+  as facet runs do.
+- **A failed fork or facet run says where its changes were kept.** The note naming the preserved
+  shadow worktree went to a stream nobody saw; it is now part of the error.
 - **`.sidecar/.gitignore` now covers shadow worktrees and saved scheduled-run patches.** `shadows/` and
   `scheduled-patches/` hold working copies, not project files. They are added to new and existing
   `.sidecar/.gitignore` files on activation, unless a line there already covers them.

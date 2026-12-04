@@ -387,6 +387,22 @@ describe('runAgentLoopInSandbox', () => {
       expect(disposeMock).not.toHaveBeenCalled();
       expect(textMessages.join('')).toContain(`changes are preserved in the shadow at ${fakeShadow.path}`);
     });
+
+    // #566: fork, facet and Auto Mode runs pass silent callbacks, so only the
+    // error can tell anyone where the kept worktree is.
+    it('names the kept shadow in the error, for callers whose stream nobody reads', async () => {
+      vi.spyOn(settings, 'getConfig').mockReturnValue({
+        shadowWorkspaceMode: 'always',
+        shadowWorkspaceAutoCleanup: true,
+      } as never);
+      vi.spyOn(shared, 'getRoot').mockReturnValue('/mock-workspace');
+      const { fakeShadow } = stubShadow({ diff: ['diff --git a/x b/x', '+x', ''].join('\n') });
+      vi.spyOn(loopModule, 'runAgentLoop').mockRejectedValue(new Error('agent crashed'));
+
+      await expect(runAgentLoopInSandbox({} as never, [], callbacks, new AbortController().signal, {})).rejects.toThrow(
+        `preserved in the shadow at ${fakeShadow.path}`,
+      );
+    });
   });
 
   describe('deferPrompt', () => {
