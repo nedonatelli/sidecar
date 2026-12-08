@@ -4,10 +4,27 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ## [Unreleased]
 
+## [0.138.0] - 2026-12-08
+
+This release closes a set of ways a repository's own files could steer SideCar: the agent no
+longer reads `.git/config`, imported handoffs, crash-resume files, tracker issues and MCP tool output
+are screened or kept inside their untrusted markers, and pinned memory, inline completions and
+database profiles stay away from credentials and SideCar's own secrets. Chat sessions are now
+stored one per key, so saving a turn no longer rewrites every saved conversation, and reopening the
+panel mid-run brings back Stop and any open approval. Fork and Arena runs can be cancelled, a
+scheduled task triggered by saving runs once per burst of saves, and Auto Mode asks before opening
+a pull request. A change to `.sidecar/policy.json` takes effect without a reload.
+
 ### Security
 
 - **mysql2 updated to 3.26.1.** Earlier versions inflated compressed MySQL protocol packets without a
   size limit, so a malicious or compromised server could exhaust memory through the database tools.
+
+### Changed
+
+- **The MCP SDK is updated to 1.32.2 and the embedding library (`@huggingface/transformers`) to
+  4.3.** Neither changes a setting or a tool; local embeddings were checked to load from the
+  packaged extension.
 
 ### Removed
 
@@ -177,6 +194,10 @@ All notable changes to the SideCar extension will be documented in this file.
   out of the conversation while tools are available, and the model is told nothing ran and asked to
   take the next step, up to twice per run. On qwen3.8:27b this turned 36 of 63 empty results into
   patches, and 13 more tasks were solved.
+
+### Stats
+- 11439 total tests (631 test files)
+- 87 built-in tools, 11 skills
 
 ## [0.137.0] - 2026-11-23
 
