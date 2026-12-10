@@ -398,13 +398,6 @@ export class Location {
   ) {}
 }
 
-export const chat = {
-  createChatParticipant: (_id: string, _handler: unknown) => ({
-    iconPath: undefined as unknown,
-    dispose: () => {},
-  }),
-};
-
 export enum TestRunProfileKind {
   Run = 1,
   Debug = 2,

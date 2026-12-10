@@ -31,7 +31,7 @@ Tab to accept, Escape to dismiss — same as Copilot.
 
 **SideCar in Copilot Chat** — If you keep the Copilot panel open, type `#sidecar_delegate` with a task (or just ask Copilot to hand the task to SideCar) to run it through your configured backend (Ollama, Anthropic, etc.) without opening the SideCar sidebar. SideCar runs its own agent on your model and returns its answer and the files it changed. The tool also takes a `review`, `fix`, `explain` or `commit-message` mode, which gives one answer without changing files. VS Code asks before the tool runs; after that, SideCar follows your `sidecar.agentMode` and asks before writes and commands in a dialog. `plan` and `review` agent modes run as `cautious` there, since they need the SideCar panel.
 
-**@sidecar (deprecated)** — The `@sidecar` chat participant does the same thing, with slash commands `/review`, `/fix`, `/explain` and `/commit-message`. VS Code has deprecated chat participants: the Copilot harness does not run them, and the Local harness that still does is removed in February 2027. Use `#sidecar_delegate` or the SideCar panel instead.
+**@sidecar (removed)** — The `@sidecar` chat participant was removed in v0.139.0; VS Code's Copilot harness does not run chat participants, and the Local harness that did is removed in February 2027. `#sidecar_delegate` replaces it: its `review`, `fix`, `explain` and `commit-message` modes are the old slash commands `/review`, `/fix`, `/explain` and `/commit-message`.
 
 ### What is different
 
