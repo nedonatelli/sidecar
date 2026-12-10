@@ -45,7 +45,7 @@ const fallbackProto = new Proxy(
     },
   },
 );
-for (const ns of ['workspace', 'window', 'commands', 'languages', 'chat', 'lm', 'env', 'extensions', 'tests']) {
+for (const ns of ['workspace', 'window', 'commands', 'languages', 'lm', 'env', 'extensions', 'tests']) {
   const o = (vscode as any)[ns];
   if (o) Object.setPrototypeOf(o, fallbackProto);
 }

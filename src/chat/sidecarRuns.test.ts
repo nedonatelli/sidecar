@@ -9,13 +9,14 @@ vi.mock('../config/settings.js', async (importOriginal) => {
 });
 
 import { runAgentLoop } from '../agent/loop.js';
-import { participantApprovalOptions, registerSidecarParticipant } from './sidecarParticipant.js';
+import { chatApprovalOptions, runSidecarAgent } from './sidecarRuns.js';
 
-// @sidecar runs SideCar's own loop, so VS Code's chat tool approval never sees
-// its tool calls. It used to run every request as 'autonomous' -- a user in
-// cautious mode got no prompt before writes or commands.
+// Runs started from VS Code's chat (sidecar_delegate, the sidecar_* tools) use
+// SideCar's own loop, so VS Code's chat tool approval never sees the calls
+// inside them. The @sidecar participant they came from once ran every request
+// as 'autonomous' -- a user in cautious mode got no prompt before writes.
 
-describe('participantApprovalOptions', () => {
+describe('chatApprovalOptions', () => {
   it.each([
     ['cautious', 'cautious'],
     ['manual', 'manual'],
@@ -23,12 +24,12 @@ describe('participantApprovalOptions', () => {
     ['plan', 'cautious'], // needs the SideCar panel's plan view
     ['review', 'cautious'], // needs the panel's pending-edit queue
   ])('agentMode %s runs as %s', (mode, expected) => {
-    expect(participantApprovalOptions({ agentMode: mode, customModes: [] }).approvalMode).toBe(expected);
+    expect(chatApprovalOptions({ agentMode: mode, customModes: [] }).approvalMode).toBe(expected);
   });
 
   it('asks through a modal and returns the chosen action', async () => {
     const warn = vi.spyOn(vscode.window, 'showWarningMessage').mockResolvedValue('Allow' as never);
-    const { confirmFn } = participantApprovalOptions({ agentMode: 'cautious', customModes: [] });
+    const { confirmFn } = chatApprovalOptions({ agentMode: 'cautious', customModes: [] });
     expect(await confirmFn('Run **`rm -rf build`**?', ['Allow', 'Deny'])).toBe('Allow');
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining('rm -rf build'),
@@ -40,7 +41,7 @@ describe('participantApprovalOptions', () => {
 
   it('shows the command it is approving: the detail is kept and paths are not altered', async () => {
     const warn = vi.spyOn(vscode.window, 'showWarningMessage').mockResolvedValue('Deny' as never);
-    const { confirmFn } = participantApprovalOptions({ agentMode: 'cautious', customModes: [] });
+    const { confirmFn } = chatApprovalOptions({ agentMode: 'cautious', customModes: [] });
     await confirmFn('Allow SideCar to run run_command?', ['Allow', 'Deny'], {
       modal: true,
       detail: 'command: git push --force origin main',
@@ -51,25 +52,17 @@ describe('participantApprovalOptions', () => {
   });
 });
 
-describe('@sidecar agent requests', () => {
+describe('runSidecarAgent', () => {
   beforeEach(() => vi.mocked(runAgentLoop).mockClear());
 
-  it("run under the user's approval mode with a working confirm, not 'autonomous'", async () => {
-    let handler: vscode.ChatRequestHandler | undefined;
-    vi.spyOn(vscode.chat, 'createChatParticipant').mockImplementation(((_id: string, h: vscode.ChatRequestHandler) => {
-      handler = h;
-      return { iconPath: undefined, dispose() {} };
-    }) as never);
-    registerSidecarParticipant({ subscriptions: [] } as never, () => ({}) as never);
-
+  it("runs under the user's approval mode with a working confirm, not 'autonomous'", async () => {
     config.agentMode = 'cautious';
-    const response = { markdown() {}, progress() {}, anchor() {}, button() {} };
-    const token = { isCancellationRequested: false, onCancellationRequested: () => ({ dispose() {} }) };
-    await handler!(
-      { prompt: 'delete the build folder', command: undefined, references: [] } as never,
-      { history: [] } as never,
-      response as never,
-      token as never,
+    await runSidecarAgent(
+      {} as never,
+      [{ role: 'user', content: 'delete the build folder' }],
+      'system',
+      new AbortController().signal,
+      { onText() {}, onProgress() {}, onToolError() {} },
     );
 
     const options = vi.mocked(runAgentLoop).mock.calls[0][4] as Record<string, unknown>;

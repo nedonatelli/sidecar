@@ -23,7 +23,7 @@ import { getWorkspaceRoot } from '../config/workspace.js';
 import type { ToolExecutorContext } from '../agent/tools/shared.js';
 import { executeTool } from '../agent/executor.js';
 import { getConfig } from '../config/settings.js';
-import { participantApprovalOptions } from './sidecarParticipant.js';
+import { chatApprovalOptions } from './sidecarRuns.js';
 import { DIFF_STREAM_PREFIX } from '../agent/tools/diffStream.js';
 
 /**
@@ -111,8 +111,8 @@ export function registerLmTools(context: vscode.ExtensionContext): void {
 
         const outputChunks: string[] = [];
         // The user's own mode, asking through a modal that shows the full
-        // arguments -- the same approval the @sidecar participant uses.
-        const approval = participantApprovalOptions(getConfig());
+        // arguments -- the same approval sidecar_delegate uses.
+        const approval = chatApprovalOptions(getConfig());
         const ctx: ToolExecutorContext = {
           signal: ac.signal,
           cwd: getWorkspaceRoot(),

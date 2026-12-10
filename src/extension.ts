@@ -13,7 +13,6 @@ import { registerAgentCommands } from './commands/agentCommands.js';
 import { runSkillPickerCommand } from './commands/skillPicker.js';
 import { runSkillPublishCommand } from './commands/skillPublish.js';
 import { registerStatusBar } from './ui/statusBar.js';
-import { registerSidecarParticipant } from './chat/sidecarParticipant.js';
 import { registerLmTools } from './chat/lmTools.js';
 import { registerDelegateTool } from './chat/delegateTool.js';
 import { dispose as disposeDiagnostics } from './agent/sidecarDiagnostics.js';
@@ -162,7 +161,6 @@ export function activate(context: ExtensionContext) {
   });
   registerHandoffCommands(context, { getChatProvider: () => chatProvider });
   registerBackendCommands(context, () => chatProvider!.client);
-  registerSidecarParticipant(context, () => chatProvider!.client, mcpManager);
   registerLmTools(context);
   registerDelegateTool(context, () => chatProvider!.client, mcpManager);
   registerArenaCommands(context, createClient, sidecarDir, mcpManager);

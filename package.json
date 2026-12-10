@@ -2540,32 +2540,6 @@
         "contents": "Project Knowledge Index is initialising…\n\nSymbols are being embedded in the background. The view will populate once indexing is underway."
       }
     ],
-    "chatParticipants": [
-      {
-        "id": "sidecar.sidecar",
-        "name": "sidecar",
-        "description": "Deprecated: use #sidecar_delegate or the SideCar panel. Ask SideCar — your local or cloud AI coding assistant — directly in Copilot Chat",
-        "isSticky": true,
-        "commands": [
-          {
-            "name": "review",
-            "description": "Review the selected code or attached file for bugs and quality issues"
-          },
-          {
-            "name": "fix",
-            "description": "Fix issues in the selected code or attached file"
-          },
-          {
-            "name": "explain",
-            "description": "Explain what the selected code or attached file does"
-          },
-          {
-            "name": "commit-message",
-            "description": "Generate a conventional-commits message for the attached diff or staged changes"
-          }
-        ]
-      }
-    ],
     "languageModelTools": [
       {
         "name": "sidecar_read_file",

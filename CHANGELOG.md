@@ -4,6 +4,14 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ## [Unreleased]
 
+### Removed
+
+- **The `@sidecar` chat participant.** It was deprecated in 0.137.0: VS Code's Copilot harness does
+  not run chat participants, and the Local harness that does is removed in February 2027. Type
+  `#sidecar_delegate` in Copilot Chat instead, or use the SideCar panel. The tool's `review`, `fix`,
+  `explain` and `commit-message` modes are the old `/review`, `/fix`, `/explain` and
+  `/commit-message` commands.
+
 ## [0.138.0] - 2026-12-09
 
 This release closes a set of ways a repository's own files could steer SideCar: the agent no
