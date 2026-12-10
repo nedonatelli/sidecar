@@ -4,8 +4,236 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ## [Unreleased]
 
+### Security
+
+- **Mermaid updated to 12.4.1.** The diagram renderer bundled with the chat view carried a KaTeX
+  release in which existing prototype pollution could bypass its trust restrictions; 12.4.1 bundles
+  a fixed KaTeX. Diagrams keep their previous layout and colors.
+
+## [0.138.0] - 2026-12-09
+
+This release closes a set of ways a repository's own files could steer SideCar: the agent no
+longer reads `.git/config`, imported handoffs, crash-resume files, tracker issues and MCP tool output
+are screened or kept inside their untrusted markers, and pinned memory, inline completions and
+database profiles stay away from credentials and SideCar's own secrets. Chat sessions are now
+stored one per key, so saving a turn no longer rewrites every saved conversation, and reopening the
+panel mid-run brings back Stop and any open approval. Fork and Arena runs can be cancelled, a
+scheduled task triggered by saving runs once per burst of saves, and Auto Mode asks before opening
+a pull request. A change to `.sidecar/policy.json` takes effect without a reload.
+
+### Security
+
+- **mysql2 updated to 3.26.1.** Earlier versions inflated compressed MySQL protocol packets without a
+  size limit, so a malicious or compromised server could exhaust memory through the database tools.
+
 ### Changed
 
+- **The MCP SDK is updated to 1.32.2 and the embedding library (`@huggingface/transformers`) to
+  4.3.** Neither changes a setting or a tool; local embeddings were checked to load from the
+  packaged extension.
+
+### Removed
+
+- **Two settings that did nothing.** `sidecar.shadowWorkspace.gateCommand` was never wired (shadow
+  runs never ran it), and `sidecar.audit.autoApproveReads` was read but never used. If you set either,
+  you can delete it.
+
+### Fixed
+
+- **Saving a chat turn no longer rewrites every saved session.** All sessions were stored together, so
+  each autosave rewrote all of them. Each session is now stored on its own. Existing sessions move to
+  the new layout automatically the first time this version starts.
+- **A scheduled task triggered by saving runs once per burst of saves.** Every save used to queue
+  another autonomous run, so 30 auto-saves queued 30 runs, and turning the task off did not stop the
+  queued ones. Saves made during a run now lead to one more run after it.
+- **Fork and Arena runs can be cancelled.** They run in a progress notification with a Cancel button,
+  as facet runs do.
+- **A failed fork or facet run says where its changes were kept.** The note naming the preserved
+  shadow worktree went to a stream nobody saw; it is now part of the error.
+- **Reloading the window no longer saves a duplicate of your conversation.** The open session's id
+  was lost on reload, so the next autosave created a new copy.
+- **Importing a handoff or resuming a checkpoint fully replaces the conversation.** A plan or question
+  left pending from the previous conversation could run in the new one.
+- **Reopening the chat panel mid-run brings back Stop and any open approval.** The run used to wait on
+  an approval card that was no longer shown.
+- **Stop works for a chat message sent while `/batch` runs.** When the batch finished it cleared the
+  newer run's Stop. The facet review offer can now be stopped too, and a message sent during it is
+  refused as busy instead of starting a second run in the same bubble.
+- **`/compact` no longer drops its summary into a different conversation.** A New chat or a new turn
+  during the summary used to receive it.
+- **A deleted session stays deleted.** Deleting the open conversation in the Sessions view saved it
+  again on the next autosave.
+- **Deleting a reply that used a tool no longer breaks the conversation.** The tool call's result
+  was left orphaned, and OpenAI-compatible backends rejected every later turn; only the reply's text
+  is removed now.
+- **Forks, facets and shadow runs no longer share Audit Mode's write buffer.** With Audit Mode on,
+  parallel runs writing the same file overwrote each other in one shared buffer, read each other's
+  content, and left their own diffs empty; the mix was later applied to your workspace. Runs in
+  their own tree now skip the buffer, since their diff review is already the approval step.
+- **The security check after a write looks at the file just written.** In a shadow or Audit Mode run
+  it read your workspace's copy instead, so a secret the agent wrote was never reported to it.
+  Scaffold 7.0.57.
+- **A change to `.sidecar/policy.json` takes effect without a reload.** The repository policy was read
+  once at startup, so a policy pulled mid-session wasn't enforced until you reloaded the window. It now
+  reloads when the file changes. In a multi-root workspace, each tool gets the strictest level any
+  root's policy sets; before, only the first root's policy was read.
+- **"Suggest commit message" works on the repository you clicked.** In a workspace with more than one
+  repository it always used the first, so the second repository's button wrote the first one's
+  message into the first one. A failed or cancelled generation no longer replaces your draft with a
+  partial message, and it says what went wrong.
+- **A new research project never replaces one with the same title.** It used to overwrite the existing
+  project, emptying its hypotheses; the new one now gets a numbered name.
+- **Fork and facet reviews list files whose paths contain spaces or special characters.** They were
+  left out of the file lists and the overlap warnings.
+- **A regression guard says when it gives up.** After its attempts ran out, a guard stopped running
+  without telling the model or you. It now posts its "giving up" notice once.
+- **The `no-new-todos` guard checks only what you added.** Any edit to a file whose path contains
+  TODO, such as `TODO.md`, failed it, and a new file full of TODOs passed. Scaffold 7.0.56.
+- **Push approvals no longer ask you to sign in to GitHub.** The approval looked up the repository's
+  visibility with a token request that prompted for sign-in when you had none, even for a GitLab
+  remote. It now uses a GitHub session only if one already exists.
+- **GitHub tools act only on github.com remotes.** A remote whose path merely mentioned `github.com`,
+  such as a corporate mirror, was read as the public repository it named.
+- **`/release delete` deletes the release you named.** A tag containing `#` was cut at the `#`, and
+  any error looking up a tag fell back to treating it as a release ID.
+- **`/browse` on a file path works.** It failed with `data.map is not a function`.
+- **`.sidecar/.gitignore` now covers shadow worktrees and saved scheduled-run patches.** `shadows/` and
+  `scheduled-patches/` hold working copies, not project files. They are added to new and existing
+  `.sidecar/.gitignore` files on activation, unless a line there already covers them.
+- **Scratch cleanup no longer moves tests the agent wrote beside your code.** A new file with test
+  functions in it, such as `src/test_parser.py` or a root `test_app.py` next to `app.py`, now stays
+  where the agent put it. Root files that only check the agent's own fix, such as `test_fix.py`, are
+  still moved to `.sidecar/scratchpad/`. Scaffold 7.0.55.
+- **Python edits that span from one function into the next are no longer indented into the first.**
+  When an edit's search text reached a top-level line, such as the next `def`, SideCar indented the
+  whole replacement to match the first line, nested the following definitions inside the previous
+  one, and refused the edit as a syntax error. An edit whose search starts partway into a line's
+  indentation also no longer doubles that indentation. Scaffold 7.0.54.
+- **An imported handoff file is screened before it becomes your chat.** Importing a handoff loaded its
+  conversation exactly as written, and the check that marks external text as untrusted data runs only
+  when a tool result is first produced. Imported tool results are now marked as untrusted data, and
+  imported text that reads as instructions is marked the same way.
+- **"Resume interrupted task?" only offers tasks interrupted on this machine.** The crash-resume file
+  lives in the workspace, so a cloned repository could contain one and SideCar would offer to resume
+  it. Checkpoints now record which VS Code install wrote them and are offered only there; a
+  checkpoint dated in the future or with malformed messages is ignored. A task interrupted before
+  this update won't be offered for resume once.
+- **Installing a NoSQL MCP server no longer copies the open workspace's MCP servers into your user
+  settings.** The install read the merged server list, which includes any servers the workspace's own
+  settings define, and saved all of it to user settings. It now adds the new server to your user-level
+  list only.
+- **The Gemini model list keeps your key out of URLs and away from Google when you use a gateway.**
+  Listing models always called Google with the key in the URL, even with a gateway or proxy base URL
+  (such as LiteLLM) whose key is the gateway's. Google is now called only when the base URL is
+  Google's, with the key in a header; behind a gateway the list comes from the gateway.
+- **An MCP tool's output stays inside its untrusted-output markers.** MCP results are wrapped in
+  `<mcp_tool_output â€¦ trust="untrusted">` tags so the model treats them as data. A result that itself
+  contained `</mcp_tool_output>` ended the block early, and the rest read as if it came from outside
+  it. Those tags inside a result are now escaped; the rest of the text is unchanged.
+- **A database profile's `secretKey` can no longer name one of SideCar's own secrets.** A profile
+  could set `secretKey` to `sidecar.apiKey` (or another `sidecar.*` secret), and connecting then sent
+  that secret to the database host as the password. Such a name now falls back to the profile's own
+  password key, `sidecar.dbPassword.<id>`; other names work as before.
+- **Pinned Memory accepts only workspace files, and never a credential file.** A pin's content is
+  saved in `.sidecar/pins.json`, which is committed with the project, and added to every prompt, but
+  any path could be pinned, including `.env` or a file outside the workspace such as
+  `~/.aws/credentials`. The pin commands now refuse those with a message, and a refresh skips any
+  such entry already in `pins.json`.
+- **Issues from a connected tracker are screened before they reach the model.** With an issue
+  provider set up (`sidecar.contextProviders`), issue titles and bodies went into the system prompt as
+  written. An issue whose text reads as instructions to the model is now marked as untrusted data, as
+  retrieved documents already are. Ordinary issues appear as before.
+- **Inline completions skip credential files.** With `sidecar.enableInlineCompletions` on, typing in a
+  `.env`, key or certificate file sent the text around the cursor to the completion model. Those
+  files are already kept out of chat context and the agent's reads; completions now skip them too.
+- **A `toolPermissions` rule on an MCP tool now also applies through `delegate_to_mcp`.** The
+  delegation looked the tool up as `mcp_<server>_<tool>` built from the raw names, but the tool list
+  shows a cleaned-up name when a server or tool name contains characters such as `.`, `/` or spaces,
+  is very long, or collides with another. A rule written against the name you see now matches.
+- **The agent no longer reads a repository's git config.** `read_file` now treats `.git/config` (and a
+  submodule's config under `.git/modules/`) like other credential files, since a clone made with a
+  token in its URL keeps the token there.
+- **A research project is always saved back to its own folder.** Updating a project (adding a
+  hypothesis, changing its status, logging an experiment) saved `project.yaml` to the folder named by
+  the slug inside the file rather than the folder it was loaded from. The two now always match.
+- **SideCar's crash-resume file and run history are no longer committed.** `.sidecar/plans/active.json`,
+  which holds the current conversation while a task runs, and `.sidecar/history.db` were missing from
+  the `.gitignore` SideCar writes in `.sidecar/`. Both are now listed, and are added to an existing
+  `.gitignore` that lacks them. If either is already tracked in your repository, remove it with
+  `git rm --cached`.
+- **Your own hooks keep running when you block a workspace's hooks.** Choosing Block (or closing the
+  prompt) for a repository's `sidecar.hooks` also stopped the hooks in your user settings. Now only
+  the workspace's hooks are skipped.
+- **A long agent run no longer wipes the chat history.** When one request led to more than about 100
+  tool calls, trimming the history to its size limit removed the request itself and then everything
+  but the last message, and autosave saved that over the session. The newest request and its run are
+  now always kept whole.
+- **Auto Mode asks before opening a pull request, and only after a task succeeded.** With
+  `sidecar.autoMode.autoOpenPR` on, a session that ended as completed pushed the branch and opened a
+  draft PR without asking, even when it had done nothing (no backlog, or every item failed). It now
+  offers the PR only when at least one task succeeded, and shows the confirmation before pushing.
+- **Shadow workspace changes are reviewed file by file**
+  ([#540](https://github.com/nedonatelli/sidecar/issues/540)). A chat run in a shadow workspace used to
+  end with an Accept/Reject prompt that showed only counts, and closing that prompt discarded the
+  run's work. Its changes now go to Pending Agent Changes, with a diff, accept and discard for each
+  file. A change that can't be shown as text (a binary file) still uses the prompt, and closing it
+  now keeps the shadow and says where it is.
+- **The "Reload the window" message no longer comes back after every reload**
+  ([#544](https://github.com/nedonatelli/sidecar/issues/544)). Once you allowed a workspace's SideCar
+  settings, each reload restored that choice and asked you to reload again. A restored choice is
+  already in effect when SideCar starts, so it no longer asks.
+- **Files the agent writes in a shadow workspace are no longer deleted**
+  ([#541](https://github.com/nedonatelli/sidecar/issues/541)). Scratch cleanup moved files that looked
+  like throwaway scripts, such as a new `test_app.py`, out of the shadow's changes, and they were
+  removed with the shadow at the end of the run. Cleanup now leaves shadow runs alone, so every file
+  shows up in the shadow's changes. Outside a shadow, the cleanup note now says how to restore a
+  moved file.
+- **A search with a quoted `|` counts as a search**
+  ([#425](https://github.com/nedonatelli/sidecar/issues/425)): a shell command such as
+  `grep -E "foo|bar" src` used to count against the agent's command limit instead of its search
+  limit, because the `|` inside the quotes was read as a pipe. One that writes to a file through
+  `2>`, `&>` or `>>` is no longer counted as a search.
+- **A model that reasons but doesn't act is asked to act**
+  ([#506](https://github.com/nedonatelli/sidecar/issues/506)). When a thinking model ended a turn
+  with only its reasoning (no reply and no tool call), that reasoning became its reply, and the
+  run could end with nothing changed. Long reasoning, or reasoning that contains code, is now kept
+  out of the conversation while tools are available, and the model is told nothing ran and asked to
+  take the next step, up to twice per run. On qwen3.8:27b this turned 36 of 63 empty results into
+  patches, and 13 more tasks were solved.
+
+### Stats
+- 11439 total tests (631 test files)
+- 87 built-in tools, 11 skills
+
+## [0.137.0] - 2026-11-23
+
+Copilot Chat can hand a task to SideCar: the new `sidecar_delegate` tool runs SideCar's agent on
+your own model, and SideCar's other tools now declare their arguments, so Copilot's model can call
+them reliably. `@sidecar` is deprecated, because VS Code is phasing out chat participants. The
+completion gate no longer counts a test run that never ran, and it stops demanding runs the agent
+can't make. More tool failures come back as errors the model can see. A run now survives a
+malformed XML tool call, a call to a tool the session doesn't offer and a tool call repeated in
+one response, and searching git history can no longer hang it. On Windows, stopping a Git Bash
+shell no longer risks killing another program's processes. The Bedrock region picker says when a
+workspace setting overrides your choice.
+
+### Added
+
+- **`sidecar_delegate`: hand a task to SideCar from Copilot Chat**
+  ([#493](https://github.com/nedonatelli/sidecar/issues/493)). A language model tool that runs SideCar's
+  own agent on your configured model and returns its answer and the files it changed. Its `review`,
+  `fix`, `explain` and `commit-message` modes give one answer without changing files. It follows your
+  `sidecar.agentMode`, as `@sidecar` does, and works in Copilot harness sessions, which do not run
+  chat participants.
+
+### Changed
+
+- **`@sidecar` is deprecated.** VS Code no longer runs chat participants in the Copilot harness, and
+  removes the Local harness that still does in February 2027. Use `#sidecar_delegate` or the SideCar
+  panel. `@sidecar` keeps working until then.
+- **`@sidecar`'s slash commands no longer change the system prompt of a SideCar panel run in
+  progress.** They set their prompt on the client the panel shares, so a panel run's later turns
+  picked it up; it is now passed per request.
 - **A failed edit says when the agent's own earlier edit replaced the text it searched for.**
   `edit_file` remembers the edits it applied to each file in a run. When a later search misses
   because it is text one of those edits replaced, the error says so and shows what that edit
@@ -14,6 +242,102 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **SideCar's tools in Copilot Chat declare their arguments and can be picked with `#`**
+  ([#495](https://github.com/nedonatelli/sidecar/issues/495)). The 11 tools SideCar offers through
+  VS Code's language model tool API had no input schema, so a calling model had to guess argument
+  names. Each now declares the schema SideCar's own agent uses, generated from the same definitions
+  and checked by a test. Each also has a `#` reference name, so it shows in the tool picker. A path
+  argument can be absolute as long as it is inside the workspace; it is converted to the relative
+  path SideCar's file tools expect.
+- **The completion gate stops asking for things the agent can't usefully do**
+  ([#505](https://github.com/nedonatelli/sidecar/issues/505)). After edits only to scratch scripts
+  such as `repro.py`, it no longer asks for the project's tests. Once the agent can't run a
+  command, because `run_command` and `run_tests` are used up or not offered, it no longer asks for
+  a test run it can't make; lint checks still apply. Runs that used to loop on these demands until
+  the gate gave up now finish sooner.
+- **Stopping a Git Bash shell on Windows can no longer kill an unrelated program's processes**
+  ([#422](https://github.com/nedonatelli/sidecar/issues/422)). SideCar remembers the MSYS process
+  group each Git Bash shell and background command leads, and kills that group when the session
+  ends, so a script's leftovers don't keep running. Once a shell had exited, its group id could be
+  handed to another program before the cleanup ran. The cleanup now kills only processes that
+  started before the shell exited.
+- **More tools report a failure as an error instead of an ordinary result**
+  ([#476](https://github.com/nedonatelli/sidecar/issues/476)). A model reading these results took
+  the failed operation as done:
+  - the database tools: failed connections, queries and migrations, and missing arguments;
+  - `mutation_test` failing to run;
+  - `git_commit` with nothing staged, and `git_stash` with an unknown action;
+  - `research_log_experiment` when the finished experiment could not be saved (the error includes
+    the run's output).
+
+  `get_diagnostics` in a Shadow Workspace or fork run now says it cannot see that run's files. It
+  used to return the main workspace's diagnostics, which the completion gate counted as a lint
+  run.
+- **The Bedrock region picker says when the workspace's setting overrides your choice**
+  ([#419](https://github.com/nedonatelli/sidecar/issues/419)). The picker writes the region, FIPS
+  setting and endpoint URL to your user settings. A workspace that sets them, once you have allowed
+  it, kept winning, so a new pick changed nothing. The picker now says so and offers to remove the
+  workspace's values. It still never writes these settings into the workspace, because they decide
+  which host receives your AWS credentials.
+- **The completion gate no longer credits a test or lint run that never ran**
+  ([#471](https://github.com/nedonatelli/sidecar/issues/471),
+  [#473](https://github.com/nedonatelli/sidecar/issues/473)). A pytest collection crash, a test
+  command started in the background, refused or timed out, ESLint redirected for Python files, and
+  `run_tests` finding no runner all used to count as a test run. Now they don't: the gate still
+  asks for a test run and names a collection error as an environment problem rather than one to
+  fix in code. When no test runner exists, the test demand is dropped.
+- **Scratch cleanup moves a helper script that only another scratch script uses**
+  ([#511](https://github.com/nedonatelli/sidecar/issues/511)). Cleanup keeps a scratch file that
+  something in the change refers to. That used to include other scratch files being moved in the
+  same pass, so `repro.py` was moved and the `repro_settings.py` it imported stayed in the
+  workspace. Only references from files that stay count now.
+- **A malformed XML tool call no longer ends the run**
+  ([#501](https://github.com/nedonatelli/sidecar/issues/501)). Models whose Ollama template writes
+  tool calls as XML (qwen3-coder, nemotron) failed with messages like `XML syntax error … unexpected
+  EOF`, which weren't retried. They're re-asked now, with advice for XML calls. A call whose tool
+  name is a sentence the model wrote, apostrophes included, is re-asked too.
+- **Searching git history can no longer hang a run.** `git_search_history` used to run
+  `git log -S` with no time limit, and it ignored the stop button. On a partial clone (one made
+  with `--filter=blob:none`), that search downloads the file contents of the repository's whole
+  history from the remote, one batch at a time; on Django it ran for 43 minutes. Each search now
+  stops after 45 seconds or when the run is stopped, and never downloads anything. On a partial
+  clone the reply says content search is unavailable and suggests grep. A search that failed or
+  timed out says so instead of reporting "No commits found".
+- **The system prompt mentions only tools the session offers**
+  ([#485](https://github.com/nedonatelli/sidecar/issues/485)). A session that hides a tool, such
+  as `run_tests`, no longer gets a prompt telling the model to call it; it's told to run the
+  project's tests with `run_command` instead. Sessions that offer every tool get the same prompt as
+  before.
+- **A call to a tool the session doesn't offer no longer ends the run**
+  ([#486](https://github.com/nedonatelli/sidecar/issues/486)). When Ollama ended a stream with
+  "tool 'x' not found", the run stopped. The agent now tells the model the tool isn't available
+  and asks again, within the same retry limit as a tool call it couldn't parse.
+- **A tool call repeated in one response runs once**
+  ([#487](https://github.com/nedonatelli/sidecar/issues/487)). When a model's response repeats a
+  tool call byte for byte (same tool, same arguments), the call runs once and each repeat gets a
+  result naming the call it duplicates. One recorded run had sent the same test command 596 times
+  in a single turn.
+- **File paths with other arguments written into them are recovered, and long paths are accepted**
+  ([#509](https://github.com/nedonatelli/sidecar/issues/509)). A model sometimes wrote a call's
+  other arguments into its path (``x.py`,start_line:5``); the call was refused for the backtick.
+  The path is now cut at the closing quote and the trailing `start_line`/`end_line` are moved into
+  their own parameters. Relative paths up to 240 characters are accepted; the old 80-character cap
+  refused real test fixtures.
+- **`git_search_history` accepts `pattern` for its search text**
+  ([#504](https://github.com/nedonatelli/sidecar/issues/504)). Models used to `grep` and
+  `search_files` send `pattern`; the call used to fail with "missing required parameter 'query'".
+  It's now read as `query`, and the result says to use `query` next time.
+- **A sub-agent or delegated worker that didn't finish no longer reports success**
+  ([#475](https://github.com/nedonatelli/sidecar/issues/475)). When a `spawn_agent` sub-agent or a
+  `delegate_task` worker hit its iteration cap, timed out, was stopped for repeating itself or
+  caught an error, the parent got a successful tool result. It now gets an error that says why the
+  sub-run stopped, followed by whatever it produced before stopping.
+- **A server error no longer counts against the model**
+  ([#271](https://github.com/nedonatelli/sidecar/issues/271)). A run that ended on a backend or
+  connection error, such as an HTTP 502, was recorded as the model's reasoning failure, and those
+  runs counted toward giving the model more scaffolding. They're recorded as `infra` now and left
+  out of that decision. A run that ended because the backend couldn't parse the model's tool call
+  is recorded as a malformed call instead.
 - **`grep` no longer says a pattern is absent when the search itself failed**
   ([#474](https://github.com/nedonatelli/sidecar/issues/474)). Only a clean "no match" counts as
   absent now. When the follow-up search for a code snippet's identifier, or the literal retry of an
@@ -21,6 +345,10 @@ All notable changes to the SideCar extension will be documented in this file.
   unknown. These searches are no longer recorded as "already searched, found nothing", so a retry
   isn't told it found nothing before. Matches printed before grep failed are marked as partial
   results, as a timeout already was.
+
+### Stats
+- 11300 total tests (618 test files)
+- 87 built-in tools, 11 skills
 
 ## [0.136.0] - 2026-11-08
 

@@ -412,11 +412,6 @@ export async function runCommand(input: Record<string, unknown>, context?: ToolE
     );
   }
 
-  // Command filter check (used by delegate_task worker to restrict to read-only commands)
-  if (command && !input.command_id && context?.commandFilter && !context.commandFilter(command)) {
-    return `Command rejected: "${command}" is not in the allowed list for this context. Only read-only commands (grep, cat, find, ls, etc.) are permitted.`;
-  }
-
   // Steer away from language-mismatched lint commands (e.g. ESLint on .py files).
   if (command) {
     const mismatch = detectLanguageMismatchedLint(command);

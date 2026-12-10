@@ -69,7 +69,12 @@ export class ResearchStore {
   constructor(private readonly sidecarDir: SidecarDir) {}
 
   async createProject(title: string, question: string): Promise<ResearchProject> {
-    const slug = slugify(title) || `project-${Date.now()}`;
+    // A title already in use gets a numbered slug: writing a fresh project.yaml
+    // over the old one emptied its hypotheses and orphaned its experiments and
+    // observations (#580).
+    const base = slugify(title) || `project-${Date.now()}`;
+    let slug = base;
+    for (let n = 2; await this.loadProject(slug); n++) slug = `${base}-${n}`;
     const project: ResearchProject = {
       slug,
       title,
@@ -84,7 +89,11 @@ export class ResearchStore {
   }
 
   async loadProject(slug: string): Promise<ResearchProject | null> {
-    return this.sidecarDir.readJson<ResearchProject>(`research/${seg(slug)}/project.yaml`);
+    const project = await this.sidecarDir.readJson<ResearchProject>(`research/${seg(slug)}/project.yaml`);
+    // The folder is the project's identity; the slug field inside the file is
+    // only a copy of it, and writeProject saves by that field.
+    if (project) project.slug = slug;
+    return project;
   }
 
   async listProjects(): Promise<ResearchProject[]> {
@@ -231,10 +240,6 @@ export class ResearchStore {
     return this.sidecarDir.getPath('research', seg(slug), 'experiments', seg(id), 'manifest.yaml');
   }
 
-  getObservationPath(slug: string, filename: string): string {
-    return this.sidecarDir.getPath('research', seg(slug), 'observations', seg(filename));
-  }
-
   async generateReport(slug: string): Promise<{ markdown: string; filePath: string } | null> {
     const project = await this.loadProject(slug);
     if (!project) return null;
@@ -338,6 +343,6 @@ export class ResearchStore {
   }
 
   private async writeProject(project: ResearchProject): Promise<void> {
-    await this.sidecarDir.writeJson(`research/${project.slug}/project.yaml`, project);
+    await this.sidecarDir.writeJson(`research/${seg(project.slug)}/project.yaml`, project);
   }
 }

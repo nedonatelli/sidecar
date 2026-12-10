@@ -29,6 +29,15 @@ describe('toPredictionsJsonl', () => {
     expect(off.trim().split('\n')).toHaveLength(1);
     expect(JSON.parse(off.trim()).model_patch).toBe('diff off');
   });
+
+  // A shard with no tasks wrote "\n"; concatenated shard files then held a blank
+  // line, which the SWE-bench scorer rejects (the 1-task #539 qwen3.8 cell).
+  it('writes an empty file for an arm with no rows, and every line ends in one newline', () => {
+    expect(toPredictionsJsonl([], 'm', 'scaffold-on')).toBe('');
+    const on = toPredictionsJsonl(preds, 'm', 'scaffold-on');
+    expect(on.endsWith('}\n')).toBe(true);
+    expect(on.split('\n').filter((l) => l === '')).toHaveLength(1); // only the final terminator
+  });
 });
 
 describe('parseResolvedReport', () => {

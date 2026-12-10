@@ -126,6 +126,14 @@ export class RegressionGuardHook implements PolicyHook {
   readonly name: string;
   private readonly guard: RegressionGuardConfig;
   private attempts = 0;
+  /**
+   * Whether the "giving up" notice went out for the current exhausted budget.
+   * It used to be inferred from the last message being a string containing it,
+   * but in the loop the last message is always an array (tool results or the
+   * assistant's blocks), so the check was always false and the notice never
+   * fired: the guard stopped silently (#580).
+   */
+  private escalated = false;
 
   constructor(guard: RegressionGuardConfig) {
     this.guard = guard;
@@ -157,13 +165,9 @@ export class RegressionGuardHook implements PolicyHook {
     // Attempt budget.
     const maxAttempts = this.guard.maxAttempts ?? 5;
     if (this.attempts >= maxAttempts) {
-      const already = state.messages[state.messages.length - 1];
       // Only emit the escalation message once, not on every subsequent turn.
-      if (
-        !already || typeof already.content === 'string'
-          ? !(already?.content as string)?.includes(`${this.guard.name}\` exceeded`)
-          : false
-      ) {
+      if (!this.escalated) {
+        this.escalated = true;
         injectNudge(
           state,
           'regression-guard-exhausted',
@@ -206,6 +210,7 @@ export class RegressionGuardHook implements PolicyHook {
     // Success resets the attempt counter.
     if (exitCode === 0) {
       this.attempts = 0;
+      this.escalated = false;
       return;
     }
 

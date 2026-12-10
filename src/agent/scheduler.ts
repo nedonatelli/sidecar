@@ -84,6 +84,14 @@ export class Scheduler implements Disposable {
   private logger: AgentLogger | undefined;
   private mcpManager: MCPManager | undefined;
   private runHistory: TaskRunRecord[] = [];
+  /**
+   * Triggered tasks running now, or running with one more run owed. A trigger
+   * used to start a run every time: 30 auto-saves queued 30 back-to-back
+   * autonomous runs behind the task lock (#566).
+   */
+  private active = new Map<string, 'running' | 'queued'>();
+  /** Bumped by stop(): a run triggered before it does not start after it. */
+  private generation = 0;
 
   constructor(logger?: AgentLogger, mcpManager?: MCPManager) {
     this.logger = logger;
@@ -107,7 +115,7 @@ export class Scheduler implements Disposable {
         if (task.cron || !task.intervalMinutes || task.intervalMinutes < 1) continue;
         const intervalMs = task.intervalMinutes * 60 * 1000;
         this.logger?.info(`Scheduled task "${task.name}" every ${task.intervalMinutes}m`);
-        const timer = setInterval(() => void this.runTask(task), intervalMs);
+        const timer = setInterval(() => this.trigger(task), intervalMs);
         this.timers.set(task.name, timer);
       }
     }
@@ -131,7 +139,7 @@ export class Scheduler implements Disposable {
           for (const task of enabled) {
             const parsed = this.parsedCrons.get(task.name);
             if (parsed && cronMatches(parsed, now)) {
-              void this.runTask(task);
+              this.trigger(task);
             }
           }
         }, 60_000);
@@ -148,11 +156,31 @@ export class Scheduler implements Disposable {
           const matches = task.onSave.some((g) => candidates.some((p) => matchGlob(g, p)));
           if (matches) {
             this.logger?.info(`Scheduled task "${task.name}" triggered by save: ${candidates[0]}`);
-            void this.runTask(task);
+            this.trigger(task);
           }
         }
       });
     }
+  }
+
+  /**
+   * A timer, cron or save fired for `task`. At most one run per task at a
+   * time; triggers while it runs collapse into one more run after it.
+   */
+  private trigger(task: ScheduledTask): void {
+    const state = this.active.get(task.name);
+    if (state === 'queued') return;
+    if (state === 'running') {
+      this.active.set(task.name, 'queued');
+      return;
+    }
+    this.active.set(task.name, 'running');
+    const generation = this.generation;
+    void this.runTask(task, generation).finally(() => {
+      const again = this.active.get(task.name) === 'queued';
+      this.active.delete(task.name);
+      if (again && generation === this.generation) this.trigger(task);
+    });
   }
 
   /** Run a named task immediately, regardless of its trigger configuration. */
@@ -170,10 +198,21 @@ export class Scheduler implements Disposable {
     return this.runHistory;
   }
 
-  private async runTask(task: ScheduledTask): Promise<void> {
-    this.logger?.info(`Running scheduled task: ${task.name}`);
+  /** `generation` is set for a triggered run: it is dropped if the scheduler stopped or the task was disabled meanwhile. */
+  private async runTask(task: ScheduledTask, generation?: number): Promise<void> {
     const startedAt = Date.now();
     const release = await fileLock.acquire(task.name);
+    // Checked after the lock: runs waiting on it used to go ahead after the
+    // task was set to `enabled: false` (#566).
+    if (
+      generation !== undefined &&
+      (generation !== this.generation || !this.tasks.some((t) => t.name === task.name && t.enabled))
+    ) {
+      release();
+      this.logger?.info(`Scheduled task "${task.name}" skipped: disabled or scheduler stopped while it waited`);
+      return;
+    }
+    this.logger?.info(`Running scheduled task: ${task.name}`);
 
     try {
       const config = getConfig();
@@ -247,6 +286,8 @@ export class Scheduler implements Disposable {
   }
 
   stop(): void {
+    this.generation++;
+    this.active.clear();
     for (const timer of this.timers.values()) clearInterval(timer);
     this.timers.clear();
     if (this.cronTimer) {

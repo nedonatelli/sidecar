@@ -122,7 +122,11 @@ export interface LoopState {
   //   out-of-resources — token budget or request timeout
   //   max-iterations   — the iteration cap was reached
   //   stuck            — burst cap / repeated-action cycle bail
-  termination?: 'natural' | 'aborted' | 'out-of-resources' | 'max-iterations' | 'stuck';
+  //   error            — the loop threw (a backend error, mostly); the
+  //                      message is in `terminationError` (#271)
+  termination?: 'natural' | 'aborted' | 'out-of-resources' | 'max-iterations' | 'stuck' | 'error';
+  /** The thrown error's message when `termination` is 'error'. finalize.ts buckets on it. */
+  terminationError?: string;
   unrepairedMalformedCalls: number;
   /** Turns whose text was discarded as degenerate (token salad). Bounded retry: 1 retry, then bail. */
   degenerateTurns: number;
@@ -208,6 +212,11 @@ export interface LoopState {
   // Count of "you were cut off at the output limit, continue" reprompts.
   // Bounded at 2 in loop.ts. loop.ts is the only writer.
   truncatedTurnContinues: number;
+  // Count of "you reasoned but did not act" reprompts: a turn with thinking but
+  // no text and no tool call, held back from the reply (#506). Bounded by
+  // MAX_THINKING_ONLY_REPROMPTS, which streamTurn.ts reads; loop.ts is the only
+  // writer.
+  thinkingOnlyReprompts: number;
 
   // Per-file auto-fix retry counter. autoFix.ts is the only writer.
   autoFixRetriesByFile: Map<string, number>;
@@ -494,6 +503,7 @@ export function initLoopState(messages: ChatMessage[], options: AgentOptions): L
     recentMutationCalls: [],
     emptyTurnReprompts: 0,
     truncatedTurnContinues: 0,
+    thinkingOnlyReprompts: 0,
     autoFixRetriesByFile: new Map<string, number>(),
     fullRewriteCountByFile: new Map<string, number>(),
     isolateNudgesByFile: new Map<string, number>(),
@@ -535,10 +545,11 @@ export function initLoopState(messages: ChatMessage[], options: AgentOptions): L
         (options.config ?? getConfig()).agentMode !== 'audit',
       (options.config ?? getConfig()).keepBestOverEngineerBytes,
     ),
-    // Scratch cleanup (#387): off in audit mode for the same reason.
+    // Scratch cleanup (#387): off in audit mode for the same reason, and in a shadow run (#541).
     scratch: initScratchRunState(
       (options.config ?? getConfig()).scratchCleanupEnabled === true &&
-        (options.config ?? getConfig()).agentMode !== 'audit',
+        (options.config ?? getConfig()).agentMode !== 'audit' &&
+        options.skipScratchCleanup !== true,
       lastUserText(copiedMessages),
     ),
   };

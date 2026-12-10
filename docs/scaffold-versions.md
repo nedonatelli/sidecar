@@ -40,6 +40,406 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 7.0.57 — shadow runs: no audit buffer, security scan of the written file (2026-12)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.56, noting the patch.
+
+- **What changed**: a fork, facet, arena or shadow run (one with its own
+  tree) no longer writes into the audit buffer, which is one process-wide
+  store keyed by relative path: runs writing the same file overwrote each
+  other there and left every shadow diff empty. The post-write security scan
+  now scans the content just written, in the run's tree or the audit buffer,
+  instead of reading the main tree's copy (#560).
+- **Eval impact:** none. Evals run in the main tree, where the content
+  scanned is the same file as before.
+
+### 7.0.56 — regression guard notice and the no-new-todos check (2026-12)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.55, noting the patch.
+
+- **What changed**: once a regression guard spends its attempt budget, it now
+  tells the model it is giving up, once. The check for "already told" read the
+  last message as a string, and in the loop it is always a block array, so the
+  notice never fired. The built-in `no-new-todos` guard reads added lines only
+  (the `+++ b/<path>` header matched on any edit to `TODO.md`) and also checks
+  new, untracked files (#580).
+- **Eval impact:** none. No eval configures a regression guard.
+
+### 7.0.55 — scratch cleanup keeps tests beside the code they test (2026-12)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.54, noting the patch.
+
+- **What changed**: a file the run created that defines tests (`def test_…`,
+  `class Test…`, `describe(`, `it(`, `test(`) is no longer moved as scratch
+  when it sits below the root, or at the root beside what its name says it
+  tests (`test_app.py` next to `app.py` or `app/`, `utils.test.ts` next to
+  `utils.ts`). A name that says `repro`, `reproduce` or `scratch` still moves
+  (#541).
+- **Eval impact:** none expected. A canary of a broader version (any
+  test-defining file, 55 pairs) found resolve 13 = 13 and no harm, but 31 of
+  qwen3-coder's 32 kept files were root self-checks such as `test_fix.py`.
+  This rule keeps none of the 129 test-defining files cleanup moved in the
+  Lite-300 trajectories: all are at the root and none names anything there.
+
+### 7.0.54 — Python column-0 re-indent only for a fully indented search (2026-12)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.53, noting the patch.
+
+- **What changed**: edit_file's Python re-indent (ML-41) re-based a
+  replacement onto the search's indentation whenever any replacement line sat
+  at column 0. A search that itself reaches column 0, such as one running from
+  the end of a function into the next `def`, was indented whole and failed the
+  syntax check. The re-indent now applies only when every search line is
+  indented and the replacement starts at column 0. A match that starts inside
+  a line's indentation is treated as a line start, so the indentation is no
+  longer doubled (#571).
+- **Eval impact:** paired Lite canary, 81 trigger tasks over 8 models, seed 11. Errors on the edits the change affects: 65/123 vs 69/122 (NULL). Resolve
+  12/78 in both arms with no discordant pairs; runs breaking a passing test 14
+  vs 16.
+
+### 7.0.53 — read_file refuses a repository's git config (2026-12)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.52, noting the patch.
+
+- **What changed**: `isSensitiveFile` also matches `.git/config` and
+  `.git/modules/<name>/config` by path, so read_file answers with the
+  credential-file warning instead of the contents. A clone made with a token
+  in its URL, or a CI checkout, keeps that token there.
+- **Eval impact:** none measured. No read_file call on either path appears in
+  any recorded SWE or agent-eval run.
+
+### 7.0.52 — no scratch cleanup in a shadow run (2026-12)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.51, noting the patch.
+
+- **What changed** (#541): a run inside a shadow worktree skips scratch
+  cleanup (`skipScratchCleanup`, set by the shadow sandbox). Moving a file
+  into the shadow's `.sidecar/scratchpad/` took it out of the shadow's diff,
+  and the worktree, scratchpad included, is removed at the end of the run, so
+  the file was lost. The shadow's review is where files are dropped. The
+  end-of-run note for a direct run now says how to restore a moved file.
+- **Eval impact:** none. The SWE harness and the agent eval don't run in a
+  shadow.
+
+### 7.0.51 — a quoted `|` no longer turns a shell search into a command (2026-11)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.50, noting the patch.
+
+- **What changed** (#425): `isShellSearch` splits a command on `&&`, `||`,
+  `;` and `|` only outside quotes. `grep -E "foo|bar" src` used to split into
+  `grep -E "foo` and `bar" src`, the second is not a search command, and the
+  call spent `run_command`'s budget instead of `grep`'s. A redirect to a file
+  now counts as a write whatever its stream: `2>err.txt`, `&>out.txt` and
+  `>>hits.txt`. `2>&1` and `2>/dev/null` are still searches.
+- **Eval impact:** budget accounting only. In the Lite-300 trajectories 572
+  runs have a call that moves, 2,902 calls in all (bonsai-2 1,547, qwen3.8
+  703, nemotron-lightning 223, qwen3-coder 221, ministral 131); 134 of those
+  runs hit the `run_command` or `grep` budget. The move cuts both ways: fewer
+  `run_command` refusals, possibly more `grep` ones. The redirect change
+  fires in 1 run.
+- **Measured:** paired canary on the 134 budget-hit Lite-300 seed-11 tasks
+  over 6 models, off (main e7256938) vs treat. Runs refused by the
+  `run_command` budget 69 → 55 (19 off-only, 5 treat-only); refused
+  `run_command` calls 1,393 → 1,043. `grep` refusals rose 958 → 1,435 calls
+  (the searches moved there). Timeouts 46 → 34, empty patches 49 → 43,
+  resolved 18 → 16 (the 3 off-only resolves diverge on volatile tool
+  output). Results on #539.
+
+### 7.0.50 — a thinking-only turn is re-prompted, not taken as the reply (2026-11)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.49, noting the patch.
+
+- **What changed** (#506): a turn with thinking but no reply text and no tool
+  call used to have its thinking promoted to the reply. When tools are offered
+  and the thinking is 1500 characters or more, or holds a code fence, it is now
+  held back from the history, and the loop injects a `thinking-only` nudge
+  telling the model nothing ran and to act. At most two per run
+  (`MAX_THINKING_ONLY_REPROMPTS`). After that, and in runs with no tools,
+  the thinking is promoted as before.
+- **Eval impact:** fewer empty patches from thinking models that reason about
+  an edit without making it. In Lite-300, 40 of qwen3.8:27b's 44 empty patches
+  came from such turns. A run that used to end there now keeps working, so
+  some runs are longer.
+- **Measured:** canary on qwen3.8:27b, the 71 Lite-300 seed-11 tasks that
+  ended with an empty patch, off (main e7256938) vs treat. Empty patches
+  63 → 27 (36 tasks gained a patch, none lost one). Resolved 1 → 14 (13 gained,
+  none lost). Nudges 0 → 123 in 68 runs. Timeouts 2 → 5, `incomplete` endings
+  3 = 3, total task time 818 → 720 min. Results on #519.
+
+### 7.0.49 — the completion gate waives demands it can't usefully make (2026-11)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.48, noting the patch.
+
+- **What changed** (#505): `actionableFindings` drops two kinds of finding
+  before the gate fires. Findings on scratch-script names (`repro.py`,
+  `reproduce_issue.py`, the names scratch cleanup moves out) are dropped, since
+  testing after a throwaway script verifies nothing. Findings that need a
+  command run (`needsTestRun`, `missingTest`) are dropped once no command can
+  run: `run_command` and `run_tests` are both spent or not offered, or the run
+  is in plan mode. Lint findings stay. Each drop is recorded as a
+  `completion_gate` decision with action `waived`, counted under
+  `completion_gate.waived.*`.
+- **Eval impact:** fewer gate firings on models that write scratch scripts or
+  spend their command budget. On Lite-300, 70 of 236 firings came after
+  `run_command` stopped accepting calls, and 26 of gemma4:26b-a4b's 128 named
+  only scratch files.
+- **Measured:** canary on ministral-3 (seeds 11, 22) and gemma4:26b-a4b (seed
+  11), off vs treat. Resolve 1 = 1, 1 = 1 and 4 → 3. Of the 26b changes, three
+  split on volatile tool output before any gate event and two split at a
+  scratch-only waiver, one each way: net zero from the change. On 26b, gate
+  exhaustions 15 → 0, incomplete runs 15 → 0, tool calls 1445 → 1114, wall
+  240 → 181 min. Results on #523.
+
+### 7.0.48 — MSYS group cleanup leaves a reused group id alone (2026-11)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.46 and 7.0.47, noting the patch.
+
+- **What changed** (#422): on Windows with Git Bash, `ShellSession` notes
+  when a tracked shell or background command exits and passes that time to
+  `killMsysProcessGroup` as `leaderExitedAt`. Members that started more than
+  a second after it, or whose start time `ps -l` can't give, are skipped: the
+  group id was reused by another program after the exit. A group led by a
+  live shell is killed as before.
+- **Eval impact:** none expected. It changes only which processes are killed
+  after a group id is reused, which no recorded run shows.
+- **Measured:** not canaried. Unit tests cover a reused id, a live leader, an
+  unreadable start time and the `STIME` parsing.
+
+### 7.0.47 — tool failures come back as errors; get_diagnostics refuses outside the workspace root (2026-11)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.46, noting the patch.
+
+- **What changed** (#476): failures that came back as ordinary results
+  (`is_error` false) now throw, so the model sees an error. That covers every
+  failure path of the database tools, `mutation_test`, the `research_*`
+  store, `git_commit` with nothing staged and `git_stash` with an unknown
+  action. `research_log_experiment` no longer reports an experiment as logged
+  when its final save failed. `get_diagnostics` refuses when the run's `cwd`
+  is not the workspace root (a shadow or fork run): it used to read the main
+  workspace's cached diagnostics, and the completion gate credited that as a
+  lint run.
+- **Eval impact:** none expected on SWE-bench. None of these tools is in the
+  SWE catalog, and a SWE run's `cwd` is the workspace root, so
+  `get_diagnostics` behaves as before.
+- **Measured:** not canaried. Unit tests cover each error path, the failed
+  final save, and `get_diagnostics` in and out of the root.
+
+### 7.0.46 — the completion gate gives no credit for checks that never ran (2026-11)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.45, noting the patch.
+
+- **What changed** (#471, #473): one predicate, `checkDidNotRun`, decides
+  whether a test or lint call actually ran, for `run_tests`, every
+  `run_command` branch and the action reprompt's clean-verify check. A
+  background start, a refused command, a timeout, a redirected ESLint call,
+  "no test runner" and a pytest collection crash no longer earn credit. A
+  collection crash keeps the test demand and the gate's note names the
+  error as environmental; "no test runner" waives the test demands without
+  counting as verification for the ratchet. The syntax gate marks clean only
+  the files a check parsed. `verification_run` decisions gain `didNotRun`.
+- **Eval impact:** in the recorded Lite-300 seed-11 runs the gate's input
+  changes in e4b 33, nemotron-3.5-bolt 32, ministral 6 and qwen3-coder 1
+  runs. Expect more `needsTestRun` findings and more runs ending
+  `incomplete` after the gate retries run out, mostly on tasks whose
+  environment cannot collect tests.
+- **Measured:** targeted SWE canary on those tasks, 2 seeds × 2 models
+  (130 runs per arm, main b202d52f vs b064bb0b). Resolve 27 = 27 with the
+  same tasks in every pair; 127/130 final patches identical; `needsTestRun`
+  findings 3→24, gate firings 6→29 (4→12 runs), ratchet reverts 1 = 1,
+  `incomplete` 1→11, tool calls +3%.
+
+### 7.0.45 — a scratch file only other scratch files refer to is moved; SWE timeouts get cleanup (2026-11)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.44, noting the patch.
+
+- **What changed** (#511): `selectScratchFiles` counts a reference only
+  from a file that stays. The set to move is a fixpoint: start with every
+  candidate that passes the name rules, drop any that a file outside the set
+  refers to, repeat. `repro.py` importing `repro_settings.py` used to keep
+  the helper while `repro.py` was moved. A candidate kept for another reason
+  (the user named it, or its root prefix is the project's own) and every
+  edited file still count. Separately, a new loop option
+  `scratchCleanupOnAbort` runs cleanup on an aborted run, on both ways an
+  abort ends the loop; the SWE harness sets it, since its only abort is the
+  per-task timer. A user's Stop still skips cleanup.
+- **Eval impact:** patches only, and few: the fixpoint would have fired in
+  8 of about 2,090 Lite-300 runs (11 files, 8 of them gemma4:26b). The
+  harness change reaches every `harness-timeout` run with scratch files:
+  gemma4:31b had 7, carrying 24 leaked files. SWE-bench does not run root
+  scripts, so resolve rates should not move.
+- **Measured:** not canaried (too few firings). Unit tests: the helper
+  import, the three-file django-16910 chain, a cycle, and the abort paths.
+
+### 7.0.44 — Ollama's XML tool-call errors and prose tool names are re-asked (2026-11)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.43, noting the patch.
+
+- **What changed** (#501): the turn re-ask after Ollama rejects a tool call
+  (`MAX_TOOL_CALL_PARSE_RETRIES`, 2) now also matches the XML tool-call
+  parser's errors: `XML syntax error on line N: …` and `expected element type
+<function> but have <parameter>`. Their nudge says to close each
+  `<parameter>` before its `<function>` and to finish the call, without the
+  JSON escaping advice. `tool '…' not found` is matched up to its last
+  `' not found`, so a "name" that is prose (an apostrophe, over 100
+  characters) is re-asked too; it is quoted cut to 80 characters, and the
+  nudge says text went where the tool name belongs. The HTTP 500 form in
+  `ollamaBackend.ts` accepts the same names.
+- **Eval impact:** Lite-300, seed 11: 7 runs ended on XML parse errors
+  (qwen3-coder 3, nemotron-3.5-lightning 4; 3 with no patch) and 3
+  ministral-3 runs on a prose tool name. Each now gets up to two re-asks.
+- **Measured:** not canaried: about 1 run in 125 fires it, too few for a
+  canary to see. Covered by unit tests on the literal messages.
+
+### 7.0.43 — git history search is bounded and says why it found nothing (2026-11)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.42, noting the patch.
+
+Lite-300 rows from bundle `f40406dd` record 7.0.27. That bundle carried
+this change on top of #488-#491 (7.0.39-7.0.42 here) before any of them
+merged; each was renumbered when it reached main.
+
+- **What changed:** each `git log` that `git_search_history` runs has a 45 s
+  timeout, takes the run's abort signal, and runs with `GIT_NO_LAZY_FETCH=1`.
+  On a partial clone (the SWE harness clones with `--filter=blob:none`) the
+  content search (`-S`) now fails at once and the reply says it is
+  unavailable and to use grep, instead of downloading every historical blob.
+  A timed-out or failed search is named in a note under the results; when
+  every search failed, the tool returns an error rather than "No commits
+  found".
+- **Eval impact:** only runs that call `git_search_history`. In the run
+  index, no model other than qwen3-coder:30b has called it (0 calls in about
+  16,000 SWE runs). qwen3-coder called it in its first Lite-300 tasks at
+  7.0.26: three content searches on Django ran 11 to 43 minutes each, one
+  past the per-task timeout, and that cell was stopped.
+- **Measured:** not canaried (the trigger is absent from other models'
+  runs). A real-git test on a blobless clone shows the old code fetching the
+  history blobs and the new code fetching none.
+
+### 7.0.42 — the system prompt names only offered tools (2026-11)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.41, noting the patch.
+
+- **What changed** (#485): `buildBaseSystemPrompt` takes `offersTool`. Mentions of a tool the session does not offer are dropped or reworded: without `run_tests`, the prompt says to run the project's tests with `run_command`. The SWE harness passes its exclusion list. With no predicate the prompt is byte-identical, so product sessions are unchanged.
+- **Eval impact:** every SWE run, since the prompt changes. In the bundle canary, e4b `run_tests` calls fell 31 -> 0 and runs calling a hidden tool 18 -> 0. Because the red-check gate is armed only by `run_tests` results, it no longer fires on test runs here (main: 15 runs, 29 firings; bundle: 0), and finished-red rose 28% -> 37% (p = 0.038), since the analyzer counts only `run_command` test runs. Finished-red is not comparable with earlier canaries.
+- **Measured:** v0.137 bundle canary (main d0604412 + #488-#492). e4b SWE canary, 50 tasks x seeds 11/22/33 vs main: F2P progress 18% -> 19% (8 fixed, 6 broken, p = 0.79), resolve 13% in both arms (3/3), P2P regress 17% in both (14/14). ministral-3 seed 11 vs the release-comparison main cell: resolve 8 -> 9 (2/1). The bundle's five changes are measured together.
+
+### 7.0.41 — a call to a tool the session does not offer is re-asked (2026-11)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.40, noting the patch.
+
+- **What changed** (#486): when Ollama ends a stream with "tool 'x' not found", the loop adds a `tool-not-offered` nudge and retries instead of ending the run. It shares the tool-call parse-retry limit.
+- **Eval impact:** ministral-3 runs that call a hidden tool. In the v0.137 release comparison, 16 of 300 runs ended this way. Bundle canary seed 11: 4 -> 1, and the remaining one is a sentence in the tool-name field, which this does not match.
+- **Measured:** v0.137 bundle canary (main d0604412 + #488-#492). e4b SWE canary, 50 tasks x seeds 11/22/33 vs main: F2P progress 18% -> 19% (8 fixed, 6 broken, p = 0.79), resolve 13% in both arms (3/3), P2P regress 17% in both (14/14). ministral-3 seed 11 vs the release-comparison main cell: resolve 8 -> 9 (2/1). The bundle's five changes are measured together.
+
+### 7.0.40 — the SWE harness offers only its catalog (2026-11)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.39, noting the patch.
+
+- **What changed** (#484): the SWE harness's stable-output and shell-guard wrappers resolve tools only from the run's catalog (`offeredToolFinder`), so `run_tests` and `git_commit` are no longer callable when the catalog removes them. Harness-only; the product is unchanged.
+- **Eval impact:** e4b called `run_tests` 70 times in 37 of 300 runs of the #481 canary and ran 4 commits. In the bundle canary #491 already stopped the calls, so this block caught none.
+- **Measured:** v0.137 bundle canary (main d0604412 + #488-#492). e4b SWE canary, 50 tasks x seeds 11/22/33 vs main: F2P progress 18% -> 19% (8 fixed, 6 broken, p = 0.79), resolve 13% in both arms (3/3), P2P regress 17% in both (14/14). ministral-3 seed 11 vs the release-comparison main cell: resolve 8 -> 9 (2/1). The bundle's five changes are measured together.
+
+### 7.0.39 — identical tool calls in one response run once (2026-11)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.38, noting the patch.
+
+- **What changed** (#487): when one response repeats a tool call byte for byte (same name, same JSON arguments), the call runs once and each repeat gets a non-error result naming the call it duplicates. Fence-synthesized writes are exempt.
+- **Eval impact:** responses that repeat a call. Recorded: e4b 3 turns in 300 runs; ministral-3 sent one `runtests.py` call 596 times in a turn of django-13158, and pytest-7490 hit 663 refusals in both arms of the release comparison. Did not fire in the canary.
+- **Measured:** v0.137 bundle canary (main d0604412 + #488-#492). e4b SWE canary, 50 tasks x seeds 11/22/33 vs main: F2P progress 18% -> 19% (8 fixed, 6 broken, p = 0.79), resolve 13% in both arms (3/3), P2P regress 17% in both (14/14). ministral-3 seed 11 vs the release-comparison main cell: resolve 8 -> 9 (2/1). The bundle's five changes are measured together.
+
+### 7.0.38 — a path carrying its line range or a closing quote is repaired; path cap 80 → 240 (2026-11)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.37, noting the patch.
+
+- **What changed** (#509): `repairPathArgument` joins the deterministic input
+  repairs in `executor/paramRemap.ts`. A `path` is cut at a closing quote mark
+  (backtick, straight or curly quote, guillemet). Trailing `start_line` /
+  `end_line` assignments move into those parameters when the tool declares
+  them; any other trailing text leaves the call for the validator to refuse.
+  `validateFilePath`'s length cap goes from 80 to 240 characters
+  (`MAX_FILE_PATH_CHARS`); the 60-char segment rule is unchanged.
+- **Eval impact:** gemma4:31b, Lite-300 seed 11 (first 137 runs): 25 calls were
+  refused as "invalid characters in file path", all in the repaired shapes.
+  A 103-char Sphinx test-fixture path was refused 13 times across five models.
+- **Measured:** not canaried. Both changes turn a refused call into the call
+  the model meant.
+
+### 7.0.37 — `git_search_history` reads `pattern` as `query` (2026-11)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.36, noting the patch.
+
+- **What changed** (#504): `pattern` joins the parameter-synonym table as a
+  name for `query`. It applies only to a tool that declares `query` and not
+  `pattern`, and only when `query` is missing, so `grep` and `search_files`
+  keep their own `pattern`. The schema the model sees is unchanged; the result
+  carries the usual "interpreted as 'query'" note.
+- **Eval impact:** qwen3-coder:30b, Lite-300 seed 11: 8 of its 17
+  `git_search_history` calls sent `pattern`, and all 8 failed schema
+  validation. No other Lite-300 model called `git_search_history`.
+- **Measured:** not canaried. It fires about once per 40 qwen3-coder runs,
+  and the change only turns a bounced call into the call the model meant.
+
+### 7.0.36 — a sub-agent that did not finish is a failure (2026-11)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with the 7.0.x before it, noting the patch.
+
+- **What changed** (#475): `spawn_agent` and `delegate_task` used to report
+  success whenever their sub-run's loop returned without throwing. The loop
+  also returns normally after a model request times out, at the iteration
+  cap (at most 15 for a sub-agent), after a stuck-loop stop, and after it
+  catches a policy-hook error. The loop now puts its termination on
+  `onOutcome`'s meta, and both tools return an error result for anything
+  but a natural finish. The result gives the reason and whatever the sub-run
+  produced, so the parent's tool budget, agent memory and tool-chain records
+  no longer log a success.
+- **Eval impact:** none expected on SWE: in Lite-300, `spawn_agent` was
+  called once and `delegate_task` never. Agent-eval cases that use either
+  tool can now see an error result where they saw success.
+
+### 7.0.34 — runs that end on an error get their own failure bucket (2026-11)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted, and nothing a run does changes. Comparable with 7.0.26, noting
+the patch; `terminationBucket` values differ for runs that ended on an error.
+
+- **What changed** (#271): when the loop throws, it records
+  `termination: 'error'` and the message (an abort stays `aborted`). The
+  failure taxonomy buckets on the message: a tool call the backend could not
+  parse, or a tool it was not offered, is `malformed-call`; Ollama's "token
+  repeat limit reached" is `loop-stopped`; anything else (an HTTP 502, vLLM's
+  "EngineCore encountered an issue", a dropped connection) is the new
+  `infra` bucket. These used to fall through to `bad-reasoning`.
+  `summarizeModelPerformance` skips `infra` runs, as it skips aborted ones,
+  so a server outage no longer counts toward demoting a model.
+- **Eval impact:** nemotron3-super's 50-task canary (scaffold 7.0.24): 69 of
+  100 runs were `bad-reasoning` that are `infra` now (66 HTTP 502s, 3
+  EngineCore errors). Lite-300 runs that ended on an Ollama error move to
+  `malformed-call` (XML parse errors) or `loop-stopped` (repeat limit).
+- **Measured:** nothing to canary: classification only. Unit tests map every
+  `termination` value to a bucket.
+
 ### 7.0.26 — a failed edit names the agent's own edit that replaced its text (2026-11)
 
 PATCH: no mechanism in the scaffold descriptor is added, removed or

@@ -158,6 +158,23 @@ export class GitCLI {
   }
 
   /**
+   * Paths changed against `base` (staged, unstaged and untracked), each with its
+   * status letter: `M`, `A`, `D`, `T` (type change). Renames come back as a `D`
+   * and an `A`. Relative to the cwd.
+   */
+  async changedPathsWithStatus(base = 'HEAD'): Promise<{ path: string; status: string }[]> {
+    const output = await this.exec(['diff', '--name-status', '--no-renames', '-z', base], undefined, {
+      raw: true,
+      maxBuffer: 16 * 1024 * 1024,
+    });
+    const parts = output.split('\0').filter(Boolean);
+    const out: { path: string; status: string }[] = [];
+    for (let i = 0; i + 1 < parts.length; i += 2) out.push({ status: parts[i], path: parts[i + 1] });
+    for (const p of await this.listUntracked()) out.push({ status: 'A', path: p });
+    return out;
+  }
+
+  /**
    * Changed paths relative to the cwd, like listUntracked: in the index against
    * HEAD (`staged`), and in the work tree against the index (`unstaged`).
    */
@@ -195,7 +212,7 @@ export class GitCLI {
   async commit(message: string, extraTrailers?: string): Promise<string> {
     const staged = await this.exec(['diff', '--cached', '--stat']);
     if (!staged) {
-      return 'Nothing to commit — no staged changes. Use git_stage first.';
+      throw new Error('Nothing to commit: no staged changes. Use git_stage first.');
     }
 
     // Git trailers live at the tail of the commit message, separated from the
@@ -238,7 +255,7 @@ export class GitCLI {
         return (await this.exec(args)) || 'Stash dropped.';
       }
       default:
-        return `Unknown stash action: ${action}. Use push, pop, apply, list, or drop.`;
+        throw new Error(`Unknown stash action: ${action}. Use push, pop, apply, list, or drop.`);
     }
   }
 

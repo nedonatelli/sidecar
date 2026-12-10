@@ -437,6 +437,33 @@ const ENV_CONFIG_OVERRIDES = (() => {
 })();
 
 /**
+ * Settings the backends read from the global config at request time, never from
+ * the run's `config`. Overriding one per case, or through
+ * SIDECAR_EVAL_CONFIG_OVERRIDES, changed nothing in the request while the
+ * trajectory recorded it as applied: the ablation and arms runs "paired" their
+ * arms on `agentSeed` this way and sent no seed at all. Each maps to what to use
+ * instead.
+ */
+const BACKEND_READS_GLOBALLY: Readonly<Record<string, string>> = {
+  agentSeed: 'set SIDECAR_AGENT_SEED',
+  ollamaNumCtx: 'set SIDECAR_OLLAMA_NUM_CTX',
+  ollamaDisableThinking: 'set SIDECAR_DISABLE_THINKING=true',
+  agentTemperature: 'there is no per-run override',
+  maxOutputTokens: 'there is no per-run override',
+};
+
+/** Throws when `overrides` sets a key the backend would silently ignore. */
+export function assertOverridesReachBackend(overrides: object | null | undefined, source: string): void {
+  const ignored = Object.keys(overrides ?? {}).filter((k) => Object.hasOwn(BACKEND_READS_GLOBALLY, k));
+  if (ignored.length === 0) return;
+  throw new Error(
+    `${source} sets ${ignored.map((k) => `${k} (${BACKEND_READS_GLOBALLY[k]})`).join(', ')}: ` +
+      'the backend reads these from the global config, so the override would be recorded but never sent',
+  );
+}
+assertOverridesReachBackend(ENV_CONFIG_OVERRIDES, 'SIDECAR_EVAL_CONFIG_OVERRIDES');
+
+/**
  * The run-level config a case executes under, minus the case's own overrides.
  *
  * Built here rather than by the caller so provenance is described by the same
@@ -481,6 +508,29 @@ export function isWrappedInfraFailure(err: unknown): boolean {
   return err instanceof Error && err.message.startsWith(INFRA_FAILURE_PREFIX);
 }
 
+/**
+ * Run a case's setup commands (`git init`, `npm install --prefer-offline`)
+ * before the agent starts. A failure here is the environment, not the model:
+ * it was thrown unmarked, so the baseline recorder rethrew it and ended the
+ * whole model run, and the sandbox (with the vscode mock mounted on it) was
+ * never torn down. It now tears the sandbox down and throws as infra.
+ */
+export async function runSetupCommands(
+  commands: readonly string[],
+  run: (cmd: string) => unknown,
+  teardown: () => Promise<void>,
+): Promise<void> {
+  for (const cmd of commands) {
+    try {
+      run(cmd);
+    } catch (err) {
+      await teardown().catch(() => {});
+      const detail = err instanceof Error ? err.message.split('\n')[0] : String(err);
+      throw new Error(`${INFRA_FAILURE_PREFIX}setup command \`${cmd}\` failed: ${detail}`);
+    }
+  }
+}
+
 export function isInfraFailure(err: Error): boolean {
   if (err.name === 'AbortError') return true;
   return /fetch failed|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EPIPE|socket hang up|timed out|terminated|temporarily disabled after repeated failures|\b429\b|too many requests|overloaded|service unavailable|\b50[23]\b/i.test(
@@ -518,6 +568,15 @@ export interface EffectiveSurface {
   seed: number | null;
   temperature: number;
   numCtx: number | null;
+  /**
+   * The model, endpoint and backend the run's client was built with (#497).
+   * The header's configOverrides used to be the only place a trajectory named
+   * a model, and it held getConfig()'s defaults: every Lite-300 trajectory
+   * claimed gemma4:e4b on :11434, whatever had run.
+   */
+  model: string;
+  baseUrl: string;
+  provider: string;
 }
 
 function dumpTrajectory(
@@ -593,6 +652,7 @@ export async function runAgentCase(
   timeoutMsOrOpts?: number,
   modelOverride?: string,
 ): Promise<AgentCaseResult> {
+  assertOverridesReachBackend(evalCase.configOverrides, `case ${evalCase.id} configOverrides`);
   const timeoutMs = timeoutMsOrOpts ?? DEFAULT_CASE_TIMEOUT_MS;
   const start = Date.now();
   const suspendWatch = startSuspendWatch(); // #259
@@ -600,9 +660,11 @@ export async function runAgentCase(
 
   if (evalCase.setupCommands?.length) {
     const { execSync } = await import('node:child_process');
-    for (const cmd of evalCase.setupCommands) {
-      execSync(cmd, { cwd: sandbox.root, stdio: 'pipe' });
-    }
+    await runSetupCommands(
+      evalCase.setupCommands,
+      (cmd) => execSync(cmd, { cwd: sandbox.root, stdio: 'pipe' }),
+      () => sandbox.teardown(),
+    );
   }
 
   let snapshot: WorkspaceFixture = {};
@@ -765,6 +827,8 @@ export async function runAgentCase(
     model,
     baseUrl: backend.baseUrl(),
     apiKey: backend.apiKey(),
+    // Name the backend: left to the URL, an Ollama on :11435 reads as Kickstand (no seed, max_tokens 4096).
+    provider: backend.name,
     systemPrompt,
     options,
     callbacks,

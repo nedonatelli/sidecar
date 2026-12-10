@@ -459,12 +459,11 @@ Since v0.59, agent shell commands (`run_command`, `run_tests`) render **live in 
 
 Optional sandbox for agent tasks. When enabled, the agent runs in an ephemeral git worktree at `.sidecar/shadows/<task-id>/` off the current `HEAD` — writes never touch your main working tree until you accept the resulting diff.
 
-| Setting                                          | Type    | Default           | Description                                                                                                                                                                                              |
-| ------------------------------------------------ | ------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sidecar.shadowWorkspace.mode`                   | enum    | `"off"`           | `off` disabled; `opt-in` only wraps tasks that explicitly opt in; `always` wraps every agent task                                                                                                        |
-| `sidecar.shadowWorkspace.autoCleanup`            | boolean | `true`            | Remove the shadow worktree + directory after every task. Set `false` to preserve rejected/failed shadows at `.sidecar/shadows/<task-id>/` for post-mortem inspection                                     |
-| `sidecar.shadowWorkspace.sweepStaleOnActivation` | boolean | `true`            | On activation, remove shadow worktrees under `.sidecar/shadows/` that have no corresponding agent session (e.g. from a crashed VS Code). Keeps the worktree list clean without requiring manual cleanup. |
-| `sidecar.shadowWorkspace.gateCommand`            | string  | `"npm run check"` | Shell command to run inside the shadow before the accept/reject prompt opens. **Not yet wired in v0.59 — lands in v0.60.** Override for non-JS projects (e.g. `"cargo check && cargo test"`)             |
+| Setting                                          | Type    | Default | Description                                                                                                                                                                                              |
+| ------------------------------------------------ | ------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sidecar.shadowWorkspace.mode`                   | enum    | `"off"` | `off` disabled; `opt-in` only wraps tasks that explicitly opt in; `always` wraps every agent task                                                                                                        |
+| `sidecar.shadowWorkspace.autoCleanup`            | boolean | `true`  | Remove the shadow worktree + directory after every task. Set `false` to preserve rejected/failed shadows at `.sidecar/shadows/<task-id>/` for post-mortem inspection                                     |
+| `sidecar.shadowWorkspace.sweepStaleOnActivation` | boolean | `true`  | On activation, remove shadow worktrees under `.sidecar/shadows/` that have no corresponding agent session (e.g. from a crashed VS Code). Keeps the worktree list clean without requiring manual cleanup. |
 
 At task completion, SideCar shows a `showQuickPick` with the diff summary (file count, line count) and an Accept / Reject choice. Accept applies the diff to main as staged changes (so you see them in `git status`). Reject discards the shadow and leaves your main tree untouched. The v0.59 MVP uses an accept-all / reject-all prompt; per-hunk review UI, conflict handling, symlinked build dirs, and `/sandbox <task>` slash command wiring land in v0.60+.
 
@@ -604,10 +603,9 @@ The `web_search` tool blocks queries containing credential-shaped tokens (AWS ke
 
 These settings tune the Audit Mode buffer behaviour. See [Agent Mode → Review mode](agent-mode#review-mode--batch-diff-review) for the full Audit Mode flow.
 
-| Setting                          | Type    | Default | Description                                                                                                                                |
-| -------------------------------- | ------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `sidecar.audit.autoApproveReads` | boolean | `true`  | `read_file` and `list_directory` bypass the audit buffer — reads don't mutate state. Set `false` to require explicit review of every read. |
-| `sidecar.audit.bufferGitCommits` | boolean | `true`  | Buffer `git_commit` calls alongside file writes so a rejected flush leaves `HEAD` unchanged. Set `false` to let commits land immediately.  |
+| Setting                          | Type    | Default | Description                                                                                                                               |
+| -------------------------------- | ------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `sidecar.audit.bufferGitCommits` | boolean | `true`  | Buffer `git_commit` calls alongside file writes so a rejected flush leaves `HEAD` unchanged. Set `false` to let commits land immediately. |
 
 ## Ollama Settings
 

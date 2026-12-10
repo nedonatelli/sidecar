@@ -1,7 +1,7 @@
 import { window } from 'vscode';
 import { type LoadFacetsOutcome } from './facetDiskLoader.js';
 import { dispatchFacets, type FacetDispatchBatchResult, type FacetBatchProgressCallback } from './facetDispatcher.js';
-import { reviewFacetBatch, type FacetReviewDeps, type FacetReviewOutcome } from './facetReview.js';
+import type { FacetReviewDeps, FacetReviewOutcome } from './facetReview.js';
 import { silentCallbacks } from '../diffReview/shared.js';
 import type { FacetDefinition } from './facetLoader.js';
 import type { SideCarClient } from '../../ollama/client.js';
@@ -52,11 +52,11 @@ export interface FacetCommandDeps {
   /** Runs the dispatch. Indirection lets tests assert inputs without spinning up real facets. */
   dispatch?: typeof dispatchFacets;
   /**
-   * Runs the aggregated review after dispatch. Defaults to
-   * `reviewFacetBatch`; tests inject a spy so they can assert wiring
-   * without driving the full review UI.
+   * Runs the aggregated review after dispatch (the review panel in
+   * production). No review runs without it. The QuickPick review it used to
+   * default to could not be reached: every caller passed the panel (#569).
    */
-  review?: typeof reviewFacetBatch;
+  review?: (batch: FacetDispatchBatchResult, deps: FacetReviewDeps) => Promise<FacetReviewOutcome>;
   /**
    * Deps forwarded to the review flow (ui + mainRoot). Required when
    * `review` actually runs. Tests that skip review (e.g. cancelled
@@ -194,9 +194,8 @@ export async function runFacetDispatchCommand(deps: FacetCommandDeps): Promise<F
     // dispatch from other extension code) omit reviewDeps and handle
     // review themselves.
     let review: FacetReviewOutcome | undefined;
-    if (deps.reviewDeps) {
-      const runReview = deps.review ?? reviewFacetBatch;
-      review = await runReview(batch, deps.reviewDeps);
+    if (deps.reviewDeps && deps.review) {
+      review = await deps.review(batch, deps.reviewDeps);
     }
     return { mode: 'dispatched', task: trimmed, facetIds, batch, review };
   } catch (err) {
