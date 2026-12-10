@@ -4,7 +4,7 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ## [Unreleased]
 
-## [0.138.0] - 2026-12-08
+## [0.138.0] - 2026-12-09
 
 This release closes a set of ways a repository's own files could steer SideCar: the agent no
 longer reads `.git/config`, imported handoffs, crash-resume files, tracker issues and MCP tool output
