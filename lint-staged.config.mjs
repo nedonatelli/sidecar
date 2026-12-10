@@ -58,7 +58,9 @@ export default {
     ];
   },
   'media/**/*.css': ['prettier --write'],
-  'media/**/*.js': ['prettier --write', 'eslint --max-warnings=0'],
+  // Vendored bundles (media/mermaid.min.js) are copied, not authored: prettier
+  // would rewrite 5 MB into a whole-file diff, and eslint ignores them anyway.
+  'media/**/!(*.min).js': ['prettier --write', 'eslint --max-warnings=0'],
   'scripts/**/*.mjs': ['prettier --write', 'eslint --max-warnings=0'],
   '**/*.{md,json}': ['prettier --write'],
 };
