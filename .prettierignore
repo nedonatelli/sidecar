@@ -4,6 +4,7 @@ out/
 coverage/
 grammars/
 node_modules/
+media/*.min.js
 
 # Append-only — prettier'ing 500KB+ on every release makes noisy whole-file diffs
 CHANGELOG.md

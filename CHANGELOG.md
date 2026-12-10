@@ -4,6 +4,12 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ## [Unreleased]
 
+### Security
+
+- **Mermaid updated to 12.4.1.** The diagram renderer bundled with the chat view carried a KaTeX
+  release in which existing prototype pollution could bypass its trust restrictions; 12.4.1 bundles
+  a fixed KaTeX. Diagrams keep their previous layout and colors.
+
 ## [0.138.0] - 2026-12-09
 
 This release closes a set of ways a repository's own files could steer SideCar: the agent no

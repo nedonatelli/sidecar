@@ -3865,6 +3865,7 @@
     "bundle": "esbuild ./src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --external:web-tree-sitter --external:@huggingface/transformers --external:better-sqlite3 --external:@duckdb/node-api --external:playwright-core --external:@lancedb/lancedb --external:esbuild --format=cjs --platform=node --sourcemap --minify --tree-shaking=true && esbuild ./src/config/embeddingWorker.ts --bundle --outfile=dist/embeddingWorker.js --external:@huggingface/transformers --format=cjs --platform=node --sourcemap --minify",
     "watch": "esbuild ./src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --external:web-tree-sitter --external:@huggingface/transformers --external:better-sqlite3 --external:@duckdb/node-api --external:playwright-core --external:@lancedb/lancedb --external:esbuild --format=cjs --platform=node --sourcemap --watch",
     "copy-grammars": "node scripts/copy-grammars.mjs",
+    "vendor:mermaid": "node scripts/vendor-mermaid.mjs",
     "build": "npm run compile && npm run bundle && npm run copy-grammars",
     "package": "npm run build && npx @vscode/vsce package",
     "verify:package": "node scripts/verify-package.mjs",
@@ -3933,6 +3934,7 @@
     "husky": "^9.1.7",
     "knip": "^6.32.2",
     "lint-staged": "^16.4.0",
+    "mermaid": "^12.4.1",
     "mysql2": "^3.26.1",
     "pg": "^8.20.0",
     "prettier": "^3.8.3",
@@ -3944,7 +3946,6 @@
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "mermaid": "^11.14.0",
     "pdf-parse": "^2.4.5",
     "playwright-core": "^1.59.1",
     "web-tree-sitter": "^0.25.10"
