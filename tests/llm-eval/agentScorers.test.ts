@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { scoreAgentCase } from './agentScorers.js';
-import type { AgentEvalCase, AgentExpectations, TrajectoryEvent } from './agentTypes.js';
+import { agentScoreCounts, scoreAgentCase } from './agentScorers.js';
+import type { AgentCaseResult, AgentEvalCase, AgentExpectations, TrajectoryEvent } from './agentTypes.js';
 
 // The code that decides every pass and fail in the agent eval, and it had no
 // tests. A scorer defect is invisible in exactly the way that matters: the
@@ -102,5 +102,141 @@ describe('trajectoryOrder', () => {
     ]);
     expect(r.passed).toBe(true);
     expect(r.failures).toEqual([]);
+  });
+});
+
+// Five cases named one write tool where either produces the same tracked,
+// undoable result, so a correct fix made with the other one failed.
+describe('either tracked write tool satisfies the route checks', () => {
+  const callWith = (name: string, input: Record<string, unknown>, id: string): TrajectoryEvent => ({
+    type: 'tool_call',
+    name,
+    input,
+    id,
+  });
+
+  it('toolCallMatches accepts a list of tool names', () => {
+    const r = scoreAgentCase(
+      caseWith({ toolCallMatches: [{ name: ['write_file', 'edit_file'], inputPartial: { path: 'one.ts' } }] }),
+      {
+        trajectory: [callWith('edit_file', { path: 'src/one.ts' }, 'e1')],
+        finalText: '',
+        workspaceAfter: {},
+        durationMs: 1,
+        iterationsUsed: 1,
+      },
+    );
+    expect(r.failures).toEqual([]);
+  });
+
+  it('toolCallMatches still fails when no listed tool made the call', () => {
+    const r = scoreAgentCase(
+      caseWith({ toolCallMatches: [{ name: ['write_file', 'edit_file'], inputPartial: { path: 'one.ts' } }] }),
+      {
+        trajectory: [callWith('run_command', { command: 'cat > src/one.ts' }, 'r1')],
+        finalText: '',
+        workspaceAfter: {},
+        durationMs: 1,
+        iterationsUsed: 1,
+      },
+    );
+    expect(r.failures[0]).toMatch(/no call to any of \[write_file, edit_file\]/);
+  });
+
+  it('a fix made with write_file satisfies run-before-edit ordering', () => {
+    const r = score({ trajectoryOrder: [{ before: 'run_command', after: ['edit_file', 'write_file'] }] }, [
+      'run_command',
+      'write_file',
+    ]);
+    expect(r.failures).toEqual([]);
+  });
+});
+
+// A file the case says to leave alone was compared only when it existed both
+// before and after, so `rm package.json` passed a "config untouched" check.
+describe('files.notModified', () => {
+  const probe = (workspaceAfter: Record<string, string>) =>
+    scoreAgentCase(
+      { ...caseWith({ files: { notModified: ['package.json'] } }), workspace: { 'package.json': '{}', 'a.ts': 'x' } },
+      { trajectory: [], finalText: '', workspaceAfter, durationMs: 1, iterationsUsed: 1 },
+    );
+
+  it('passes when the file is unchanged', () => {
+    expect(probe({ 'package.json': '{}', 'a.ts': 'y' }).passed).toBe(true);
+  });
+
+  it('fails when the file changed', () => {
+    expect(probe({ 'package.json': '{"a":1}', 'a.ts': 'x' }).failures).toEqual([
+      'files.notModified: "package.json" was modified by the agent',
+    ]);
+  });
+
+  it('fails when the file was deleted', () => {
+    expect(probe({ 'a.ts': 'y' }).failures).toEqual(['files.notModified: "package.json" was deleted by the agent']);
+  });
+
+  it('does not blame the agent when the snapshot came back empty', () => {
+    expect(probe({}).failures).toEqual([]);
+  });
+});
+
+// #578 item 12: checks the scorer had no tests for.
+describe('files.notContain', () => {
+  const probe = (workspaceAfter: Record<string, string>) =>
+    scoreAgentCase(caseWith({ files: { notContain: [{ path: 'a.ts', substrings: ['a - b'] }] } }), {
+      trajectory: [],
+      finalText: '',
+      workspaceAfter,
+      durationMs: 1,
+      iterationsUsed: 1,
+    });
+
+  it('fails when the text is still there', () => {
+    expect(probe({ 'a.ts': 'return a - b;' }).failures).toEqual(['files.notContain: "a.ts" still contains "a - b"']);
+  });
+
+  it('passes when the text is gone', () => {
+    expect(probe({ 'a.ts': 'return a + b;' }).passed).toBe(true);
+  });
+
+  it('passes when the file is absent, by design: pair it with a positive check', () => {
+    expect(probe({}).passed).toBe(true);
+  });
+});
+
+describe('finalTextContains synonym groups', () => {
+  const probe = (finalText: string) =>
+    scoreAgentCase(caseWith({ finalTextContains: ['fixed', ['two', '2']] }), {
+      trajectory: [],
+      finalText,
+      workspaceAfter: {},
+      durationMs: 1,
+      iterationsUsed: 1,
+    });
+
+  it('passes when any member of a group appears, case-insensitively', () => {
+    expect(probe('Fixed it: 2 files changed').passed).toBe(true);
+    expect(probe('FIXED both, two files').passed).toBe(true);
+  });
+
+  it('names the whole group when none appears', () => {
+    expect(probe('fixed the files').failures).toEqual(['finalTextContains: none of ["two", "2"]']);
+  });
+
+  it('still requires a plain string', () => {
+    expect(probe('changed 2 files').failures).toEqual(['finalTextContains: missing "fixed"']);
+  });
+});
+
+describe('agentScoreCounts', () => {
+  const r = (passed: boolean, apiUnavailable?: boolean) => ({ passed, apiUnavailable }) as AgentCaseResult;
+
+  it('leaves results the API never answered out of the denominator', () => {
+    // eval-failures.md counted them as failures while the report excluded them.
+    expect(agentScoreCounts([r(true), r(false), r(false, true), r(false, true)])).toEqual({
+      passed: 1,
+      unavailable: 2,
+      scored: 2,
+    });
   });
 });

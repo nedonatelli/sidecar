@@ -34,6 +34,29 @@ working by re-exporting from the original module (barrel pattern: `export * from
 or re-exported types). A green **full** suite after the split is the proof that "no behavior
 change" holds.
 
+**The smallest complete change.** Before writing anything, read the code the change touches
+and list everything it has to reach: callers, tests, fixtures, config, exports, docs. Then
+take the first option that fully works:
+
+1. **It doesn't need to exist.** Leave out options and flexibility nobody asked for, and say
+   in one line what you left out.
+2. **It already exists here:** a helper, module or pattern in this repo. Use it the way its
+   other callers do.
+3. **Node's standard library or the VS Code API does it.**
+4. **A dependency we already ship does it.** Never add a dependency for a few lines of code.
+5. **Otherwise, the least new code that works.** A one-liner a reader has to decode is not
+   small.
+
+Small applies to the design, not the finish. Every caller, test and fixture the change
+breaks is part of the change. A shorter diff never wins by dropping validation at a
+boundary, error handling that protects user data, or a security check. For a bug, find
+every caller of the function before editing it, and fix the cause once, in the shared code.
+
+**Known limits get a `shortcut:` comment.** When code is complete for what's needed today
+but has a limit you know about, mark it: `// shortcut: <the limit>, <when to revisit>`. This
+is not the stub or `TODO` that rule 2 forbids: the code works, and the comment records where
+it stops. `git grep -n "shortcut:"` lists them all.
+
 ## Project structure
 
 ```

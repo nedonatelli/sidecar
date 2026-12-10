@@ -52,13 +52,6 @@ export interface ToolExecutorContext {
    */
   config?: SideCarConfig;
   clarifyFn?: ClarifyFn;
-  /**
-   * Optional command filter for run_command/run_tests. When set, the
-   * tool rejects any command that doesn't pass this predicate BEFORE
-   * execution. Used by the delegate_task local worker to restrict
-   * commands to a safe read-only subset.
-   */
-  commandFilter?: (command: string) => boolean;
   /** Per-tool permission overrides from the active custom mode. Merged with global toolPermissions (mode wins). */
   modeToolPermissions?: Record<string, 'allow' | 'deny' | 'ask'>;
   /**
@@ -296,6 +289,9 @@ export function resolveRootUri(context?: ToolExecutorContext): Uri {
   return getRootUri();
 }
 
+/** Longest relative path `validateFilePath` accepts. */
+export const MAX_FILE_PATH_CHARS = 240;
+
 /** Reject obviously invalid file paths that indicate the model hallucinated. */
 export function validateFilePath(filePath: string): string | null {
   if (!filePath || filePath.trim().length === 0) {
@@ -306,8 +302,12 @@ export function validateFilePath(filePath: string): string | null {
     return `invalid characters in file path: ${filePath.slice(0, 80)}`;
   }
   // Reject paths containing spaces that are clearly not file names
-  // (e.g., "... ```) that contain diagram content")
-  if (filePath.length > 80) {
+  // (e.g., "... ```) that contain diagram content"). Prose is caught by the
+  // 60-char segment rule below; this cap only stops runaway strings. It was
+  // 80, which refused real files (#509): a Sphinx test fixture under
+  // tests/roots/test-ext-autosummary-imported_members/ is 103 chars, and five
+  // Lite-300 models were refused reading it.
+  if (filePath.length > MAX_FILE_PATH_CHARS) {
     return `file path too long (${filePath.length} chars): ${filePath.slice(0, 80)}...`;
   }
   // Reject paths that don't have at least one valid-looking segment
@@ -494,9 +494,20 @@ export const PROTECTED_WRITE_PREFIXES = [
   '.git/', // hooks and config run commands outside any approval
 ];
 
+/**
+ * Credential files known by their place in a repository rather than their
+ * name. A repository's git config can hold a token: a clone made as
+ * `https://user:token@host/...` keeps it in the remote URL, and CI checkouts
+ * store an `http.<url>.extraheader` with one. Submodules keep theirs under
+ * `.git/modules/<name>/config`.
+ */
+const SENSITIVE_REPO_PATHS = [/(^|\/)\.git\/config$/i, /(^|\/)\.git\/modules\/.+\/config$/i];
+
 export function isSensitiveFile(filePath: string): boolean {
   const basename = filePath.split(/[\\/]/).pop() || '';
-  return SENSITIVE_PATTERNS.some((p) => p.test(basename));
+  if (SENSITIVE_PATTERNS.some((p) => p.test(basename))) return true;
+  const slashed = filePath.replace(/\\/g, '/');
+  return SENSITIVE_REPO_PATHS.some((p) => p.test(slashed));
 }
 
 /**

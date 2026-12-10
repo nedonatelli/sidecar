@@ -10,7 +10,18 @@
 // Pure functions here; scripts/prune-onnxruntime-platforms.mjs applies them
 // on the publish runner, and scripts/verify-package.mjs asserts the result.
 
-export const ONNX_BIN = 'node_modules/@huggingface/transformers/node_modules/onnxruntime-node/bin/napi-v6';
+export const ONNX_BIN = 'node_modules/onnxruntime-node/bin/napi-v6';
+
+/**
+ * Since onnxruntime-node 1.30 the darwin/arm64 directory carries the runtime
+ * twice, as byte-identical files: libonnxruntime.1.dylib, the name the binding
+ * links (@rpath), and libonnxruntime.<x.y.z>.dylib, which nothing loads (45 MB).
+ * Given one platform directory's file names, the versioned copies to delete.
+ */
+export function duplicateDylibs(names) {
+  if (!names.includes('libonnxruntime.1.dylib')) return [];
+  return names.filter((n) => /^libonnxruntime\.\d+\.\d+\.\d+\.dylib$/.test(n));
+}
 
 /** vsce --target name -> onnxruntime's <os>/<arch> directory. */
 export function targetToPlatformDir(target) {

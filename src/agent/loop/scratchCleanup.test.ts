@@ -13,6 +13,7 @@ import {
   madeByRun,
   noteScratchToolCalls,
   selectScratchFiles,
+  definesTests,
   scratchDestination,
   initScratchRunState,
   captureScratchBaseline,
@@ -118,14 +119,61 @@ describe('selectScratchFiles (#387)', () => {
     expect(selectScratchFiles(created, contents, 'fix f')).toEqual(['reproduce_issue.py']);
   });
 
-  it('keeps a scratch-named file another file in the change imports', () => {
-    const created = ['pkg/fixtures/repro_issue.py', 'test_repro_autodoc.py'];
+  it('keeps a scratch-named file a file that stays imports', () => {
+    const created = ['pkg/fixtures/repro_issue.py', 'tests/test_ext_autodoc.py'];
     const contents = new Map([
       ['pkg/fixtures/repro_issue.py', 'class A: ...\n'],
-      ['test_repro_autodoc.py', "actual = do_autodoc(app, 'class', 'fixtures.repro_issue.A')\n"],
+      ['tests/test_ext_autodoc.py', "actual = do_autodoc(app, 'class', 'fixtures.repro_issue.A')\n"],
     ]);
-    // The fixture is referenced, so it stays; the test that refers to it is scratch-named and unreferenced.
-    expect(selectScratchFiles(created, contents, '')).toEqual(['test_repro_autodoc.py']);
+    // The test is under a test directory, so it stays, and so does the fixture it uses.
+    expect(selectScratchFiles(created, contents, '')).toEqual([]);
+  });
+
+  // #511: a reference from a file that is itself moved used to keep the file it named.
+  it('moves a helper that only a moved scratch file imports', () => {
+    const created = ['repro.py', 'repro_settings.py'];
+    const contents = new Map([
+      ['repro.py', 'import repro_settings\nfrom pkg import f\nprint(f())\n'],
+      ['repro_settings.py', 'DEBUG = True\n'],
+    ]);
+    expect(selectScratchFiles(created, contents, '')).toEqual(['repro.py', 'repro_settings.py']);
+  });
+
+  it('moves a chain of scratch files that refer to each other (django-16910)', () => {
+    const created = ['repro.py', 'repro_models.py', 'repro_test.py'];
+    const contents = new Map([
+      ['repro_test.py', 'from repro_models import Main\n'],
+      ['repro_models.py', 'import repro\nclass Main: ...\n'],
+      ['repro.py', 'import django\n'],
+      ['django/db/models/query.py', 'def only(self, *fields): ...\n'],
+    ]);
+    expect(selectScratchFiles(created, contents, '')).toEqual(['repro.py', 'repro_models.py', 'repro_test.py']);
+  });
+
+  it('moves scratch files that refer to each other in a cycle', () => {
+    const contents = new Map([
+      ['repro_a.py', 'import repro_b\n'],
+      ['repro_b.py', 'import repro_a\n'],
+    ]);
+    expect(selectScratchFiles(['repro_a.py', 'repro_b.py'], contents, '')).toEqual(['repro_a.py', 'repro_b.py']);
+  });
+
+  it('keeps what a candidate kept for another reason refers to, and what source refers to', () => {
+    // The user named repro.py, so it stays, and its helper stays with it.
+    const named = new Map([
+      ['repro.py', 'import repro_helpers\n'],
+      ['repro_helpers.py', 'X = 1\n'],
+    ]);
+    expect(selectScratchFiles(['repro.py', 'repro_helpers.py'], named, 'run repro.py')).toEqual([]);
+    // An edited source file imports the script: it stays, and a scratch file that only it names is moved.
+    const fromSource = new Map([
+      ['pkg/mod.py', 'from scratch_util import helper\n'],
+      ['scratch_util.py', 'def helper(): ...\n'],
+      ['reproduce_issue.py', 'import scratch_util\n'],
+    ]);
+    expect(selectScratchFiles(['reproduce_issue.py', 'scratch_util.py'], fromSource, '')).toEqual([
+      'reproduce_issue.py',
+    ]);
   });
 
   it('does not count a longer name containing the stem as a reference', () => {
@@ -144,6 +192,69 @@ describe('selectScratchFiles (#387)', () => {
     ]);
     // The strong prefixes don't depend on the convention.
     expect(selectScratchFiles(['test_repro.py'], new Map(), '', ['test_app.py'])).toEqual(['test_repro.py']);
+  });
+
+  // #541: below the root, a created file that defines tests is a test, unless its name says scratch outright.
+  it('keeps a test-defining file below the root, and still moves repro-named and test-free scripts', () => {
+    const contents = new Map([
+      ['src/test_fix_parser.py', 'class TestParser:\n    def test_empty(self): ...\n'],
+      [
+        'src/utils/test_utils.ts',
+        "import { add } from './utils';\ndescribe('add', () => {\n  it('adds', () => {});\n});\n",
+      ],
+      ['src/test_repro_crash.py', 'def test_crash():\n    crash()\n'],
+      ['test_repro.py', 'def test_crash():\n    crash()\n'],
+      ['test_issue.py', 'from pkg import f\nprint(f())\n'],
+      ['reproduce_issue.py', 'from pkg import f\nprint(f())\n'],
+      ['check.sh', 'test -f out.txt && echo ok\n'],
+    ]);
+    expect(selectScratchFiles([...contents.keys()], contents, 'fix the parser')).toEqual([
+      'src/test_repro_crash.py',
+      'test_repro.py',
+      'test_issue.py',
+      'reproduce_issue.py',
+      'check.sh',
+    ]);
+  });
+
+  // In recorded SWE runs, 31 of the 32 test-defining files the broad rule kept were root self-checks.
+  it('still moves a root file that defines tests: the agent checking its own fix', () => {
+    const contents = new Map([
+      ['test_fix.py', 'from pkg import f\n\ndef test_fix():\n    assert f() == 1\n'],
+      ['test_fix_verification.py', 'def test_verify():\n    assert True\n'],
+      ['test_proxy_issue.py', 'class TestProxy:\n    def test_it(self): ...\n'],
+    ]);
+    expect(selectScratchFiles([...contents.keys()], contents, 'fix the proxy')).toEqual([...contents.keys()]);
+  });
+
+  // #541's own case: a new project asked for tests gets `test_app.py` beside `app.py`.
+  it('keeps a root test file that defines tests when what it names is at the root', () => {
+    const tests = 'from app import add\n\ndef test_add():\n    assert add(1, 2) == 3\n';
+    const only = (extra: [string, string][]) => new Map<string, string>([['test_app.py', tests], ...extra]);
+    // app.py was already there.
+    expect(selectScratchFiles(['test_app.py'], only([]), 'write tests', ['app.py'])).toEqual([]);
+    // A package directory counts: `app/`.
+    expect(selectScratchFiles(['test_app.py'], only([]), 'write tests', ['app', 'README.md'])).toEqual([]);
+    // The run wrote app.py too.
+    expect(
+      selectScratchFiles(['app.py', 'test_app.py'], only([['app.py', 'def add(a, b): ...\n']]), 'build it'),
+    ).toEqual([]);
+    // JS naming: utils.test.ts beside utils.ts.
+    const js = new Map([['utils.test.ts', "describe('add', () => {\n  it('adds', () => {});\n});\n"]]);
+    expect(selectScratchFiles(['utils.test.ts'], js, 'write tests', ['utils.ts'])).toEqual([]);
+    // Nothing called app at the root: the same file moves.
+    expect(selectScratchFiles(['test_app.py'], only([]), 'write tests', ['README.md'])).toEqual(['test_app.py']);
+  });
+});
+
+describe('definesTests (#541)', () => {
+  it('finds pytest functions and classes, and JS/TS describe/it/test calls', () => {
+    expect(definesTests('t.py', 'import x\n\nasync def test_async():\n    pass\n')).toBe(true);
+    expect(definesTests('t.py', 'class TestThing(unittest.TestCase):\n    pass\n')).toBe(true);
+    expect(definesTests('t.py', 'def helper():\n    print("test_add")\n')).toBe(false);
+    expect(definesTests('t.ts', "test.each([1, 2])('n=%i', (n) => {});\n")).toBe(true);
+    expect(definesTests('t.js', "console.log('it(works)');\nconst describe = 1;\n")).toBe(false);
+    expect(definesTests('t.sh', 'def test_x():\n')).toBe(false);
   });
 });
 

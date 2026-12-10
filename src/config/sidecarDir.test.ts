@@ -230,13 +230,52 @@ describe('SidecarDir', () => {
     expect(String(written?.[1])).toContain('memory/durable-instructions.json');
   });
 
+  // plans/ is committed, but plans/active.json is the crash-resume checkpoint:
+  // the whole conversation, tool output included. It and history.db are added
+  // to a .gitignore written before they were listed, and only the missing ones.
+  it('adds the checkpoint and history lines to an existing .gitignore that lacks them', async () => {
+    mockFs.stat.mockResolvedValue({ type: 1 });
+    mockFs.readFile.mockResolvedValue(Buffer.from('cache/\nmemory/durable-instructions.json'));
+    mockFs.writeFile.mockClear();
+    await new SidecarDir().initialize();
+    const written = mockFs.writeFile.mock.calls.find((c: unknown[]) =>
+      String((c[0] as { fsPath: string }).fsPath).endsWith('.gitignore'),
+    );
+    expect(String(written?.[1])).toBe(
+      'cache/\nmemory/durable-instructions.json\nplans/active.json\nhistory.db\nshadows/\nscheduled-patches/\n',
+    );
+  });
+
+  it.each(['plans/', '/plans', 'plans/**'])('treats %s as covering the checkpoint', async (line) => {
+    mockFs.stat.mockResolvedValue({ type: 1 });
+    mockFs.readFile.mockResolvedValue(Buffer.from(`memory/\n${line}\nhistory.db\nshadows/\nscheduled-patches/\n`));
+    mockFs.writeFile.mockClear();
+    await new SidecarDir().initialize();
+    const written = mockFs.writeFile.mock.calls.find((c: unknown[]) =>
+      String((c[0] as { fsPath: string }).fsPath).endsWith('.gitignore'),
+    );
+    expect(written).toBeUndefined();
+  });
+
+  it('writes the checkpoint and history lines into a new .gitignore', async () => {
+    mockFs.stat.mockRejectedValue(new Error('ENOENT'));
+    mockFs.writeFile.mockClear();
+    await new SidecarDir().initialize();
+    const written = mockFs.writeFile.mock.calls.find((c: unknown[]) =>
+      String((c[0] as { fsPath: string }).fsPath).endsWith('.gitignore'),
+    );
+    expect(String(written?.[1]).split('\n')).toEqual(expect.arrayContaining(['plans/active.json', 'history.db']));
+  });
+
   // A .gitignore that ignores all of memory/ -- like this repo's own -- got the
   // redundant line on every activation, leaving a tracked file modified.
   it.each(['memory/', 'memory', '/memory/*', 'memory/durable-instructions.json'])(
     'leaves an existing .gitignore alone when %s already covers the file',
     async (line) => {
       mockFs.stat.mockResolvedValue({ type: 1 });
-      mockFs.readFile.mockResolvedValue(Buffer.from(`cache/\n${line}\nsessions/\n`));
+      mockFs.readFile.mockResolvedValue(
+        Buffer.from(`cache/\n${line}\nplans/active.json\nhistory.db\nsessions/\nshadows/\nscheduled-patches/\n`),
+      );
       mockFs.writeFile.mockClear();
       await new SidecarDir().initialize();
       const written = mockFs.writeFile.mock.calls.find((c: unknown[]) =>
@@ -245,4 +284,27 @@ describe('SidecarDir', () => {
       expect(written).toBeUndefined();
     },
   );
+
+  // Shadow worktrees and unapplied scheduled patches are working copies.
+  it('adds the shadows and scheduled-patches folders to an existing .gitignore', async () => {
+    mockFs.stat.mockResolvedValue({ type: 1 });
+    mockFs.readFile.mockResolvedValue(Buffer.from('memory/\nplans/active.json\nhistory.db\n'));
+    mockFs.writeFile.mockClear();
+    await new SidecarDir().initialize();
+    const written = mockFs.writeFile.mock.calls.find((c: unknown[]) =>
+      String((c[0] as { fsPath: string }).fsPath).endsWith('.gitignore'),
+    );
+    expect(String(written?.[1])).toBe('memory/\nplans/active.json\nhistory.db\nshadows/\nscheduled-patches/\n');
+  });
+
+  it.each(['shadows', '/shadows/', 'shadows/**'])('treats %s as covering the shadows folder', async (line) => {
+    mockFs.stat.mockResolvedValue({ type: 1 });
+    mockFs.readFile.mockResolvedValue(Buffer.from(`memory/\nplans/\nhistory.db\n${line}\nscheduled-patches/\n`));
+    mockFs.writeFile.mockClear();
+    await new SidecarDir().initialize();
+    const written = mockFs.writeFile.mock.calls.find((c: unknown[]) =>
+      String((c[0] as { fsPath: string }).fsPath).endsWith('.gitignore'),
+    );
+    expect(written).toBeUndefined();
+  });
 });

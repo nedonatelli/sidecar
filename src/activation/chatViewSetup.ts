@@ -100,6 +100,7 @@ export function setupChatView(
       loadSession: (id) => chatProvider.loadSession(id),
       saveCurrentSession: (name) => chatProvider.saveCurrentSession(name),
       branchCurrentSession: (name) => chatProvider.branchCurrentSession(name),
+      sessionDeleted: (id) => chatProvider.state.sessionDeleted(id),
     }),
   );
 

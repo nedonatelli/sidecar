@@ -29,6 +29,7 @@ function createMockState() {
     currentSessionId: null as string | null,
     chatGeneration: 0,
     clearPendingInteractions: vi.fn(),
+    sessionDeleted: vi.fn(),
     currentSteerDisposer: null as (() => void) | null,
     currentSteerQueue: null as object | null,
     sessionManager: {
@@ -139,6 +140,8 @@ describe('sessionHandlers', () => {
     it('deletes session and refreshes list', () => {
       handleDeleteSession(state as never, 'session-1');
       expect(state.sessionManager.delete).toHaveBeenCalledWith('session-1');
+      // #563: the chat clears it when it is the open conversation, so autosave can't bring it back.
+      expect(state.sessionDeleted).toHaveBeenCalledWith('session-1');
       expect(state.postMessage).toHaveBeenCalledWith(expect.objectContaining({ command: 'sessionList' }));
     });
   });

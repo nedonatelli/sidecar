@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [main]
 
+# The jobs only read the repository. Without this the token gets the
+# repository's default permissions, which can include write, while npm ci
+# runs every dependency's install scripts.
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ${{ matrix.os }}
@@ -83,3 +89,14 @@ jobs:
         # platform-specific breakage, not to re-measure the same lines.
         if: matrix.node-version == 24 && matrix.os == 'ubuntu-latest'
         run: npm run test:coverage
+
+      # Packaging used to run only when a release tag was pushed, so a dependency
+      # bump that changed the installed tree, or a .vscodeignore edit, merged
+      # green and failed at release (#579). One target, the same three steps
+      # publish.yml runs. Last, because the prune edits node_modules.
+      - name: Package check (linux-x64)
+        if: matrix.node-version == 24 && matrix.os == 'ubuntu-latest'
+        run: |
+          node scripts/prune-onnxruntime-platforms.mjs linux-x64
+          npx @vscode/vsce package --target linux-x64 -o ci-package-check.vsix
+          node scripts/verify-package.mjs ci-package-check.vsix linux-x64

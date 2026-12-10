@@ -9,7 +9,8 @@ import * as path from 'path';
  * memory, and scratchpad files.
  *
  * Committed to git:  SIDECAR.md, settings.json, specs/, plans/, memory/
- * Gitignored:        cache/, sessions/, logs/, scratchpad/
+ * Gitignored:        cache/, sessions/, logs/, scratchpad/, plans/active.json,
+ *                    history.db, memory/durable-instructions.json
  */
 function isNotFound(err: unknown): boolean {
   const e = err as { code?: string; message?: string };
@@ -59,6 +60,10 @@ export class SidecarDir {
     'thinking/',
     'pids.json',
     'memory/durable-instructions.json',
+    'plans/active.json',
+    'history.db',
+    'shadows/',
+    'scheduled-patches/',
     '',
   ].join('\n');
 
@@ -84,18 +89,16 @@ export class SidecarDir {
     const gitignoreUri = Uri.joinPath(dirUri, '.gitignore');
     try {
       await workspace.fs.stat(gitignoreUri);
-      // An existing .gitignore from an older version lacks the durable
-      // instructions file -- the user's own sentences, which must not be
-      // committed. Add the line once, unless the file already ignores it: one
-      // that ignores all of memory/ was rewritten on every activation anyway,
-      // leaving a tracked .gitignore modified in every such workspace.
+      // An existing .gitignore from an older version can lack a per-user file
+      // that must not be committed (ALWAYS_IGNORED). Add each missing line once,
+      // unless the file already ignores it: one that ignores all of memory/ was
+      // rewritten on every activation anyway, leaving a tracked .gitignore
+      // modified in every such workspace.
       const current = Buffer.from(await workspace.fs.readFile(gitignoreUri)).toString('utf-8');
-      if (!ignoresDurableInstructions(current)) {
+      const missing = ALWAYS_IGNORED.filter((file) => !ignoresFile(current, file));
+      if (missing.length > 0) {
         const sep = current.endsWith('\n') || current === '' ? '' : '\n';
-        await workspace.fs.writeFile(
-          gitignoreUri,
-          Buffer.from(`${current}${sep}memory/durable-instructions.json\n`, 'utf-8'),
-        );
+        await workspace.fs.writeFile(gitignoreUri, Buffer.from(`${current}${sep}${missing.join('\n')}\n`, 'utf-8'));
       }
     } catch {
       await workspace.fs.writeFile(gitignoreUri, Buffer.from(SidecarDir.GITIGNORE_CONTENT, 'utf-8'));
@@ -219,21 +222,36 @@ export class SidecarDir {
 }
 
 /**
- * Whether a .sidecar/.gitignore already ignores memory/durable-instructions.json:
- * the file itself, or the whole memory/ directory.
+ * Per-user files under `.sidecar/` that must never be committed, even in a
+ * workspace whose `.gitignore` predates them:
+ * - `memory/durable-instructions.json`: the user's own sentences.
+ * - `plans/active.json`: the crash-resume checkpoint. While a task runs it
+ *   holds the whole conversation, tool output included, and `plans/` itself
+ *   is committed.
+ * - `history.db`: the local run history.
  */
-function ignoresDurableInstructions(gitignore: string): boolean {
-  const covering = new Set([
-    'memory/durable-instructions.json',
-    '/memory/durable-instructions.json',
-    'memory',
-    'memory/',
-    '/memory',
-    '/memory/',
-    'memory/*',
-    '/memory/*',
-    'memory/**',
-    '/memory/**',
-  ]);
-  return gitignore.split(/\r?\n/).some((line) => covering.has(line.trim()));
+/**
+ * Lines every .sidecar/.gitignore must have, added to one written by an older
+ * version. A trailing `/` marks a directory: shadow worktrees and patches a
+ * scheduled run left unapplied are working copies, not project files.
+ */
+const ALWAYS_IGNORED = [
+  'memory/durable-instructions.json',
+  'plans/active.json',
+  'history.db',
+  'shadows/',
+  'scheduled-patches/',
+] as const;
+
+/** Whether a line of a .sidecar/.gitignore ignores `file` itself or a directory containing it. A trailing `/` names a directory. */
+function ignoresFile(gitignore: string, file: string): boolean {
+  const lines = new Set(gitignore.split(/\r?\n/).map((line) => line.trim()));
+  const isDir = file.endsWith('/');
+  const parts = file.replace(/\/$/, '').split('/');
+  for (let i = 1; i <= parts.length; i++) {
+    const p = parts.slice(0, i).join('/');
+    const forms = i === parts.length && !isDir ? [p] : [p, `${p}/`, `${p}/*`, `${p}/**`];
+    if (forms.some((f) => lines.has(f) || lines.has(`/${f}`))) return true;
+  }
+  return false;
 }

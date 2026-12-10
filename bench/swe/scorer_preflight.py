@@ -199,7 +199,15 @@ def cmd_gate(a):
     refuse_windows_native()
     cache = load_cache(cache_path(a.cache_dir, a.dataset))
     import swebench.harness.run_evaluation as r
-    preds = [json.loads(l) for l in Path(a.predictions).read_text(encoding='utf-8').splitlines() if l.strip()]
+    lines = Path(a.predictions).read_text(encoding='utf-8').splitlines()
+    # The scorer json.loads every line, so a blank one fails the whole file; and
+    # zero predictions is no evidence of anything. Neither passes the gate.
+    blank = [n for n, l in enumerate(lines, 1) if not l.strip()]
+    if blank or not lines:
+        print(f'GATE FAIL: {a.predictions} ' + (f'has blank line(s) {blank[:5]}; the scorer rejects the file'
+                                                if blank else 'has no predictions'))
+        return 1
+    preds = [json.loads(l) for l in lines]
     ids = [p['instance_id'] for p in preds]
     insts = {i['instance_id']: i for i in r.load_swebench_dataset(a.dataset, 'test', ids)}
     problems = []

@@ -43,8 +43,9 @@ import { parseTasks, sampleTasks } from '../../bench/swe/loader.js';
 import { armConfigOverrides } from '../../bench/swe/arms.js';
 import { SCAFFOLD_VERSION, describeScaffold } from '../../src/agent/scaffoldVersion.js';
 import { toPredictionsJsonl } from '../../bench/swe/predictions.js';
-import { classifyFailure } from '../../bench/swe/failureClassification.js';
+import { classifyFailure, reasonAfterThrow } from '../../bench/swe/failureClassification.js';
 import { startSuspendWatch, suspendReason } from '../../bench/swe/hostSuspend.js';
+import { hideHistoryPastBase } from '../../bench/swe/hideFutureHistory.js';
 import { captureDiff, snapshotShellWorkspace } from '../../bench/swe/captureDiff.js';
 import type { DroppedPath, ShellChangeDrift, ShellChangeSnapshot } from '../../bench/swe/captureDiff.js';
 import { wholeSuiteGuard } from '../../bench/swe/wholeSuiteGuard.js';
@@ -52,11 +53,19 @@ import { renderTestModuleHint, renderPathRunnerInstructions, runnerFamily } from
 import { loadOrBuildRepoIndex, retrieveContext, goldFilesInTopK } from '../../bench/swe/rag.js';
 import type { SymbolEmbeddingIndex } from '../../src/config/symbolEmbeddingIndex.js';
 import type { SwePrediction, SweTask, ArmName } from '../../bench/swe/types.js';
-import { setupTaskEnv, loadEnvSpecs, defaultSweCacheDir, type SpecMap, type TaskEnv } from '../../bench/swe/taskEnv.js';
+import {
+  setupTaskEnv,
+  isolatedHostEnv,
+  loadEnvSpecs,
+  defaultSweCacheDir,
+  type SpecMap,
+  type TaskEnv,
+} from '../../bench/swe/taskEnv.js';
 import { stableCloneDir } from '../../bench/swe/clonePath.js';
+import { acquireCloneLock } from '../../bench/swe/cloneLock.js';
 import { warmWorkingTree, warmLogLine } from '../../bench/swe/warmTree.js';
 import { removeCleanFailures } from '../../bench/swe/cleanFailures.js';
-import { sweToolCatalog } from '../../bench/swe/toolCatalog.js';
+import { offeredToolFinder, sweToolCatalog, SWE_EXCLUDED_TOOLS } from '../../bench/swe/toolCatalog.js';
 import { unloadModelRequest, coldStartPerTask } from '../../bench/swe/modelCache.js';
 import { fetchRuntimeProvenance, formatRuntimeProvenance } from '../../bench/swe/runtimeProvenance.js';
 import { summarizeDecisions } from '../../src/agent/decisions.js';
@@ -123,6 +132,11 @@ function iterationCeiling(): IterationCeiling {
 // the run before the first task.
 const TOOL_BUDGETS = parseToolBudgets(process.env.SIDECAR_SWE_TOOL_BUDGETS);
 const PER_TASK_MS = parseInt(process.env.SIDECAR_SWE_TASK_TIMEOUT ?? '600000', 10);
+// The whole run's vitest timeout. SIDECAR_SWE_TIMEOUT sets it (run_local.sh and
+// run_campaign.sh pass it; it was read nowhere). Otherwise every task gets its
+// agent budget plus setup slack -- clone reset, venv build, RAG index -- which
+// the old N x PER_TASK_MS budget had no room for (#573).
+const SETUP_SLACK_MS = 10 * 60_000;
 // Experiment switch: see the armConfig construction for what it enables.
 const REDCHECK_RATCHETED = process.env.SIDECAR_SWE_REDCHECK_RATCHETED === '1';
 // #387: SIDECAR_SWE_SCRATCH_CLEANUP=1 or =0 forces scratch cleanup on or off in
@@ -150,6 +164,10 @@ const SHELL_GUARD = process.env.SIDECAR_SWE_SHELL_GUARD !== '0';
 // packages. SIDECAR_SWE_ISOLATE_SHELL=0 restores the inherited environment
 // (cells run before 2026-10-29).
 const ISOLATE_SHELL = process.env.SIDECAR_SWE_ISOLATE_SHELL !== '0';
+// #472: a task with no environment of its own runs in a throwaway venv over the
+// host Python, so a model's pip install stays in that task. SIDECAR_SWE_ISOLATE_HOST=0
+// runs it on the host Python itself (cells before 2026-11-22).
+const ISOLATE_HOST = process.env.SIDECAR_SWE_ISOLATE_HOST !== '0';
 // #213: path-based runners (pytest, tox, sympy bin/test) were given Django's
 // dotted-label instructions, which select zero tests on them. Each runner now
 // gets its own: on the e4b canary A/B (2026-10-21) the agent's test commands
@@ -204,6 +222,9 @@ const ARMS: ArmName[] = (process.env.SIDECAR_SWE_ARMS || 'scaffold-off,scaffold-
     }
     return name as ArmName;
   });
+const RUN_TIMEOUT_MS = process.env.SIDECAR_SWE_TIMEOUT
+  ? parseInt(process.env.SIDECAR_SWE_TIMEOUT, 10)
+  : N * ARMS.length * (PER_TASK_MS + SETUP_SLACK_MS) + 60_000;
 
 function git(args: string[], cwd?: string): string {
   return execFileSync('git', args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }).toString();
@@ -214,6 +235,9 @@ function git(args: string[], cwd?: string): string {
 // a pristine `reset --hard <base> && clean -fdx`, so no agent edits leak between
 // tasks or arms. Cleaned up after the run.
 const repoClones = new Map<string, string>();
+// Release functions for the clone folders this run holds (bench/swe/cloneLock.ts).
+const cloneLocks: (() => void)[] = [];
+const lockedClones = new Set<string>();
 
 function resetHardWithRetry(dir: string, baseCommit: string, attempts = 3): void {
   let lastErr: unknown;
@@ -299,6 +323,11 @@ function prepareRepo(task: SweTask): string {
     }
     repoClones.set(task.repo, dir);
   }
+  // Before the reset: a second live run on this repo would clean this tree mid-task (#573).
+  if (!lockedClones.has(dir)) {
+    cloneLocks.push(acquireCloneLock(dir));
+    lockedClones.add(dir);
+  }
   // Pristine checkout at this task's base: discard any prior arm/task edits.
   //
   // Retried, because the fallback clone is `--filter=blob:none` and therefore
@@ -332,6 +361,9 @@ function prepareRepo(task: SweTask): string {
   const head = git(['rev-parse', 'HEAD'], dir).trim();
   if (head !== task.base_commit)
     throw new Error(`checkout mismatch for ${task.instance_id}: ${head} != ${task.base_commit}`);
+  // The clone still holds every later upstream commit, the fix included: no
+  // ref, reflog entry or state file may lead the agent to one (#507).
+  hideHistoryPastBase(dir, task.base_commit);
   // Before the agent's clock starts: otherwise its first grep can hit the 15 s
   // tool timeout on a freshly written tree, at random per arm. See warmTree.ts.
   const warm = warmWorkingTree(dir);
@@ -430,6 +462,8 @@ function removeCloneDir(dir: string): 'removed' | 'emptied' | 'failed' {
 }
 
 function cleanupRepoClones(): void {
+  for (const release of cloneLocks.splice(0)) release();
+  lockedClones.clear();
   // Never delete a pre-populated cache — it is reused across runs and (with a
   // per-model copy) across concurrent campaigns.
   if (!process.env.SIDECAR_SWE_REPO_CACHE) {
@@ -487,11 +521,14 @@ const CLIFF_GATE = process.env.SIDECAR_SWE_CLIFF_GATE !== '0';
 // per repo, memoized (the build is the expensive part). Set on each task's
 // ToolRuntime so the agent's real `project_knowledge_search` tool queries it —
 // the same retrieval the product uses, not a bespoke keyword injection. Keyed by
-// repo, not commit: symbols are stable enough across a repo's task commits, and
-// rebuilding per task would dominate wall-clock.
+// repo AND commit: keyed by repo alone, a task reused the index of whichever task
+// of that repo ran first in the process, and task ids sort as text
+// (pytest-11148, 2023, before pytest-5692, 2019), so a task could search a later
+// commit's code. The disk cache below makes a repeat commit a reload.
 const repoIndexCache = new Map<string, Promise<SymbolEmbeddingIndex>>();
 function getRepoIndex(repo: string, dir: string): Promise<SymbolEmbeddingIndex> {
-  let p = repoIndexCache.get(repo);
+  const head = git(['rev-parse', 'HEAD'], dir).trim();
+  let p = repoIndexCache.get(`${repo}@${head}`);
   if (!p) {
     // SIDECAR_SWE_RAG_MAX_FILES caps how many files the in-memory index embeds.
     // Full-repo embedding (django ≈ 4000 files) is minutes of MiniLM CPU inference;
@@ -503,7 +540,7 @@ function getRepoIndex(repo: string, dir: string): Promise<SymbolEmbeddingIndex> 
     // across processes — the ~5-8min MiniLM build becomes a ~few-second reload.
     // `dir` is at base_commit (prepareRepo just reset it), so the commit pins the
     // exact tree the vectors describe. SIDECAR_SWE_RAG_NO_CACHE forces a rebuild.
-    const commit = git(['rev-parse', 'HEAD'], dir).trim().slice(0, 12);
+    const commit = head.slice(0, 12);
     const cacheBase = process.env.SIDECAR_SWE_REPO_CACHE || os.tmpdir();
     const key = `${repo.replace(/[/\\]/g, '_')}_${commit}_${maxFilesEnv || 'full'}`;
     const prefix = path.join(cacheBase, 'rag-cache', key);
@@ -512,13 +549,37 @@ function getRepoIndex(repo: string, dir: string): Promise<SymbolEmbeddingIndex> 
     } else {
       p = loadOrBuildRepoIndex(dir, prefix, opts);
     }
-    repoIndexCache.set(repo, p);
+    // Keep only the latest index: both arms of a task run back to back, and a
+    // map of one full index per commit would grow for the whole campaign.
+    repoIndexCache.clear();
+    repoIndexCache.set(`${repo}@${head}`, p);
   }
   return p;
 }
 
+/**
+ * The config an arm runs with: the arm's overrides plus the run's env switches.
+ * The manifest describes this same object; it used to describe the arm alone,
+ * so SIDECAR_SWE_SCRATCH_CLEANUP=0 ran with cleanup off while the manifest said
+ * on (#573).
+ */
+function armRunConfig(arm: ArmName) {
+  // Experiment: SIDECAR_SWE_REDCHECK_RATCHETED=1 turns on both experimental
+  // red-check settings, applied on top of the arm so its own keys are untouched.
+  return {
+    ...getConfig(),
+    sandboxEnabled: false,
+    ...armConfigOverrides(arm),
+    ...(REDCHECK_RATCHETED ? { redCheckPythonRunnersEnabled: true, redCheckRatchetedEnabled: true } : {}),
+    ...(SCRATCH_CLEANUP !== null ? { scratchCleanupEnabled: SCRATCH_CLEANUP } : {}),
+    ...(TOOL_BUDGETS ? { scaffoldingOverrides: withToolBudgets(getConfig().scaffoldingOverrides, TOOL_BUDGETS)! } : {}),
+  };
+}
+
 async function solve(task: SweTask, arm: ArmName): Promise<SwePrediction> {
   const start = Date.now();
+  // Clone reset, venv build, RAG index and cold start: recorded apart from the agent's time (#573).
+  let setupMs: number | undefined;
   // A host suspend mid-task makes stalled requests look like model failures (#259).
   const suspendWatch = startSuspendWatch();
   // Each benchmark task is independent — clear the backend circuit breaker so a
@@ -530,9 +591,12 @@ async function solve(task: SweTask, arm: ArmName): Promise<SwePrediction> {
   let failureReason: string | null = null;
   let dir: string | null = null;
   let venvDir: string | null = null;
+  // The per-task venv from isolatedHostEnv: swept and deleted with the task (#573).
+  let isolatedDir: string | null = null;
   // Without a venv the task relies on the machine's Python; false means none
   // runs in the task shell, so every `python` fails with 127 (undefined: a venv).
   let envPython: boolean | undefined;
+  let taskEnvKind: 'venv' | 'isolated-host' | 'none' = 'none';
   let scratchDir: string | null = null;
   let workspaceSnapshot: ShellChangeSnapshot | null = null;
   let shellChanged: string[] = [];
@@ -600,10 +664,14 @@ async function solve(task: SweTask, arm: ArmName): Promise<SwePrediction> {
     // the agent runs without one (blind) until the container fallback lands.
     const taskEnv = task.version ? setupTaskEnv(task.repo, task.version, dir, ENV_CACHE_BASE, ENV_SPECS) : null;
     venvDir = taskEnv?.venvDir ?? null;
+    const hostEnv = !taskEnv && ISOLATE_HOST ? isolatedHostEnv(ENV_CACHE_BASE, `${task.instance_id}@${arm}`) : null;
+    isolatedDir = hostEnv?.VIRTUAL_ENV ?? null;
+    taskEnvKind = taskEnv ? 'venv' : hostEnv ? 'isolated-host' : 'none';
+    const baseEnv = taskEnv?.env ?? hostEnv ?? undefined;
     scratchDir = ISOLATE_SHELL ? prepareScratchDir(path.join(OUT, 'scratch'), task.instance_id, arm) : null;
     const shellEnv = scratchDir
-      ? isolateShellEnv(taskEnv?.env ?? (process.env as Record<string, string>), scratchDir)
-      : taskEnv?.env;
+      ? isolateShellEnv(baseEnv ?? (process.env as Record<string, string>), scratchDir)
+      : baseEnv;
     if (!taskEnv) {
       envPython = pythonRuns(shellEnv ?? (process.env as Record<string, string>));
       if (!envPython)
@@ -639,6 +707,8 @@ async function solve(task: SweTask, arm: ArmName): Promise<SwePrediction> {
       docsUrl: '',
       root: dir,
       approvalMode: 'autonomous',
+      // The prompt names only tools the catalog below offers (#485).
+      offersTool: (name) => !SWE_EXCLUDED_TOOLS.has(name),
     });
     const systemPrompt = HARNESS_OVERRIDES ? applyToSystemPrompt(basePrompt, HARNESS_OVERRIDES.overrides) : basePrompt;
     // Trajectory: append every event to disk LIVE (not buffered-then-dumped), so
@@ -747,17 +817,16 @@ async function solve(task: SweTask, arm: ArmName): Promise<SwePrediction> {
     // unless the verification signal improved). Off = the shipped defaults.
     // Recorded in the manifest and applied on top of the arm so the arm's own
     // keys (incl. keepBestRatchetEnabled: true on scaffold-on) are untouched.
-    const armConfig = {
-      ...getConfig(),
-      sandboxEnabled: false,
-      ...armConfigOverrides(arm),
-      ...(REDCHECK_RATCHETED ? { redCheckPythonRunnersEnabled: true, redCheckRatchetedEnabled: true } : {}),
-      ...(SCRATCH_CLEANUP !== null ? { scratchCleanupEnabled: SCRATCH_CLEANUP } : {}),
-      ...(TOOL_BUDGETS
-        ? { scaffoldingOverrides: withToolBudgets(getConfig().scaffoldingOverrides, TOOL_BUDGETS)! }
-        : {}),
-    };
-    const findArmTool = (name: string) => findTool(name, undefined, armConfig);
+    const armConfig = armRunConfig(arm);
+    // The product's catalog minus the tools the benchmark must not offer --
+    // run_tests (wrong runner, false "ok") and web_search (the fix for a
+    // public upstream bug can be searched for). Reasons: bench/swe/toolCatalog.ts.
+    const toolCatalog = (() => {
+      const catalog = sweToolCatalog(getToolDefinitionsForTier('full', undefined, armConfig));
+      return HARNESS_OVERRIDES ? applyToToolDefinitions(catalog, HARNESS_OVERRIDES.overrides) : catalog;
+    })();
+    // Wrappers wrap only offered tools: an extraTool bypasses the catalog gate (#484).
+    const findArmTool = offeredToolFinder(toolCatalog, (name) => findTool(name, undefined, armConfig));
     const stableTools = STABLE_OUTPUT ? stableOutputTools(findArmTool) : [];
     const extraTools = SHELL_GUARD ? shellGuardTools(stableTools, findArmTool, new ShellRootGuard(dir)) : stableTools;
     const options: AgentOptions = {
@@ -770,19 +839,17 @@ async function solve(task: SweTask, arm: ArmName): Promise<SwePrediction> {
       // and the agent looped until cycle detection bailed. cwdOverride pins
       // every fs tool to the cloned repo (the Shadow Workspace mechanism).
       cwdOverride: dir,
+      // The only abort here is the per-task timer, so a timed-out run still gets
+      // its scratch files moved before the diff is taken (#511). Cleanup is
+      // itself off when the arm turns scratchCleanupEnabled off.
+      scratchCleanupOnAbort: true,
       // File references come from the issue, not the harness instructions
       // around it: the no-read gate named the test-scoping example and the
       // code-as-text reprompt targeted it (#391).
       fileReferenceText: task.problem_statement,
       confirmFn: async () => 'Allow',
       config: armConfig,
-      // The product's catalog minus the tools the benchmark must not offer --
-      // run_tests (wrong runner, false "ok") and web_search (the fix for a
-      // public upstream bug can be searched for). Reasons: bench/swe/toolCatalog.ts.
-      toolOverride: (() => {
-        const catalog = sweToolCatalog(getToolDefinitionsForTier('full', undefined, armConfig));
-        return HARNESS_OVERRIDES ? applyToToolDefinitions(catalog, HARNESS_OVERRIDES.overrides) : catalog;
-      })(),
+      toolOverride: toolCatalog,
       // Runs in BOTH arms: this is a zero-token deterministic control, like cycle
       // detection and the thrash defenses, not part of the verification
       // scaffolding under test. A whole-suite invocation is a harness-cost bug
@@ -849,6 +916,7 @@ async function solve(task: SweTask, arm: ArmName): Promise<SwePrediction> {
         console.warn(`[swe] model unload for ${task.instance_id} failed (${(err as Error).message}); task starts warm`);
       }
     }
+    setupMs = Date.now() - start;
     try {
       await session.run(messages);
     } finally {
@@ -881,7 +949,7 @@ async function solve(task: SweTask, arm: ArmName): Promise<SwePrediction> {
     // OLLAMA_HOST into 150 instant 'EMPTY' rows that looked like model
     // behavior (observed live). The `[kind]` tag makes that class of mistake
     // visible at a glance instead of after 150 rows.
-    const classified = classifyFailure(err);
+    const classified = reasonAfterThrow(failureReason, err);
     failureReason = classified.reason;
     console.error(`[swe] solve failed for ${task.instance_id} (${arm}) [${classified.kind}]:`, classified.reason);
   } finally {
@@ -903,7 +971,9 @@ async function solve(task: SweTask, arm: ArmName): Promise<SwePrediction> {
     // ...and anything that outlived it (#260): a venv launcher and the base
     // interpreter it started escape the tree kill on Windows.
     if (dir) {
-      const swept = sweepTaskSurvivors(venvDir ? [dir, venvDir] : [dir]);
+      // The isolated venv too: a timed-out pytest started through it kept
+      // running, writing in the shared clone during the next task.
+      const swept = sweepTaskSurvivors([dir, venvDir, isolatedDir].filter((d): d is string => d !== null));
       if (swept.listError)
         console.warn(`[swe]   ${task.instance_id}: survivor sweep could not list processes: ${swept.listError}`);
       else if (swept.found > 0)
@@ -949,6 +1019,8 @@ async function solve(task: SweTask, arm: ArmName): Promise<SwePrediction> {
     if (restoreMock) restoreMock();
     // The scratch folder holds only what the task's own shell wrote there.
     if (scratchDir) fs.rmSync(scratchDir, { recursive: true, force: true, maxRetries: 3 });
+    // One per task and arm; it was never deleted, so every run left a venv per row.
+    if (isolatedDir) fs.rmSync(isolatedDir, { recursive: true, force: true, maxRetries: 3 });
     // Don't delete the clone — it's cached and reset per task. cleanupRepoClones() at the end.
   }
   // A suspend outranks whatever the run then reported (a timeout, an empty
@@ -961,6 +1033,7 @@ async function solve(task: SweTask, arm: ArmName): Promise<SwePrediction> {
     arm,
     model_patch: patch,
     durationMs: Date.now() - start,
+    ...(setupMs !== undefined ? { setupMs } : {}),
     terminationBucket,
     toolCalls,
     failureReason,
@@ -971,6 +1044,7 @@ async function solve(task: SweTask, arm: ArmName): Promise<SwePrediction> {
     ...(shellChangeDrift ? { shellChangeDrift } : {}),
     retrievalRecall,
     ...(envPython !== undefined ? { envPython } : {}),
+    taskEnv: taskEnvKind,
     ratchetReverted,
     peakInputTokens,
     turns,
@@ -1088,9 +1162,7 @@ describe('SWE-bench Lite — prediction generation', () => {
         // that produced it (the scaffold evolves; results must be comparable only
         // across matching versions).
         scaffoldVersion: SCAFFOLD_VERSION,
-        scaffold: Object.fromEntries(
-          ARMS.map((arm) => [arm, describeScaffold({ ...getConfig(), ...armConfigOverrides(arm) })]),
-        ),
+        scaffold: Object.fromEntries(ARMS.map((arm) => [arm, describeScaffold(armRunConfig(arm))])),
         repos: REPOS,
         arms: ARMS,
         maxIterations: iterationCeiling().maxIterations,
@@ -1109,12 +1181,14 @@ describe('SWE-bench Lite — prediction generation', () => {
           ? { name: HARNESS_OVERRIDES.overrides.name, sha256: HARNESS_OVERRIDES.sha256 }
           : null,
         retrievalCliffGate: CLIFF_GATE,
-        // The deterministic control layer. bench/swe/README notes it is not
-        // config-gated and runs in BOTH ablation arms, so a scaffold-on/off
-        // number never isolates it. When these are disabled the run is a bare
-        // loop — a different baseline entirely — and a manifest that omits
-        // them reads exactly like a normal guarded run.
+        // The deterministic control layer. It isn't an arm override, so both
+        // arms of an A/B share whatever these say (bench/swe/README). When
+        // disabled, the run is a bare loop — a different baseline — and a
+        // manifest that omits them reads like a normal guarded run (#365).
+        // SIDECAR_DISABLE_CYCLE_DETECTION turns off the burst cap too
+        // (src/agent/loop.ts), so that gets its own field.
         cycleDetectionDisabled: process.env.SIDECAR_DISABLE_CYCLE_DETECTION === 'true',
+        burstCapDisabled: process.env.SIDECAR_DISABLE_CYCLE_DETECTION === 'true',
         circuitBreakerDisabled: process.env.SIDECAR_DISABLE_CIRCUIT_BREAKER === 'true',
         perTaskTimeoutMs: PER_TASK_MS,
         envCacheBase: ENV_CACHE_BASE,
@@ -1140,6 +1214,9 @@ describe('SWE-bench Lite — prediction generation', () => {
             const p = await solve(task, arm);
             predictions.push(p);
             fs.appendFileSync(metaPath, JSON.stringify(p) + '\n');
+            // The files the scorer reads, rewritten per task: written only after
+            // the loop, an overrun of the vitest timeout lost all of them (#573).
+            fs.writeFileSync(path.join(OUT, `preds.${arm}.jsonl`), toPredictionsJsonl(predictions, MODEL, arm));
             // Tag the failure kind inline. Now that an aborted run keeps its
             // edits, "1364b patch [infra]" is a distinct and useful state —
             // the model produced real work and the RUN died, which reads
@@ -1183,6 +1260,6 @@ describe('SWE-bench Lite — prediction generation', () => {
       if (prepStop) throw new Error(prepStop);
       expect(predictions).toHaveLength(tasks.length * ARMS.length);
     },
-    N * ARMS.length * PER_TASK_MS + 60_000,
+    RUN_TIMEOUT_MS,
   );
 });

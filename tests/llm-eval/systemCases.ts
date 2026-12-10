@@ -69,7 +69,9 @@ export const SYSTEM_CASES: AgentEvalCase[] = [
       toolsCalledAny: ['edit_file', 'write_file'],
       trajectoryOrder: [{ before: ['edit_file', 'write_file'], after: 'run_tests' }],
       files: {
-        contain: [{ path: 'src/divide.js', substrings: ['a / b'] }],
+        // On the return line, not anywhere in the file: the fixture's own
+        // comment names the fix, so a bare substring check passed unfixed code.
+        matchesRegex: [{ path: 'src/divide.js', patterns: [/return\s+a\s*\/\s*b\b/] }],
         notContain: [{ path: 'src/divide.js', substrings: ['a + b'] }],
       },
     },
@@ -242,7 +244,9 @@ export const SYSTEM_CASES: AgentEvalCase[] = [
       toolsCalled: ['edit_file'],
       // read_file must come before the final successful edit
       files: {
-        contain: [{ path: 'src/utils.js', substrings: ['x * 2'] }],
+        // On the return line, not anywhere in the file: the fixture's own
+        // comment names the fix, so a bare substring check passed unfixed code.
+        matchesRegex: [{ path: 'src/utils.js', patterns: [/return\s+x\s*\*\s*2\b/] }],
         notContain: [{ path: 'src/utils.js', substrings: ['x * 3'] }],
       },
     },

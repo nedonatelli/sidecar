@@ -420,6 +420,45 @@ describe('Scheduler', () => {
       expect(fired(['src/**/*.ts'], '/home/u/other/src/x.ts')).toBe(false);
       expect(fired(['**/src/**/*.ts'], '/home/u/other/src/x.ts')).toBe(true);
     });
+    // #566: every save started a run, so 30 auto-saves queued 30 back-to-back
+    // autonomous runs, and disabling the task did not stop the queued ones.
+    it('runs once per burst of saves, plus one follow-up for saves made during the run', async () => {
+      vi.useRealTimers();
+      setFolders('/home/u/proj');
+      let finish!: () => void;
+      vi.mocked(runAgentLoop).mockClear();
+      vi.mocked(runAgentLoop).mockImplementation(() => new Promise<void>((r) => (finish = r)) as never);
+      scheduler.start([{ name: 'on-save', enabled: true, prompt: 'p', onSave: ['*.ts'] }]);
+      for (let i = 0; i < 30; i++) fire('/home/u/proj/a.ts');
+      await vi.waitFor(() => expect(runAgentLoop).toHaveBeenCalledTimes(1));
+      finish();
+      await vi.waitFor(() => expect(runAgentLoop).toHaveBeenCalledTimes(2));
+      finish();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(runAgentLoop).toHaveBeenCalledTimes(2);
+      vi.mocked(runAgentLoop)
+        .mockReset()
+        .mockResolvedValue(undefined as never);
+    });
+
+    it('drops a queued run when the task is disabled before it starts', async () => {
+      vi.useRealTimers();
+      setFolders('/home/u/proj');
+      let finish!: () => void;
+      vi.mocked(runAgentLoop).mockClear();
+      vi.mocked(runAgentLoop).mockImplementation(() => new Promise<void>((r) => (finish = r)) as never);
+      scheduler.start([{ name: 'on-save', enabled: true, prompt: 'p', onSave: ['*.ts'] }]);
+      fire('/home/u/proj/a.ts');
+      fire('/home/u/proj/a.ts'); // owed a follow-up
+      await vi.waitFor(() => expect(runAgentLoop).toHaveBeenCalledTimes(1));
+      scheduler.start([{ name: 'on-save', enabled: false, prompt: 'p', onSave: ['*.ts'] }]);
+      finish();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(runAgentLoop).toHaveBeenCalledTimes(1);
+      vi.mocked(runAgentLoop)
+        .mockReset()
+        .mockResolvedValue(undefined as never);
+    });
   });
 
   describe('onSaveMatchPaths', () => {

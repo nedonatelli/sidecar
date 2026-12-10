@@ -29,8 +29,9 @@ import { resolveToolNameAlias } from '../executor/toolNameAlias.js';
 //   it". A file the user or a background agent created during the run is not
 //   named by any of this run's calls, so it stays.
 //
-// A created file is scratch when its name marks it AND nothing else in the
-// change refers to it AND the user's message doesn't name it:
+// A created file is scratch when its name marks it AND nothing that stays in
+// the change refers to it (another scratch file being moved doesn't count,
+// #511) AND the user's message doesn't name it:
 // - only script extensions;
 // - `repro`, `reproduce`, `scratch`, `test_(repro|issue|fix|bug)` followed by
 //   `[_.-]` or the extension, anywhere;
@@ -39,7 +40,14 @@ import { resolveToolNameAlias } from '../executor/toolNameAlias.js';
 //   root file with the same prefix was already there (the project keeps such
 //   files at its root);
 // - never under a test directory, where a new file may be the regression test
-//   the change needs; never under `.sidecar/`.
+//   the change needs; never under `.sidecar/`;
+// - never a file that defines tests (`def test_…`, `class Test…`, `describe(`,
+//   `it(`, `test(`) unless its name says `repro`, `reproduce` or `scratch`
+//   outright, when it sits below the root (`src/test_fix_parser.py`) or at the
+//   root beside what it names (`test_app.py` next to `app.py` or `app/`) (#541).
+//   A root `test_fix.py` names nothing there: it is the agent checking its own
+//   fix as pytest functions, and in recorded SWE runs that was 31 of every 32
+//   test-defining files the rule would otherwise keep.
 // There is no rule for other root scripts: `convert.py`, `jest.config.js`,
 // `conftest.py` and `setup.py` look the same as a throwaway script.
 // ---------------------------------------------------------------------------
@@ -49,6 +57,13 @@ const SCRIPT_EXT = /\.(py|js|mjs|cjs|ts|sh)$/i;
 const SCRATCH_ANYWHERE = /^(repro|reproduce|scratch|test_(repro|issue|fix|bug))([_.-]|$)/i;
 /** Prefixes that mark scratch only at the workspace root. Matched against the stem. */
 const SCRATCH_AT_ROOT = /^(verify|debug|check|compare|test)([_.-]|$)/i;
+/** A name that says scratch outright, whatever the file holds. Matched against the stem. */
+const NAMED_SCRATCH = /(^|[_.-])(repro|reproduce|scratch)([_.-]|$)/i;
+/** Test definitions, by language: a file with one is a test, not scratch (#541). Python follows pytest's `test*` / `Test*` collection. */
+const PY_TESTS = /^[ \t]*(?:async[ \t]+)?def[ \t]+test\w*[ \t]*\(|^[ \t]*class[ \t]+Test\w*/m;
+const JS_TESTS = /^[ \t]*(?:describe|it|test)(?:\.\w+)?[ \t]*\(/m;
+/** What a test file's name says it tests: `app` for `test_app.py`, `app.test.ts`, `app_spec.js`. Matched against the stem. */
+const TESTED_NAME = /^tests?[_-](.+)$|^(.+?)[._-](?:tests?|spec)$/i;
 /** A directory segment that holds tests. */
 const TEST_DIR = /^(tests?|__tests__|testing|specs?|e2e)$|^tests?[_-]|[_-]tests?$/i;
 /** Files larger than this are never read for the reference check — and a file that big isn't scratch. */
@@ -121,13 +136,20 @@ function rootPrefix(base: string): string | null {
   return m ? m[1].toLowerCase() : null;
 }
 
+/** Whether a file's text defines tests in its language. Shell scripts never do. Pure. */
+export function definesTests(base: string, text: string): boolean {
+  if (/\.py$/i.test(base)) return PY_TESTS.test(text);
+  if (/\.(js|mjs|cjs|ts)$/i.test(base)) return JS_TESTS.test(text);
+  return false;
+}
+
 /**
  * Of the files the run created, the ones to move. Pure.
  *
  * @param created   workspace-relative paths of files the run created and that still exist
  * @param contents  the text of every other file in the change (created or edited), for the reference check
  * @param userText  the user's request
- * @param rootFiles names of the files at the workspace root that the run did not create
+ * @param rootFiles names of the files at the workspace root that the run did not create, and of its directories
  */
 export function selectScratchFiles(
   created: readonly string[],
@@ -136,7 +158,17 @@ export function selectScratchFiles(
   rootFiles: readonly string[] = [],
 ): string[] {
   const rootHas = new Set(rootFiles.filter((b) => SCRIPT_EXT.test(b)).map(rootPrefix));
-  const out: string[] = [];
+  // Everything at the root a test file could be beside: what was there, what the run created, the top of each changed path.
+  const rootNames = new Set(
+    [...rootFiles, ...created, ...contents.keys()].map((p) =>
+      p
+        .split('/')[0]
+        .replace(/\.[^.]+$/, '')
+        .toLowerCase(),
+    ),
+  );
+  // The candidates that pass the name rules, with the pattern that finds a reference to each.
+  const toMove = new Map<string, RegExp>();
   for (const rel of created) {
     if (!isScratchCandidate(rel)) continue;
     const base = rel.slice(rel.lastIndexOf('/') + 1);
@@ -144,17 +176,35 @@ export function selectScratchFiles(
     const stem = base.replace(/\.[^.]+$/, '');
     // A root-only prefix the project already uses at its root (`test_app.py` next to `app.py`).
     if (!rel.includes('/') && !SCRATCH_ANYWHERE.test(stem) && rootHas.has(rootPrefix(base))) continue;
-    const ref = new RegExp(`(^|[^\\w])${escapeRe(stem)}([^\\w]|$)`);
-    let referenced = false;
-    for (const [other, text] of contents) {
-      if (other !== rel && ref.test(text)) {
-        referenced = true;
-        break;
+    // A file that defines tests is a test, below the root or beside what it names at the root,
+    // unless its name says scratch outright (#541).
+    const text = contents.get(rel);
+    if (text !== undefined && definesTests(base, text) && !NAMED_SCRATCH.test(stem)) {
+      const tested = TESTED_NAME.exec(stem);
+      const named = tested ? (tested[1] ?? tested[2]).toLowerCase() : null;
+      if (rel.includes('/') || (named !== null && rootNames.has(named))) continue;
+    }
+    toMove.set(rel, new RegExp(`(^|[^\\w])${escapeRe(stem)}([^\\w]|$)`));
+  }
+  // A reference keeps a candidate only when it comes from a file that stays
+  // (#511): `repro.py` importing `repro_settings.py` used to keep the helper
+  // while `repro.py` itself was moved. Dropping one candidate can make it keep
+  // others, so repeat until nothing changes. A file that stays includes a
+  // candidate kept by the rules above, and every file the run edited.
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const [rel, ref] of toMove) {
+      for (const [other, text] of contents) {
+        if (other !== rel && !toMove.has(other) && ref.test(text)) {
+          toMove.delete(rel);
+          changed = true;
+          break;
+        }
       }
     }
-    if (!referenced) out.push(rel);
   }
-  return out;
+  return created.filter((rel) => toMove.has(rel));
 }
 
 /** Where a moved file goes. */
@@ -191,12 +241,14 @@ async function createdThisRun(state: LoopState, s: ScratchRunState, root: string
   return out.sort();
 }
 
-/** Names of the files at the workspace root, minus the ones the run created. */
+/** Names of the files and directories at the workspace root, minus the files the run created. */
 async function rootFilesBefore(root: string | undefined, created: readonly string[]): Promise<string[]> {
   const mine = new Set(created.filter((p) => !p.includes('/')));
   try {
     const entries = await workspace.fs.readDirectory(uriFor(root, '.'));
-    return entries.filter(([name, type]) => type === FileType.File && !mine.has(name)).map(([name]) => name);
+    return entries
+      .filter(([name, type]) => (type === FileType.File && !mine.has(name)) || type === FileType.Directory)
+      .map(([name]) => name);
   } catch {
     return [];
   }
@@ -277,7 +329,7 @@ export async function cleanupScratchAtTermination(
     );
     callbacks.onText(
       `\n\n🧹 Moved ${moved.length} scratch file(s) this run created out of the workspace, to \`${dir}/\`: ` +
-        `${moved.join(', ')}\n`,
+        `${moved.join(', ')}. To keep one, move it back to the same path under the workspace root.\n`,
     );
   } catch (err) {
     state.logger?.warn(`Scratch cleanup skipped: ${err instanceof Error ? err.message : String(err)}`);

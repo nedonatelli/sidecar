@@ -2,7 +2,7 @@
   "name": "sidecar-ai",
   "displayName": "SideCar",
   "description": "Autonomous AI agent for coding — run full agent loops with local Ollama, Anthropic Claude, or OpenAI models",
-  "version": "0.136.0",
+  "version": "0.138.0",
   "license": "MIT",
   "publisher": "nedonatelli",
   "author": {
@@ -925,15 +925,6 @@
             ],
             "markdownDescription": "Global override for `sidecar.regressionGuards`.\n\n- `strict` (default) — honor each guard's per-entry `blocking` flag.\n- `warn` — force every guard to non-blocking, so failures surface as warnings but don't halt the agent. Useful for short-term opt-out during a known-broken refactor without editing every entry.\n- `off` — disable all guards regardless of config. Useful for emergency bypass."
           },
-          "sidecar.audit.autoApproveReads": {
-            "type": "boolean",
-            "default": true,
-            "order": 23,
-            "tags": [
-              "sidecar"
-            ],
-            "markdownDescription": "*(Audit Mode, v0.60)* When true (default), `read_file` / `list_directory` calls don't need to go through the audit buffer review — reads don't mutate state, so they pass through even when the agent is running in `audit` mode. Set to `false` to require explicit approval for every read (rarely useful; mostly for auditing sessions where the set of files consulted is itself sensitive)."
-          },
           "sidecar.audit.bufferGitCommits": {
             "type": "boolean",
             "default": true,
@@ -1366,7 +1357,7 @@
             "tags": [
               "sidecar"
             ],
-            "markdownDescription": "Controls the Shadow Workspace feature — a git-worktree sandbox at `.sidecar/shadows/<task-id>/` where the agent iterates without touching the main working tree. On task completion, the user sees a diff and can accept (apply to main) or reject (discard).\n\n- `off` (default) — disabled. Agent writes land directly in main.\n- `opt-in` — agent tasks run in the main tree; opt a specific task into a shadow with `/sandbox <task>` in chat. (An explicit `/sandbox` request shadows the task in any mode, including `off`.)\n- `always` — every agent task runs in a shadow. Safe but introduces per-task setup cost (worktree checkout) and a review step at end.\n\nStill open on this feature: per-hunk review UI, gate-command integration (`shadowWorkspace.gateCommand` is declared but not yet run), symlinked build dirs, and rebase-on-moved-main conflict handling."
+            "markdownDescription": "Controls the Shadow Workspace feature — a git-worktree sandbox at `.sidecar/shadows/<task-id>/` where the agent iterates without touching the main working tree. On task completion, the user sees a diff and can accept (apply to main) or reject (discard).\n\n- `off` (default) — disabled. Agent writes land directly in main.\n- `opt-in` — agent tasks run in the main tree; opt a specific task into a shadow with `/sandbox <task>` in chat. (An explicit `/sandbox` request shadows the task in any mode, including `off`.)\n- `always` — every agent task runs in a shadow. Safe but introduces per-task setup cost (worktree checkout) and a review step at end.\n\nStill open on this feature: per-hunk review UI, symlinked build dirs, and rebase-on-moved-main conflict handling."
           },
           "sidecar.shadowWorkspace.autoCleanup": {
             "type": "boolean",
@@ -1376,15 +1367,6 @@
               "sidecar"
             ],
             "markdownDescription": "When true, `git worktree remove` + directory cleanup run after every shadow regardless of accept/reject. Set to `false` to keep failed or rejected shadows around for post-mortem inspection at `.sidecar/shadows/<task-id>/` — useful when debugging why the agent's shadow work didn't apply cleanly."
-          },
-          "sidecar.shadowWorkspace.gateCommand": {
-            "type": "string",
-            "default": "npm run check",
-            "order": 20,
-            "tags": [
-              "sidecar"
-            ],
-            "markdownDescription": "Shell command intended to run inside the shadow before the accept/reject prompt opens, so failing builds can't ship as accepted diffs. Override for non-JS projects (e.g. `cargo check && cargo test`, `pytest && mypy`).\n\n**Not yet wired** — shadow runs currently go straight to the accept/reject prompt without running this command. The setting is declared so the gate can land zero-config when wired."
           },
           "sidecar.shadowWorkspace.sweepStaleOnActivation": {
             "type": "boolean",
@@ -2562,7 +2544,7 @@
       {
         "id": "sidecar.sidecar",
         "name": "sidecar",
-        "description": "Ask SideCar — your local or cloud AI coding assistant — directly in Copilot Chat",
+        "description": "Deprecated: use #sidecar_delegate or the SideCar panel. Ask SideCar — your local or cloud AI coding assistant — directly in Copilot Chat",
         "isSticky": true,
         "commands": [
           {
@@ -2588,57 +2570,328 @@
       {
         "name": "sidecar_read_file",
         "displayName": "Read File (SideCar)",
-        "modelDescription": "Read the full contents of a file. Returns the file text. Use when you need to inspect source code, config, or any workspace file."
+        "modelDescription": "Read the full contents of a file. Returns the file text. Use when you need to inspect source code, config, or any workspace file.",
+        "toolReferenceName": "sidecar_read_file",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "sidecar"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Relative file path from the project root. An absolute path inside the workspace also works."
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "full",
+                "compact",
+                "outline"
+              ],
+              "description": "Output mode. `full` (default) returns raw file contents. `compact` strips comments and blank-line runs. `outline` returns signatures only. Ignored when a line range is given."
+            },
+            "start_line": {
+              "type": "integer",
+              "description": "First line to return (1-based, inclusive). Omit to start at line 1. Use with end_line to read a range from a large file."
+            },
+            "end_line": {
+              "type": "integer",
+              "description": "Last line to return (1-based, inclusive). Omit to read to end of file."
+            }
+          },
+          "required": [
+            "path"
+          ]
+        }
       },
       {
         "name": "sidecar_write_file",
         "displayName": "Write File (SideCar)",
-        "modelDescription": "Create or fully overwrite a file with provided content. Use for new files or complete rewrites; prefer sidecar_edit_file for targeted changes."
+        "modelDescription": "Create or fully overwrite a file with provided content. Use for new files or complete rewrites; prefer sidecar_edit_file for targeted changes.",
+        "toolReferenceName": "sidecar_write_file",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "sidecar"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Relative file path from the project root. An absolute path inside the workspace also works."
+            },
+            "content": {
+              "type": "string",
+              "description": "Full file content to write"
+            }
+          },
+          "required": [
+            "path",
+            "content"
+          ]
+        }
       },
       {
         "name": "sidecar_edit_file",
         "displayName": "Edit File (SideCar)",
-        "modelDescription": "Apply a targeted search-and-replace edit to an existing file. Provide the exact text to find (search) and the replacement text."
+        "modelDescription": "Apply a targeted search-and-replace edit to an existing file. Provide the exact text to find (search) and the replacement text.",
+        "toolReferenceName": "sidecar_edit_file",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "sidecar"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Relative file path from the project root. An absolute path inside the workspace also works."
+            },
+            "search": {
+              "type": "string",
+              "description": "Exact text to find — whitespace and indentation must match the file byte-for-byte. Keep it to the text you are CHANGING; disambiguate with `within`, not with extra lines, since anything extra here must be repeated in `replace` or it is deleted."
+            },
+            "replace": {
+              "type": "string",
+              "description": "New text to substitute for the search match. Must differ from search — identical fields are an error. If it is very short and appears verbatim inside search, the call warns; read_file to verify."
+            },
+            "within": {
+              "type": "string",
+              "description": "Optional locator: unique text just ABOVE the edit (enclosing `class`/`def`, a docstring, a comment) saying which occurrence you mean. `search` is matched only at or after it. Must appear exactly once. Never written to the file, never repeated in `replace`. Not usable with `replace_all`."
+            },
+            "replace_all": {
+              "type": "boolean",
+              "description": "Replace EVERY occurrence of `search` instead of requiring a unique match. Use when the same text repeats. Default false."
+            }
+          },
+          "required": [
+            "path"
+          ]
+        }
       },
       {
         "name": "sidecar_list_directory",
         "displayName": "List Directory (SideCar)",
-        "modelDescription": "List files and directories at a given path. Returns names, types, and sizes. Use to explore workspace structure."
+        "modelDescription": "List files and directories at a given path. Returns names, types, and sizes. Use to explore workspace structure.",
+        "toolReferenceName": "sidecar_list_directory",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "sidecar"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Relative directory path from the project root (empty or \".\" for project root). An absolute path inside the workspace also works."
+            }
+          },
+          "required": []
+        }
       },
       {
         "name": "sidecar_search_files",
         "displayName": "Search Files (SideCar)",
-        "modelDescription": "Search across workspace files using a regex pattern and optional glob filter. Returns matching file paths and line excerpts."
+        "modelDescription": "Search across workspace files using a regex pattern and optional glob filter. Returns matching file paths and line excerpts.",
+        "toolReferenceName": "sidecar_search_files",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "sidecar"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "pattern": {
+              "type": "string",
+              "description": "Glob pattern (e.g. \"**/*.ts\", \"src/**/*.test.js\")"
+            }
+          },
+          "required": [
+            "pattern"
+          ]
+        }
       },
       {
         "name": "sidecar_run_command",
         "displayName": "Run Command (SideCar)",
-        "modelDescription": "Execute a shell command in the workspace root and return its stdout/stderr. Use for build steps, formatting, or any shell operation."
+        "modelDescription": "Execute a shell command in the workspace root and return its stdout/stderr. Use for build steps, formatting, or any shell operation.",
+        "toolReferenceName": "sidecar_run_command",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "sidecar"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "command": {
+              "type": "string",
+              "description": "Shell command to run. Mutually exclusive with command_id."
+            },
+            "timeout": {
+              "type": "number",
+              "description": "Timeout in seconds (default: 120). Use higher values for builds/installs."
+            },
+            "background": {
+              "type": "boolean",
+              "description": "If true, run in background and return an ID to check later."
+            },
+            "command_id": {
+              "type": "string",
+              "description": "Check on a background command by its ID (returned from a previous background call). Mutually exclusive with command."
+            }
+          },
+          "required": []
+        }
       },
       {
         "name": "sidecar_run_tests",
         "displayName": "Run Tests (SideCar)",
-        "modelDescription": "Run the project's test suite (or a specific test file/pattern) and return the results. Prefer this over run_command for test execution."
+        "modelDescription": "Run the project's test suite (or a specific test file/pattern) and return the results. Prefer this over run_command for test execution.",
+        "toolReferenceName": "sidecar_run_tests",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "sidecar"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "command": {
+              "type": "string",
+              "description": "Optional: explicit test command to run (e.g. \"npm test -- --coverage\", \"pytest -k myfunc\"). Omit to auto-detect from project config files."
+            },
+            "file": {
+              "type": "string",
+              "description": "Optional: relative path to a single test file to run (e.g. \"tests/auth.test.ts\"). Appended to the detected or provided command. An absolute path inside the workspace also works."
+            }
+          },
+          "required": []
+        }
       },
       {
         "name": "sidecar_git_diff",
         "displayName": "Git Diff (SideCar)",
-        "modelDescription": "Show unstaged changes, staged changes, or diff against a specific commit or branch. Use instead of running 'git diff' via shell."
+        "modelDescription": "Show unstaged changes, staged changes, or diff against a specific commit or branch. Use instead of running 'git diff' via shell.",
+        "toolReferenceName": "sidecar_git_diff",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "sidecar"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "ref1": {
+              "type": "string",
+              "description": "Optional: first ref (e.g. \"HEAD~3\", \"main\", a commit SHA)."
+            },
+            "ref2": {
+              "type": "string",
+              "description": "Optional: second ref to compare against ref1. If omitted with ref1 set, diffs ref1 against the working tree."
+            }
+          },
+          "required": []
+        }
       },
       {
         "name": "sidecar_git_status",
         "displayName": "Git Status (SideCar)",
-        "modelDescription": "Show the current git working tree status: staged, unstaged, and untracked files."
+        "modelDescription": "Show the current git working tree status: staged, unstaged, and untracked files.",
+        "toolReferenceName": "sidecar_git_status",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "sidecar"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "required": []
+        }
       },
       {
         "name": "sidecar_git_log",
         "displayName": "Git Log (SideCar)",
-        "modelDescription": "Show recent git commit history with author, date, and message. Optionally filter by file path or limit the number of commits."
+        "modelDescription": "Show recent git commit history with author, date, and message. Optionally filter by file path or limit the number of commits.",
+        "toolReferenceName": "sidecar_git_log",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "sidecar"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "number",
+              "description": "Number of commits to show. Default: 10."
+            }
+          },
+          "required": []
+        }
       },
       {
         "name": "sidecar_web_search",
         "displayName": "Web Search (SideCar)",
-        "modelDescription": "Search the web for up-to-date information. Returns ranked result snippets. Use for library docs, error messages, or anything not in the workspace."
+        "modelDescription": "Search the web for up-to-date information. Returns ranked result snippets. Use for library docs, error messages, or anything not in the workspace.",
+        "toolReferenceName": "sidecar_web_search",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "sidecar"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "Search query. Keep it specific — a few technical terms works better than a full sentence. Example: \"react useEffect cleanup function\", \"python asyncio timeout\"."
+            }
+          },
+          "required": [
+            "query"
+          ]
+        }
+      },
+      {
+        "name": "sidecar_delegate",
+        "displayName": "Delegate to SideCar",
+        "toolReferenceName": "sidecar_delegate",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(robot)",
+        "tags": [
+          "sidecar",
+          "delegate"
+        ],
+        "userDescription": "Hand a task to SideCar, which runs it on your configured model (Ollama, Anthropic, ...) under your SideCar agent mode.",
+        "modelDescription": "Hand a coding task to SideCar, a separate agent that runs on the user's own configured model. Use when the user asks for SideCar, or to have SideCar do a task with its own tools. mode 'agent' (default) lets SideCar read files, edit and run commands in the workspace under the user's approval settings; 'review', 'fix', 'explain' and 'commit-message' give one answer without changing files. Returns SideCar's final answer and the files it changed.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "task": {
+              "type": "string",
+              "description": "What SideCar should do, with enough detail to work without the conversation so far."
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "agent",
+                "review",
+                "fix",
+                "explain",
+                "commit-message"
+              ],
+              "description": "agent (default) runs SideCar's agent with tools; the others give one answer without changing files."
+            },
+            "files": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Files to attach to the task: absolute paths, or paths relative to the workspace root. Files outside the workspace are skipped."
+            }
+          },
+          "required": [
+            "task"
+          ]
+        }
       }
     ],
     "commands": [
@@ -3622,16 +3875,18 @@
     "test:mutation": "stryker run",
     "test:vsix": "node scripts/vsix-smoke.mjs",
     "test:integration": "node scripts/integration-clean.mjs pre && npm run compile && npm run bundle && tsc -p src/test/integration/tsconfig.json && node scripts/integration-clean.mjs post && vscode-test",
-    "eval:llm": "vitest run --config vitest.eval.config.ts",
+    "eval:llm": "vitest run --config vitest.eval.config.ts tests/llm-eval/prompt.eval.ts tests/llm-eval/agent.eval.ts",
     "eval:smoke": "cross-env SIDECAR_EVAL_TAGS=smoke vitest run --config vitest.eval.config.ts tests/llm-eval/agent.eval.ts",
     "eval:agent": "vitest run --config vitest.eval.config.ts tests/llm-eval/agent.eval.ts",
     "eval:agent:baseline": "cross-env SIDECAR_AGENT_SEED=42 vitest run --config vitest.eval.config.ts tests/llm-eval/agentBaseline.eval.ts",
     "eval:agent:baseline:record": "cross-env SIDECAR_RECORD_AGENT_BASELINE=1 SIDECAR_AGENT_SEED=42 vitest run --config vitest.eval.config.ts tests/llm-eval/agentBaseline.eval.ts",
-    "eval:ablation": "vitest run --config vitest.eval.config.ts tests/llm-eval/ablation.eval.ts",
+    "eval:ablation": "cross-env SIDECAR_EVAL_ABLATION=1 vitest run --config vitest.eval.config.ts tests/llm-eval/ablation.eval.ts",
+    "eval:arms": "cross-env SIDECAR_EVAL_ABLATION=1 vitest run --config vitest.eval.config.ts tests/llm-eval/armsAblation.eval.ts",
     "eval:prompt": "vitest run --config vitest.eval.config.ts tests/llm-eval/prompt.eval.ts",
     "eval:case": "vitest run --config vitest.eval.config.ts tests/llm-eval/agent.eval.ts tests/llm-eval/prompt.eval.ts",
     "eval:parity": "vitest run --config vitest.eval.config.ts tests/llm-eval/embeddingParity.eval.ts",
     "eval:parity:record": "cross-env SIDECAR_RECORD_PARITY_BASELINE=1 vitest run --config vitest.eval.config.ts tests/llm-eval/embeddingParity.eval.ts",
+    "eval:retrieval": "vitest run --config vitest.eval.config.ts tests/llm-eval/retrieval.eval.ts tests/llm-eval/liveRepoCase.eval.ts",
     "eval:compare": "vitest run --config vitest.eval.config.ts tests/llm-eval/modelComparison.eval.ts",
     "eval:guardprobe": "cross-env SIDECAR_EVAL_TRAJECTORY_DIR=.sidecar/logs/eval-trajectories vitest run --config vitest.eval.config.ts tests/llm-eval/guardProbe.eval.ts",
     "eval:reliability": "cross-env SIDECAR_EVAL_TAGS=smoke SIDECAR_EVAL_TRIALS=3 vitest run --config vitest.eval.config.ts tests/llm-eval/agent.eval.ts",
@@ -3650,7 +3905,7 @@
     "deadcode": "knip --no-progress",
     "deadcode:prod": "knip --config knip.production.jsonc --production --include files --no-progress",
     "deadcode:fix": "knip --fix --no-progress",
-    "promptlab": "npx --yes tsx bench/promptlab/cli.ts"
+    "promptlab": "tsx bench/promptlab/cli.ts"
   },
   "devDependencies": {
     "@duckdb/node-api": "^1.5.2-r.1",
@@ -3664,7 +3919,7 @@
     "@types/vscode": "^1.116.0",
     "@typescript-eslint/eslint-plugin": "^8.59.0",
     "@typescript-eslint/parser": "^8.59.0",
-    "@vitest/coverage-v8": "^4.1.10",
+    "@vitest/coverage-v8": "^4.1.12",
     "@vscode/test-cli": "^0.0.15",
     "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^3.9.1",
@@ -3674,20 +3929,21 @@
     "eslint": "^10.2.1",
     "eslint-config-prettier": "^10.1.8",
     "fast-check": "^4.9.0",
-    "happy-dom": "^20.10.5",
+    "happy-dom": "^21.0.4",
     "husky": "^9.1.7",
     "knip": "^6.32.2",
     "lint-staged": "^16.4.0",
-    "mysql2": "^3.22.2",
+    "mysql2": "^3.26.1",
     "pg": "^8.20.0",
     "prettier": "^3.8.3",
     "tree-sitter-wasms": "^0.1.13",
+    "tsx": "^4.23.15",
     "typescript": "^5.3.0",
-    "vitest": "^4.1.10"
+    "vitest": "^4.1.12"
   },
   "dependencies": {
-    "@huggingface/transformers": "^4.1.0",
-    "@modelcontextprotocol/sdk": "^1.29.0",
+    "@huggingface/transformers": "^4.3.2",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "mermaid": "^11.14.0",
     "pdf-parse": "^2.4.5",
     "playwright-core": "^1.59.1",
@@ -3699,6 +3955,34 @@
   "overrides": {
     "uuid": ">=14.0.0",
     "diff": ">=9.0.0",
-    "serialize-javascript": ">=7.0.5"
+    "serialize-javascript": ">=7.0.5",
+    "qs": "^6.17.1",
+    "@vscode/test-cli": {
+      "glob": "^14.0.6",
+      "minimatch": "^11.0.10"
+    },
+    "test-exclude": {
+      "glob": "^14.0.6",
+      "minimatch": "^11.0.10"
+    },
+    "mocha": {
+      "glob": "^14.0.6",
+      "minimatch": "^11.0.10"
+    },
+    "@vscode/vsce": {
+      "glob": "^14.0.6"
+    },
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "^11.0.10"
+    },
+    "eslint": {
+      "minimatch": "^11.0.10"
+    },
+    "@eslint/config-array": {
+      "minimatch": "^11.0.10"
+    },
+    "@stryker-mutator/core": {
+      "minimatch": "^11.0.10"
+    }
   }
 }

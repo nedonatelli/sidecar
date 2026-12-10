@@ -1363,3 +1363,47 @@ describe('handleInit', () => {
     );
   });
 });
+
+// #563: two races in the chat state.
+describe('chat-state races (#563)', () => {
+  it("/batch's cleanup leaves a newer run's controller and spinner alone", async () => {
+    const { parseBatchInput, runBatch } = await import('../../agent/batch.js');
+    // Earlier tests leave one-shot mocks queued; this one needs its own.
+    vi.mocked(parseBatchInput).mockReset();
+    vi.mocked(runBatch).mockReset();
+    vi.mocked(parseBatchInput).mockReturnValue({ mode: 'sequential', tasks: [{ id: 0, prompt: 't' }] } as never);
+    const mod = await import('./agentHandlers.js');
+    const state = {
+      client: { updateConnection: vi.fn(), updateModel: vi.fn(), updateSystemPrompt: vi.fn() },
+      postMessage: vi.fn(),
+      abortController: null as AbortController | null,
+    };
+    const newer = new AbortController();
+    vi.mocked(runBatch).mockImplementation((async () => {
+      state.abortController = newer; // a chat message started its own run mid-batch
+      return [];
+    }) as never);
+    await mod.handleBatch(state as never, '- t');
+    expect(state.abortController).toBe(newer);
+    expect(state.postMessage).not.toHaveBeenCalledWith({ command: 'setLoading', isLoading: false });
+  });
+
+  it('/compact drops its summary when the conversation changed while it ran', async () => {
+    const messages = Array.from({ length: 6 }, (_, i) => ({ role: i % 2 === 0 ? 'user' : 'assistant', content: 'm' }));
+    const state = { messages, chatGeneration: 0, client: {}, saveHistory: vi.fn(), postMessage: vi.fn() };
+    mockSummarize.mockImplementationOnce(async () => {
+      state.chatGeneration++; // New chat during the summary
+      return {
+        messages: [{ role: 'user', content: 'summary' }],
+        freedChars: 900,
+        metadata: { turnsSummarized: 3, turnsCount: 5 },
+      };
+    });
+    await handleCompactContext(state as never);
+    expect(state.messages).toHaveLength(6);
+    expect(state.saveHistory).not.toHaveBeenCalled();
+    expect(state.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ content: expect.stringContaining('Compaction discarded') }),
+    );
+  });
+});

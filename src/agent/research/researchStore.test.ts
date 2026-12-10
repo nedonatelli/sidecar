@@ -24,6 +24,16 @@ describe('ResearchStore', () => {
   });
 
   describe('createProject', () => {
+    // #580: a second project with the same title overwrote the first.
+    it('numbers the slug instead of overwriting an existing project', async () => {
+      vi.mocked(sd.readJson).mockImplementation(async (rel: string) =>
+        rel === 'research/fir-vs-wavelet/project.yaml' ? ({ slug: 'fir-vs-wavelet' } as never) : null,
+      );
+      const p = await store.createProject('FIR vs Wavelet', 'Again?');
+      expect(p.slug).toBe('fir-vs-wavelet-2');
+      expect(sd.writeJson).not.toHaveBeenCalledWith('research/fir-vs-wavelet/project.yaml', expect.anything());
+    });
+
     it('slugifies the title', async () => {
       const p = await store.createProject('FIR vs Wavelet', 'Does wavelet beat FFT?');
       expect(p.slug).toBe('fir-vs-wavelet');
@@ -59,6 +69,17 @@ describe('ResearchStore', () => {
       const fake = { slug: 'my-proj', title: 'My Proj', hypotheses: [] };
       vi.mocked(sd.readJson).mockResolvedValueOnce(fake);
       expect(await store.loadProject('my-proj')).toEqual(fake);
+    });
+
+    // A project is saved back to the folder it was loaded from. The slug stored
+    // inside project.yaml used to pick the write path, so a file whose slug
+    // named another folder was saved there.
+    it('saves a project back to the folder it was loaded from, whatever slug the file holds', async () => {
+      const stored = { slug: '../../elsewhere', title: 'X', hypotheses: [], updatedAt: 0 };
+      vi.mocked(sd.readJson).mockResolvedValueOnce(stored);
+      await store.addHypothesis('x', 'h1');
+      expect(sd.writeJson).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(sd.writeJson).mock.calls[0][0]).toBe('research/x/project.yaml');
     });
   });
 
