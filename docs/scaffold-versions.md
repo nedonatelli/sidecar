@@ -40,6 +40,26 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 7.0.61 — retrieval indexes: cache pairing, stale files, prose sync, PDF passages (2026-12)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.57, noting the patch (7.0.58-7.0.60 are
+#624, #625 and #627).
+
+- **What changed**: the file-embedding and Project Knowledge caches write
+  their vectors first and then a meta file that records a hash of them;
+  restore refuses a pair whose hash or length does not match, so one
+  window's file list can no longer sit beside another's vectors. A cache
+  written before this change is rebuilt once. Files deleted while VS Code
+  was closed are dropped from the embedding index at startup, in one
+  compaction. The prose-chunk retriever is kept for the session instead of
+  rebuilt every turn, re-syncs at most once a minute, and skips files over
+  100 KB. In editing turns a PDF passage keeps its text instead of
+  collapsing to the PDF's path (#559).
+- **Eval impact:** none. SWE runs build their symbol index in memory with
+  their own cache files and index no PDFs; the agent eval does not run the
+  prose-chunk retriever.
+
 ### 7.0.57 — shadow runs: no audit buffer, security scan of the written file (2026-12)
 
 PATCH: no mechanism in the scaffold descriptor is added, removed or

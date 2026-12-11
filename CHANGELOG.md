@@ -18,6 +18,21 @@ All notable changes to the SideCar extension will be documented in this file.
   `explain` and `commit-message` modes are the old `/review`, `/fix`, `/explain` and
   `/commit-message` commands.
 
+### Fixed
+
+- **Semantic search no longer matches files with another file's vectors**
+  ([#559](https://github.com/nedonatelli/sidecar/issues/559)). Two windows on one folder, or a crash
+  while saving, could leave one window's file list beside the other's vectors, and nothing ever
+  re-embedded them. The cache now refuses a mismatched pair and rebuilds; existing caches are
+  rebuilt once.
+- **Files deleted while VS Code was closed leave the search index** (#559). After a branch switch
+  they kept their vectors and crowded out live files.
+- **Prose documents are no longer re-read and re-embedded on every turn** (#559). The prose index is
+  kept for the session, refreshed at most once a minute, and skips files over 100 KB, so a large log
+  file is no longer read every turn.
+- **Passages from indexed PDFs reach the prompt in editing turns** (#559). They were replaced by
+  the PDF's path, which `read_file` cannot usefully read.
+
 ## [0.138.0] - 2026-12-09
 
 This release closes a set of ways a repository's own files could steer SideCar: the agent no
