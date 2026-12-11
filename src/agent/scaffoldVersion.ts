@@ -80,6 +80,13 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **7.0.60** (2026-12) — stores and parsers (#568): remembered
+ *   instructions and pins are changed by re-reading the file under a lock
+ *   shared across windows, and one durable store serves a window; a
+ *   cancelled turn's issue fetch is not cached, and a network failure is
+ *   kept 60 s instead of 5 min; conflict markers must be exactly seven
+ *   characters. PATCH. No eval: evals start with no remembered instructions,
+ *   pins or issue trackers, and do not parse conflicts.
  * - **7.0.57** (2026-12) — in a run with its own tree (fork, facet, arena,
  *   shadow) audit mode no longer buffers writes, and the post-write security
  *   scan reads the file as written there rather than the main tree's copy
@@ -605,7 +612,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '7.0.57';
+export const SCAFFOLD_VERSION = '7.0.60';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */

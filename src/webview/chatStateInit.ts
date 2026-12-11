@@ -87,7 +87,7 @@ export function initializeChatSubsystems(
   }
 
   if (sidecarDir) {
-    state.durableMemoryStore = new DurableMemoryStore(`${sidecarDir.getPath()}/memory`);
+    state.durableMemoryStore = DurableMemoryStore.forDir(sidecarDir.getPath('memory'));
     state.durableMemoryStore.load().catch((err) => {
       logger.warn('Failed to load durable memory:', err);
     });
