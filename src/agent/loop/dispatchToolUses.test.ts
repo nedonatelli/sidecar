@@ -12,8 +12,8 @@ import { stubLoopState } from './testHelpers.js';
 //     executeMultiFilePlan runs; on plan=null, fall back to
 //     executeToolUses.
 //   - Plan surfaces via onEditPlan callback.
-//   - latestUserPromptText scans both string and content-block
-//     content for @no-plan sentinel suppression.
+//   - The @no-plan scan reads the run's request (state.userRequestText),
+//     falling back to the last user message in hand-built states.
 // ---------------------------------------------------------------------------
 
 vi.mock('../editPlanner.js', () => ({
@@ -281,6 +281,22 @@ describe('dispatchPendingToolUses — user prompt sentinel scan', () => {
     const pending = [tu('write_file', 'a.ts'), tu('write_file', 'b.ts'), tu('write_file', 'c.ts')];
     await dispatchPendingToolUses(state, pending, client, options, stubCallbacks(), signal, config());
     expect(vi.mocked(shouldRunPlannerPass).mock.calls[0][1].userPromptText).toBe('');
+  });
+
+  it("reads the run's request, not a loop nudge that came after it (#567)", async () => {
+    vi.mocked(shouldRunPlannerPass).mockReturnValue(false);
+    const state = stubLoopState({
+      logger: { info: vi.fn(), warn: vi.fn() } as unknown as LoopState['logger'],
+      userRequestText: '@no-plan rename foo to bar everywhere',
+      messages: [
+        { role: 'user', content: '@no-plan rename foo to bar everywhere' },
+        { role: 'assistant', content: 'I will rename it.' },
+        { role: 'user', content: 'You described the change but did not make it. Call edit_file now.' },
+      ],
+    });
+    const pending = [tu('write_file', 'a.ts'), tu('write_file', 'b.ts'), tu('write_file', 'c.ts')];
+    await dispatchPendingToolUses(state, pending, client, options, stubCallbacks(), signal, config());
+    expect(vi.mocked(shouldRunPlannerPass).mock.calls[0][1].userPromptText).toContain('@no-plan');
   });
 });
 

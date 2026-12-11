@@ -40,6 +40,33 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 7.0.63 — run endings: Stop during a gate, error-path cleanup, steers, compression anchor (2026-12)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.62, noting the patch.
+
+- **What changed** (#561, #567):
+  - A Stop that lands while a completion-gate hook is checking ends the run
+    `aborted`, not `natural`, so the keep-best ratchet no longer runs on it.
+  - A run that ends on a backend error (a 502, an Ollama parse error) cleans
+    up its scratch, as every non-abort ending does. One helper decides this
+    for both the normal and the error path.
+  - Sub-agents inherit `skipScratchCleanup` and `scratchCleanupOnAbort`.
+  - A mid-run steer is appended to the gates' and scratch cleanup's copy of
+    the request, not only to `userRequestText`.
+  - The planner's `@no-plan` check reads the run's request, not the newest
+    user message (which, after a nudge, is the nudge).
+  - The failure bucket and next-step suggestions count this run's tool calls,
+    kept on the loop state, not the copied chat history.
+  - Post-tool compression keeps the measured token anchor, as pre-turn
+    compression does, instead of falling back to the character estimate.
+- **Eval impact:** post-tool compression fired in 227 of 5,069 recorded SWE
+  runs at scaffold 6 and later (914 firings; 109 of 303 runs on
+  gemma4:26b-a4b). Backend-error endings: 146 runs, 5 of which shipped a
+  scratch file. Sub-agents: 6 runs. A Stop during a gate check: 0. Steers,
+  `@no-plan` and earlier-run history cannot occur in evals; the failure-count
+  change alters only the end-of-run label.
+
 ### 7.0.57 — shadow runs: no audit buffer, security scan of the written file (2026-12)
 
 PATCH: no mechanism in the scaffold descriptor is added, removed or

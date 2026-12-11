@@ -53,7 +53,7 @@ import { repairMalformedToolUses } from './loop/toolCallRepair.js';
 import { withholdUnfinishedToolCalls } from './loop/withheldToolCalls.js';
 import { applyFenceWrite } from './loop/fenceWrite.js';
 import { notifyIterationStart, maybeEmitProgressSummary, shouldStopAtCheckpoint } from './loop/notifications.js';
-import { finalize } from './loop/finalize.js';
+import { finalize, recordRunToolResults } from './loop/finalize.js';
 import { maybeForceFinalAnswer } from './loop/forceFinalAnswer.js';
 import {
   captureRatchetOriginals,
@@ -61,7 +61,12 @@ import {
   evaluateRatchetAtTermination,
   makeWorkspaceRatchetIo,
 } from './loop/keepBestRatchetWiring.js';
-import { captureScratchBaseline, cleanupScratchAtTermination, noteScratchToolCalls } from './loop/scratchCleanup.js';
+import {
+  captureScratchBaseline,
+  cleanupScratchAtTermination,
+  noteScratchToolCalls,
+  shouldCleanScratchAtTermination,
+} from './loop/scratchCleanup.js';
 import { drainSteerQueueAtBoundary } from './loop/steerDrain.js';
 import type { SteerQueue } from './steerQueue.js';
 import type { PendingEditStore } from './pendingEdits.js';
@@ -1021,6 +1026,13 @@ export async function runAgentLoop(
           fullText,
         };
         const emptyMutated = await hookBus.runEmptyResponse(state, emptyCtx);
+        // A Stop that lands during a gate's check (the syntax gate's parse can
+        // take seconds) is an abort, not a natural finish: a natural finish
+        // runs the ratchet, which may revert files a Stop must leave alone (#561).
+        if (signal.aborted) {
+          state.termination = 'aborted';
+          break;
+        }
         if (emptyMutated) {
           // A scaffold reprompt fired (completion gate). Arm the keep-best
           // ratchet at this boundary if it hasn't been — everything the model
@@ -1221,6 +1233,9 @@ export async function runAgentLoop(
       maybeReleaseEnforceLock(pendingToolUses, toolResults, state, callbacks);
       const steers = state.messages.splice(steersFrom);
 
+      // This run's own counts for the failure bucket and suggestions (#567).
+      recordRunToolResults(state, pendingToolUses, toolResults);
+
       // Emit structured audit record per tool call.
       if (state.logger) {
         for (let i = 0; i < pendingToolUses.length; i++) {
@@ -1325,9 +1340,10 @@ export async function runAgentLoop(
         state.termination = aborted ? 'aborted' : 'error';
         if (!aborted) state.terminationError = err instanceof Error ? err.message : String(err);
       }
-      // A harness timer that fires mid-request ends the run here, not at the
-      // cleanup below, so its scratch files would ship in the diff (#511).
-      if (state.termination === 'aborted' && options.scratchCleanupOnAbort) {
+      // A harness timer that fires mid-request (#511), or a backend error such
+      // as a 502 (#561), ends the run here, not at the cleanup below, so its
+      // scratch files would otherwise ship in the diff.
+      if (shouldCleanScratchAtTermination(state, options)) {
         await cleanupScratchAtTermination(state, options.cwdOverride, callbacks);
       }
       // Fire onDone/flush before propagating — without this, the UI
@@ -1375,7 +1391,7 @@ export async function runAgentLoop(
   // left behind out of the workspace. After the ratchet, which may already have
   // removed files the scaffold tail created. Skipped on user-abort, like the
   // ratchet, unless the caller's aborts are its own timer (#511).
-  if (state.termination !== 'aborted' || options.scratchCleanupOnAbort) {
+  if (shouldCleanScratchAtTermination(state, options)) {
     await cleanupScratchAtTermination(state, options.cwdOverride, callbacks);
   }
 

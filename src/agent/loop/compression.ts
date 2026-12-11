@@ -492,8 +492,10 @@ export function maybeCompressPostTool(state: LoopState): void {
   if (postToolTokens > state.maxTokens * compressionThreshold) {
     const compressed = compressMessages(state.messages);
     if (compressed) {
+      // Keep the measured anchor, as pre-turn compression does: the projection
+      // subtracts the removed chars from it. Dropping it fell back to the char
+      // estimate, which undercounts JSON-heavy context by about 42% (#567).
       state.totalChars -= compressed;
-      state.lastActualInputTokens = undefined;
       state.logger?.info(`Post-tool compression: removed ${compressed} chars`);
     }
   }

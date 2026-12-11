@@ -402,6 +402,11 @@ export interface LoopState {
   // is off or in audit mode. scratchCleanup.ts is the only reader/writer.
   scratch?: import('./scratchCleanup.js').ScratchRunState;
 
+  // This run's tool calls, errors and tool names, for the failure bucket and
+  // next-step suggestions (#567). finalize.ts's recordRunToolResults is the
+  // only writer. Optional so hand-built test states still work.
+  runToolStats?: import('./finalize.js').RunToolStats;
+
   // Per-tool call counts for budget enforcement. toolBudget.ts is
   // the only reader; executeToolUses.ts is the only writer.
   toolCallCounts: Map<string, number>;
@@ -532,6 +537,7 @@ export function initLoopState(messages: ChatMessage[], options: AgentOptions): L
     appliedEdits: new Map(),
     unappliedEditNudged: false,
     toolCallCounts: new Map<string, number>(),
+    runToolStats: { calls: 0, errors: 0, names: new Set<string>() },
     gateState: createGateState(lastUserText(copiedMessages), {
       pythonRedCheck: (options.config ?? getConfig()).redCheckPythonRunnersEnabled,
       fileReferenceText: options.fileReferenceText,

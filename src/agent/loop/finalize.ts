@@ -1,4 +1,4 @@
-import type { ChatMessage } from '../../ollama/types.js';
+import type { ChatMessage, ToolResultContentBlock, ToolUseContentBlock } from '../../ollama/types.js';
 import type { AgentCallbacks } from '../loop.js';
 import type { LoopState } from './state.js';
 import { classifyFailureBucket, type RunFailureSignals } from '../failureTaxonomy.js';
@@ -43,7 +43,7 @@ export function finalize(state: LoopState, callbacks: AgentCallbacks): ChatMessa
 
   if (callbacks.onSuggestNextSteps && state.iteration > 1) {
     try {
-      const suggestions = generateNextStepSuggestions(state.messages);
+      const suggestions = generateNextStepSuggestions(runToolStatsOf(state));
       if (suggestions.length > 0) callbacks.onSuggestNextSteps(suggestions);
     } catch (e) {
       state.logger?.error(`onSuggestNextSteps error: ${e}`);
@@ -75,21 +75,13 @@ export function finalize(state: LoopState, callbacks: AgentCallbacks): ChatMessa
  *
  * `termination` is the explicit exit reason the loop recorded; when it's
  * undefined the while-loop condition fell through, which means the iteration
- * cap was reached. Tool-call counts come from the final message history so we
- * don't have to thread counters through every dispatch path; gate exhaustion
- * is inferred from the gate having spent its full injection budget while
- * edited files were still outstanding.
+ * cap was reached. Tool-call counts are this run's own (`state.runToolStats`),
+ * not the copied chat history, which holds earlier runs' calls (#567). Gate
+ * exhaustion is inferred from the gate having spent its full injection budget
+ * while edited files were still outstanding.
  */
 export function buildRunFailureSignals(state: LoopState): RunFailureSignals {
-  let toolCalls = 0;
-  let toolErrors = 0;
-  for (const msg of state.messages) {
-    if (typeof msg.content === 'string' || !Array.isArray(msg.content)) continue;
-    for (const block of msg.content) {
-      if (block.type === 'tool_use') toolCalls++;
-      if (block.type === 'tool_result' && block.is_error) toolErrors++;
-    }
-  }
+  const { calls: toolCalls, errors: toolErrors } = runToolStatsOf(state);
 
   const maxGateInjections = state.scaffoldingProfile?.maxGateInjections ?? MAX_GATE_INJECTIONS;
   const gateInjections = state.gateState?.gateInjections ?? 0;
@@ -159,24 +151,12 @@ export function scaffoldInterventionBreakdown(state: LoopState): { verificationG
  * but didn't run tests, suggest running tests. Capped at 3
  * suggestions so the UI stays tidy.
  */
-function generateNextStepSuggestions(messages: ChatMessage[]): string[] {
+function generateNextStepSuggestions(stats: RunToolStats): string[] {
   const suggestions: string[] = [];
-  const toolsUsed = new Set<string>();
-  let hadErrors = false;
-  let wroteFiles = false;
-  let ranTests = false;
-
-  for (const msg of messages) {
-    if (typeof msg.content === 'string' || !Array.isArray(msg.content)) continue;
-    for (const block of msg.content) {
-      if (block.type === 'tool_use') {
-        toolsUsed.add(block.name);
-        if (block.name === 'write_file' || block.name === 'edit_file') wroteFiles = true;
-        if (block.name === 'run_tests') ranTests = true;
-      }
-      if (block.type === 'tool_result' && block.is_error) hadErrors = true;
-    }
-  }
+  const toolsUsed = stats.names;
+  const hadErrors = stats.errors > 0;
+  const wroteFiles = toolsUsed.has('write_file') || toolsUsed.has('edit_file');
+  const ranTests = toolsUsed.has('run_tests');
 
   if (wroteFiles && !ranTests) {
     suggestions.push('Run tests to verify the changes');
@@ -192,4 +172,53 @@ function generateNextStepSuggestions(messages: ChatMessage[]): string[] {
   }
 
   return suggestions.slice(0, 3);
+}
+
+/** This run's own tool calls: what the failure bucket and the suggestions count (#567). */
+export interface RunToolStats {
+  calls: number;
+  errors: number;
+  names: Set<string>;
+}
+
+export function newRunToolStats(): RunToolStats {
+  return { calls: 0, errors: 0, names: new Set() };
+}
+
+/**
+ * Count one dispatched batch into the run's stats. Called where the loop
+ * handles tool results, so the count survives compression, which splices
+ * messages out of the history, and never includes an earlier run's calls.
+ */
+export function recordRunToolResults(
+  state: Pick<LoopState, 'runToolStats'>,
+  toolUses: readonly ToolUseContentBlock[],
+  results: readonly (ToolResultContentBlock | undefined)[],
+): void {
+  const stats = (state.runToolStats ??= newRunToolStats());
+  for (const tu of toolUses) {
+    stats.calls++;
+    stats.names.add(tu.name);
+  }
+  for (const r of results) if (r?.is_error) stats.errors++;
+}
+
+/**
+ * The run's stats. A hand-built state without them (tests) falls back to
+ * scanning its messages, which is right only when they hold this run alone.
+ */
+function runToolStatsOf(state: Pick<LoopState, 'runToolStats' | 'messages'>): RunToolStats {
+  if (state.runToolStats) return state.runToolStats;
+  const stats = newRunToolStats();
+  for (const msg of state.messages) {
+    if (typeof msg.content === 'string' || !Array.isArray(msg.content)) continue;
+    for (const block of msg.content) {
+      if (block.type === 'tool_use') {
+        stats.calls++;
+        stats.names.add(block.name);
+      }
+      if (block.type === 'tool_result' && block.is_error) stats.errors++;
+    }
+  }
+  return stats;
 }
