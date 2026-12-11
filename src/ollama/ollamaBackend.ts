@@ -845,6 +845,17 @@ export class OllamaBackend implements ApiBackend {
     return numCtx;
   }
 
+  /**
+   * The context window this backend sends as `num_ctx` for `model`: the
+   * pinned override, else the probed window floored at 32K and capped per
+   * model. The loop's budget reads this, so the budget and the request cannot
+   * disagree (#558). The budget used to be computed separately, with no cap
+   * for a remote server, and budgeted 262K against a 131K request.
+   */
+  contextWindow(model: string, ollamaNumCtx: number | null | undefined): Promise<number> {
+    return this.resolveNumCtx(model, ollamaNumCtx);
+  }
+
   async complete(
     model: string,
     systemPrompt: string,

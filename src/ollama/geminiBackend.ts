@@ -55,6 +55,11 @@ export class GeminiBackend extends OpenAIBackend {
     return `${this.baseUrl}/models`;
   }
 
+  /** Google's OpenAI-compatible `/models` reports no context window, so there is nothing to ask (#558). */
+  override async contextWindowFromModels(): Promise<number | null> {
+    return null;
+  }
+
   /**
    * List models available for the current API key. Google's own endpoint is
    * used only when the base URL is Google's: behind a gateway (LiteLLM, a

@@ -18,6 +18,18 @@ All notable changes to the SideCar extension will be documented in this file.
   `explain` and `commit-message` modes are the old `/review`, `/fix`, `/explain` and
   `/commit-message` commands.
 
+### Fixed
+
+- **A remote Ollama server is budgeted for the window it actually gets**
+  ([#558](https://github.com/nedonatelli/sidecar/issues/558)). The budget ignored the per-model cap
+  for any Ollama not at `localhost:11434`, so it could plan for twice the real window; once history
+  passed it, Ollama silently dropped the front of the prompt and compression never ran.
+- **`sidecar.contextLimit` no longer budgets past Ollama's window** (#558). A limit above the window
+  the request sends is now ignored; a lower one still lowers the budget.
+- **OpenRouter, Groq, Fireworks and self-hosted servers report the model's context window** (#558).
+  The budget used to fall back to 128K, so a 32K model answered "maximum context length" errors
+  instead of compressing. The answer is cached, so the extra request is made once per model.
+
 ## [0.138.0] - 2026-12-09
 
 This release closes a set of ways a repository's own files could steer SideCar: the agent no
