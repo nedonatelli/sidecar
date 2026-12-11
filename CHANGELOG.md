@@ -18,6 +18,24 @@ All notable changes to the SideCar extension will be documented in this file.
   `explain` and `commit-message` modes are the old `/review`, `/fix`, `/explain` and
   `/commit-message` commands.
 
+### Fixed
+
+- **Files under catch-all routes can be read and edited**
+  ([#562](https://github.com/nedonatelli/sidecar/issues/562)). Any path containing `..` was refused
+  as traversal, which blocked `app/[...slug]/page.tsx` and similar route files. Only a path segment
+  that is itself a parent reference is refused now.
+- **`run_tests` in a shadow or fork run finds the runner that run added** (#562). It detected the
+  runner from the main tree while running the command in the run's own tree.
+- **Git tools no longer hang or fail on large output**
+  ([#565](https://github.com/nedonatelli/sidecar/issues/565)). Stop now ends a git call in progress;
+  push and pull time out after 5 minutes and fail at once if git would ask for credentials, instead
+  of waiting on a prompt nobody can see; `git_diff` and `git_status` truncate a large result instead
+  of failing above 1 MB.
+- **`git_pull` pulls from the branch's upstream** (#565). Without `rebase` it named `origin`, which
+  failed on a branch tracking another remote.
+- **`git_log` returns the number of commits asked for, up to 200** (#565). It stopped at 50.
+  `git_search_history` now treats a negative or fractional `max_results` as a count from 1 to 100.
+
 ## [0.138.0] - 2026-12-09
 
 This release closes a set of ways a repository's own files could steer SideCar: the agent no

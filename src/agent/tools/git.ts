@@ -1,4 +1,4 @@
-import { exec, execFile } from 'child_process';
+import { execFile } from 'child_process';
 import { promisify } from 'util';
 import type { ToolDefinition } from '../../ollama/types.js';
 import { GitCLI } from '../../github/git.js';
@@ -13,7 +13,6 @@ import { getDefaultAuditBuffer } from '../audit/auditBuffer.js';
 import { shouldBufferCommits } from './auditHelper.js';
 import { getConfig } from '../../config/settings.js';
 
-const execAsync = promisify(exec);
 const execFileAsync = promisify(execFile);
 
 // Git tools: thin wrappers over GitCLI. Keeping the full family grouped
@@ -45,7 +44,7 @@ export const gitDiffDef: ToolDefinition = {
 
 export async function gitDiffTool(input: Record<string, unknown>, context?: ToolExecutorContext): Promise<string> {
   try {
-    const git = new GitCLI(context?.cwd);
+    const git = new GitCLI(context?.cwd, { signal: context?.signal });
     // Credential files are left out, as grep and read_file leave them out:
     // this tool needs no approval, and its output goes to the model.
     const result = await git.diff(input.ref1 as string | undefined, input.ref2 as string | undefined, {
@@ -80,7 +79,7 @@ export const gitStatusDef: ToolDefinition = {
 
 export async function gitStatus(_input?: Record<string, unknown>, context?: ToolExecutorContext): Promise<string> {
   try {
-    return await new GitCLI(context?.cwd).status();
+    return await new GitCLI(context?.cwd, { signal: context?.signal }).status();
   } catch (err) {
     throw new Error(`git status failed: ${formatToolError(err)}`);
   }
@@ -109,7 +108,7 @@ export const gitStageDef: ToolDefinition = {
 
 export async function gitStage(input: Record<string, unknown>, context?: ToolExecutorContext): Promise<string> {
   try {
-    return await new GitCLI(context?.cwd).stage(input.files as string[] | undefined);
+    return await new GitCLI(context?.cwd, { signal: context?.signal }).stage(input.files as string[] | undefined);
   } catch (err) {
     throw new Error(`git stage failed: ${formatToolError(err)}`);
   }
@@ -152,7 +151,7 @@ export async function gitCommit(input: Record<string, unknown>, context?: ToolEx
       return `Commit queued in audit buffer: ${message.split('\n')[0]} (executes on accept)`;
     }
 
-    return await new GitCLI(context?.cwd).commit(message, extraTrailers);
+    return await new GitCLI(context?.cwd, { signal: context?.signal }).commit(message, extraTrailers);
   } catch (err) {
     throw new Error(`git commit failed: ${formatToolError(err)}`);
   }
@@ -177,8 +176,10 @@ export const gitLogDef: ToolDefinition = {
 
 export async function gitLog(input: Record<string, unknown>, context?: ToolExecutorContext): Promise<string> {
   try {
-    const git = new GitCLI(context?.cwd);
-    const commits = await git.log(Math.min(Math.max(1, (input.count as number) || 10), 200));
+    const git = new GitCLI(context?.cwd, { signal: context?.signal });
+    // GitCLI.log is the one clamp (1-200, whole numbers): a second one here
+    // at 200 hid the inner 50, so count=100 silently returned 50 (#565).
+    const commits = await git.log(Number(input.count) || 10);
     if (commits.length === 0) return 'No commits found.';
     return commits.map((c) => `${c.hash} ${c.message} (${c.author}, ${c.date})`).join('\n');
   } catch (err) {
@@ -326,7 +327,7 @@ export async function describeGitPush(input: Record<string, unknown>, cwd?: stri
 
 export async function gitPush(input: Record<string, unknown>, context?: ToolExecutorContext): Promise<string> {
   const config = getConfig();
-  const git = new GitCLI(context?.cwd);
+  const git = new GitCLI(context?.cwd, { signal: context?.signal });
   let target: PushTarget;
   try {
     target = await resolvePushTarget(git, input);
@@ -392,15 +393,10 @@ export const gitPullDef: ToolDefinition = {
 
 export async function gitPull(input: Record<string, unknown>, context?: ToolExecutorContext): Promise<string> {
   try {
-    // GitCLI.pull doesn't support --rebase flag yet, so handle it here
-    if (input.rebase) {
-      const { stdout, stderr } = await execAsync('git pull --rebase', {
-        cwd: resolveRoot(context),
-        timeout: 60_000,
-      });
-      return (stdout + '\n' + stderr).trim() || 'Pull complete.';
-    }
-    return await new GitCLI(context?.cwd).pull();
+    // No remote named: both paths pull from the branch's upstream (#565).
+    return await new GitCLI(context?.cwd, { signal: context?.signal }).pull(undefined, undefined, {
+      rebase: input.rebase === true,
+    });
   } catch (err) {
     throw new Error(`git pull failed: ${formatToolError(err)}`);
   }
@@ -434,7 +430,7 @@ export async function gitBranch(input: Record<string, unknown>, context?: ToolEx
   const name = input.name as string | undefined;
   try {
     if (action !== 'list') refuseSharedRefChange(context, `git branch ${action}`);
-    const git = new GitCLI(context?.cwd);
+    const git = new GitCLI(context?.cwd, { signal: context?.signal });
     switch (action) {
       case 'create': {
         if (!name) throw new Error('Error: branch name required for create.');
@@ -497,7 +493,7 @@ export async function gitStash(input: Record<string, unknown>, context?: ToolExe
   try {
     const stashAction = (input.action as string) || 'push';
     if (stashAction !== 'list') refuseSharedRefChange(context, `git stash ${stashAction}`);
-    return await new GitCLI(context?.cwd).stash((input.action as string) || 'push', {
+    return await new GitCLI(context?.cwd, { signal: context?.signal }).stash((input.action as string) || 'push', {
       message: input.message as string | undefined,
       index: input.index as number | undefined,
     });
@@ -576,13 +572,15 @@ export async function gitSearchHistory(input: Record<string, unknown>, context?:
     if (!query) throw new Error('Error: query is required.');
 
     const searchType = (input.search_type as string | undefined) ?? 'both';
-    const maxResults = Math.min(Number(input.max_results) || 20, 100);
+    // A whole number from 1 to 100: a negative or fractional value reached
+    // git's --max-count unchanged (#565).
+    const maxResults = Math.min(Math.max(1, Math.floor(Number(input.max_results)) || 20), 100);
     const pathArg = (input.path as string | undefined)?.trim();
 
     const root = resolveRoot(context);
     const logFormat = '--pretty=format:%H|%as|%an|%s';
 
-    // Use execFile (not execAsync) so all arguments are passed as separate
+    // Use execFile (not a shell) so all arguments are passed as separate
     // array elements — never shell-interpolated. This prevents command
     // injection via LLM-controlled `query` or `path` values.
     //

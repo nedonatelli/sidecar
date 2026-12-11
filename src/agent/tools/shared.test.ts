@@ -116,6 +116,20 @@ describe('validateFilePath', () => {
     expect(validateFilePath('src/../etc/passwd')).toContain('path traversal');
   });
 
+  // #562: a `..` inside a segment is not a parent reference. Catch-all route
+  // files were refused by every file tool.
+  it.each(['app/blog/[...slug]/page.tsx', 'pages/[...all].tsx', 'src/[[...opt]]/+page.svelte', 'notes/v1..v2.md'])(
+    'accepts %s',
+    (p) => {
+      expect(validateFilePath(p)).toBeNull();
+    },
+  );
+
+  // Windows strips trailing dots and spaces from a segment, so these climb too.
+  it.each(['..', '../x', 'a/..', 'a\\..\\b', '.. /x', '.../x', 'a/.. ./b'])('refuses %s as traversal', (p) => {
+    expect(validateFilePath(p)).toContain('path traversal');
+  });
+
   it('rejects absolute paths', () => {
     expect(validateFilePath('/etc/passwd')).toContain('absolute');
   });

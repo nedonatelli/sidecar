@@ -36,6 +36,71 @@ describe('GitCLI', () => {
     });
   }
 
+  // #565: push and pull have a timeout and cannot wait on an invisible
+  // credential prompt; every call can be cancelled with the run.
+  it.each([
+    ['push', (g: GitCLI) => g.push('origin', 'main')],
+    ['push -u', (g: GitCLI) => g.pushWithUpstream()],
+    ['pull', (g: GitCLI) => g.pull()],
+  ])('%s runs with a timeout and GIT_TERMINAL_PROMPT=0', async (_label, run) => {
+    mockGitOutput('');
+    await run(git);
+    const opts = mockExecFile.mock.calls[0][2] as { timeout?: number; env?: Record<string, string> };
+    expect(opts.timeout).toBeGreaterThan(0);
+    expect(opts.env?.GIT_TERMINAL_PROMPT).toBe('0');
+    expect(opts.env?.PATH ?? opts.env?.Path).toBeDefined();
+  });
+
+  it('passes the run signal to git, and names a cancelled call as cancelled', async () => {
+    const ac = new AbortController();
+    const g = new GitCLI('/mock/workspace', { signal: ac.signal });
+    ac.abort();
+    mockGitError('The operation was aborted');
+    await expect(g.status()).rejects.toThrow('git status was cancelled.');
+    expect((mockExecFile.mock.calls[0][2] as { signal?: AbortSignal }).signal).toBe(ac.signal);
+  });
+
+  it('names a timed-out push as timed out', async () => {
+    mockExecFile.mockImplementation((_cmd, _args, _opts, fn: unknown) => {
+      cb(fn)(Object.assign(new Error('Command failed'), { killed: true }), '', '');
+      return ret();
+    });
+    await expect(git.push()).rejects.toThrow(/did not finish within 300s/);
+  });
+
+  // #565: with no remote, pull uses the branch's upstream on both paths.
+  it.each([
+    [[], {}, ['pull']],
+    [[], { rebase: true }, ['pull', '--rebase']],
+    [['upstream', 'dev'], {}, ['pull', 'upstream', 'dev']],
+  ] as const)('pull(%j, %j) runs git %j', async (pos, opts, expected) => {
+    mockGitOutput('');
+    await git.pull(pos[0], pos[1], opts);
+    expect(mockExecFile.mock.calls[0][1]).toEqual(expected);
+  });
+
+  it('diff reads past 1 MB, so the 10k truncation is reached', async () => {
+    mockGitOutput('x'.repeat(20_000));
+    const result = await git.diff('a', 'b');
+    expect(result.diff).toContain('[truncated]');
+    for (const call of mockExecFile.mock.calls) {
+      expect((call[2] as { maxBuffer: number }).maxBuffer).toBeGreaterThanOrEqual(64 * 1024 * 1024);
+    }
+  });
+
+  it('status truncates a long list at a line, and says how many paths were left out', async () => {
+    const lines = Array.from({ length: 2000 }, (_, i) => ` M src/file${i}.ts`);
+    mockGitOutput(lines.join('\n'));
+    const result = await git.status();
+    expect(result.length).toBeLessThan(10_200);
+    const m = result.match(/\[truncated: (\d+) more changed paths\]$/);
+    expect(m).not.toBeNull();
+    const shown = result.split('\n\n[truncated')[0].split('\n');
+    // exec trims, so the first line loses its leading space.
+    expect(shown.every((l) => /^ ?M src\/file\d+\.ts$/.test(l))).toBe(true);
+    expect(shown.length + Number(m![1])).toBe(2000);
+  });
+
   it('status returns short status', async () => {
     mockGitOutput(' M src/app.ts\n?? new.ts');
     const result = await git.status();
@@ -99,11 +164,18 @@ describe('GitCLI', () => {
     expect(entries).toEqual([]);
   });
 
-  it('log caps at 50 entries', async () => {
+  // #565: a second clamp at 50 under the tool's 200 made count=100 return 50.
+  it.each([
+    [100, 100],
+    [500, 200],
+    [2.7, 2],
+    [-3, 1],
+    [0.4, 1],
+  ])('log(%s) asks git for %s entries', async (count, expected) => {
     mockGitOutput('');
-    await git.log(100);
+    await git.log(count);
     const args = mockExecFile.mock.calls[0][1] as string[];
-    expect(args).toContain('--max-count=50');
+    expect(args).toContain(`--max-count=${expected}`);
   });
 
   it('diff returns summary and diff', async () => {
