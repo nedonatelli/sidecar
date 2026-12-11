@@ -80,6 +80,14 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **7.0.59** (2026-12) — shell output and encodings (#565, #567): the VS
+ *   Code terminal path caps captured output like ShellSession (shared
+ *   CappedOutput); background commands start in the foreground shell's
+ *   current directory; shell output is decoded as UTF-8 across reads;
+ *   UTF-16 files with a BOM are read and written as UTF-16; the thinking log
+ *   is appended once per turn. PATCH. No eval: SWE runs use ShellSession,
+ *   whose cap is unchanged, run no background commands, and rarely print a
+ *   character split across reads.
  * - **7.0.57** (2026-12) — in a run with its own tree (fork, facet, arena,
  *   shadow) audit mode no longer buffers writes, and the post-write security
  *   scan reads the file as written there rather than the main tree's copy
@@ -605,7 +613,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '7.0.57';
+export const SCAFFOLD_VERSION = '7.0.59';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */

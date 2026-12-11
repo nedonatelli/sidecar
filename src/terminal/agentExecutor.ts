@@ -1,3 +1,4 @@
+import { CappedOutput } from './cappedOutput.js';
 import {
   env,
   window,
@@ -141,7 +142,13 @@ export class AgentTerminalExecutor implements Disposable {
     // Bring the terminal into view without stealing focus from the editor.
     terminal.show(true);
 
-    const { timeout = 120_000, maxTimeout = 30 * 60_000, onOutput: rawOnOutput, signal } = options;
+    const {
+      timeout = 120_000,
+      maxTimeout = 30 * 60_000,
+      onOutput: rawOnOutput,
+      signal,
+      maxOutput = 10 * 1024 * 1024,
+    } = options;
     // ShellSession strips escape sequences at both ends; this executor stripped
     // at neither, so everything routed through the VS Code terminal reached the
     // model raw. Observed in a dogfood run: a `cat` returned
@@ -157,7 +164,11 @@ export class AgentTerminalExecutor implements Disposable {
 
     return new Promise<ShellResult>((resolve) => {
       let exitCode = 0;
-      let output = '';
+      // Bounded like ShellSession's (#565): `run_command("yes")` grew one
+      // string here until V8's limit threw, and the error was swallowed.
+      const output = new CappedOutput(maxOutput);
+      // Kept out of `output`, which drops its head when it is cut.
+      let notice = '';
       let timedOut = false;
       let resolved = false;
 
@@ -172,7 +183,7 @@ export class AgentTerminalExecutor implements Disposable {
         // Stripped here and not per-chunk, because `output` is accumulated from
         // raw chunks: an escape sequence split across a chunk boundary survives
         // per-chunk stripping and is only removable once the whole string exists.
-        resolve({ stdout: stripAnsi(output), exitCode, timedOut });
+        resolve({ stdout: stripAnsi(output.result(exitCode) + notice), exitCode, timedOut });
       };
 
       // Signal handlers — timeout and abort both best-effort SIGINT the
@@ -184,7 +195,7 @@ export class AgentTerminalExecutor implements Disposable {
       // avoids hanging here forever if the underlying process ignores ^C.
       const onAbort = () => {
         timedOut = true;
-        output += '\n\n⚠️ Command aborted';
+        notice = '\n\n⚠️ Command aborted';
         try {
           terminal.sendText('\x03', false);
         } catch {
@@ -198,7 +209,7 @@ export class AgentTerminalExecutor implements Disposable {
       // `maxTimeout` backstops output that never stops (`tail -f`, dev server).
       const killTimedOut = (reason: string) => {
         timedOut = true;
-        output += `\n\n⚠️ Command timed out after ${reason}`;
+        notice = `\n\n⚠️ Command timed out after ${reason}`;
         try {
           terminal.sendText('\x03', false);
         } catch {
@@ -220,7 +231,7 @@ export class AgentTerminalExecutor implements Disposable {
       // what we captured so far rather than hanging forever.
       const closeListener = window.onDidCloseTerminal((t) => {
         if (t === terminal) {
-          output += '\n\n⚠️ Terminal closed before command completed';
+          notice = '\n\n⚠️ Terminal closed before command completed';
           finish();
         }
       });
@@ -249,7 +260,7 @@ export class AgentTerminalExecutor implements Disposable {
           for await (const chunk of execution.read()) {
             if (resolved) break;
             armIdle();
-            output += chunk;
+            output.append(chunk);
             onOutput?.(chunk);
           }
         } catch {

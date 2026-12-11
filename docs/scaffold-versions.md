@@ -40,6 +40,25 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 7.0.59 — shell output caps, background directory, encodings (2026-12)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.57, noting the patch (7.0.58 is #562/#565
+tool correctness).
+
+- **What changed**: commands run in the VS Code terminal now have the same
+  head-and-tail output cap as the hidden shell, through one shared helper
+  (`CappedOutput`); they had none. A background command starts in the
+  directory the foreground shell is in, so `cd frontend` then a background
+  `npm run dev` runs in `frontend`. Shell output is decoded as UTF-8 across
+  reads, so a character split between two reads no longer becomes two
+  U+FFFD. A UTF-16 file with a byte-order mark is read as UTF-16 and written
+  back the same way; it was read as cp1252. The thinking log gets one entry
+  per turn instead of one per streamed token (#565, #567).
+- **Eval impact:** none expected. SWE runs use the hidden shell, whose cap
+  is unchanged, start no background commands, and rarely print a multi-byte
+  character split across two reads.
+
 ### 7.0.57 — shadow runs: no audit buffer, security scan of the written file (2026-12)
 
 PATCH: no mechanism in the scaffold descriptor is added, removed or

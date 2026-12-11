@@ -42,6 +42,46 @@ describe('decodeFile / encodeFile', () => {
   });
 });
 
+// #565: a UTF-16 file with a BOM failed the UTF-8 check and was read as
+// cp1252, one garbage character per byte; a write re-encoded the garbage.
+describe('UTF-16 with a byte-order mark', () => {
+  const text = 'Windows Registry Editor Version 5.00\r\n\r\n[HKEY_CURRENT_USER\\Software\\Café]\r\n';
+  const le = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]);
+  const be = Buffer.from(le);
+  be.swap16();
+
+  it.each([
+    ['LE', le, 'utf16le'],
+    ['BE', be, 'utf16be'],
+  ] as const)('decodes %s to its text and writes back the identical bytes', (_label, bytes, kind) => {
+    const { text: decoded, encoding } = decodeFile(bytes);
+    expect(decoded).toBe(text);
+    expect(encoding).toEqual({ kind, bom: true });
+    expect(encodeFile(decoded, encoding).equals(bytes)).toBe(true);
+  });
+
+  it('stores any character, so nothing is refused', () => {
+    expect(unencodableChars('→ 你好 🙂', { kind: 'utf16le', bom: true })).toEqual([]);
+  });
+
+  it('edit_file changes only the edited text and keeps the encoding', async () => {
+    vi.spyOn(workspace.fs, 'readFile').mockResolvedValue(le as never);
+    vi.spyOn(workspace.fs, 'createDirectory').mockResolvedValue(undefined as never);
+    const write = vi.spyOn(workspace.fs, 'writeFile').mockResolvedValue(undefined as never);
+    await editFile({ path: 'keys.reg', search: 'Café', replace: 'Café → 2' }, {
+      config: { agentMode: 'agent' },
+      filesReadThisTurn: new Set(['keys.reg']),
+    } as never);
+    const written = Buffer.from(write.mock.calls[0][1] as Uint8Array);
+    const expected = Buffer.concat([
+      Buffer.from([0xff, 0xfe]),
+      Buffer.from(text.replace('Café', 'Café → 2'), 'utf16le'),
+    ]);
+    expect(written.equals(expected)).toBe(true);
+    vi.restoreAllMocks();
+  });
+});
+
 describe('the file tools keep the file as it was', () => {
   afterEach(() => vi.restoreAllMocks());
   function mount(bytes: Buffer) {

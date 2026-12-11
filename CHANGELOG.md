@@ -18,6 +18,23 @@ All notable changes to the SideCar extension will be documented in this file.
   `explain` and `commit-message` modes are the old `/review`, `/fix`, `/explain` and
   `/commit-message` commands.
 
+### Fixed
+
+- **Commands run in the VS Code terminal have an output cap**
+  ([#565](https://github.com/nedonatelli/sidecar/issues/565)). A command that never stops printing
+  (`yes`) grew one string for up to 30 minutes; output is now kept to the same head and tail as the
+  hidden shell's.
+- **Background commands start where an earlier `cd` left the shell** (#565). They started in the
+  workspace root.
+- **Non-ASCII shell output is no longer garbled at read boundaries** (#565). A character split
+  between two reads became two `�`.
+- **UTF-16 files with a byte-order mark are read and edited correctly** (#565). PowerShell 5.1
+  redirect output, `.reg` and `.rc` files were read as Windows-1252, and an edit re-encoded the
+  garbage.
+- **The thinking log writes one entry per turn**
+  ([#567](https://github.com/nedonatelli/sidecar/issues/567)). It did three file operations and
+  added a timestamp header for every streamed token.
+
 ## [0.138.0] - 2026-12-09
 
 This release closes a set of ways a repository's own files could steer SideCar: the agent no

@@ -679,3 +679,70 @@ describe.skipIf(!isWindows || !/bash\.exe$/i.test(resolveWindowsShell()))(
     );
   },
 );
+
+// Real shells on every platform: bash here, Git Bash or cmd.exe on Windows.
+describe('ShellSession on every platform (#565)', () => {
+  let session: ShellSession | undefined;
+  let dir: string;
+
+  afterEach(() => {
+    session?.dispose();
+    session = undefined;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const node = (script: string): string => `node -e "${script}"`;
+  // A background command runs through `cmd /C` on Windows, where Node's quoting
+  // breaks double quotes; a script path with no spaces needs none.
+  const printCwd = (): string => {
+    const script = path.join(dir, 'cwd.js').replace(/\\/g, '/');
+    fs.writeFileSync(script, 'console.log(process.cwd())\n');
+    return `node ${script}`;
+  };
+
+  async function waitForBackground(s: ShellSession, id: string): Promise<string> {
+    for (let i = 0; i < 100; i++) {
+      const st = s.checkBackground(id);
+      if (st?.done) return st.output;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    throw new Error('background command did not finish');
+  }
+
+  it('starts a background command where an earlier cd left the session', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-bgcwd-'));
+    fs.mkdirSync(path.join(dir, 'frontend'));
+    session = new ShellSession(dir);
+    await session.execute('cd frontend');
+    const out = await waitForBackground(session, session.executeBackground(printCwd()));
+    expect(fs.realpathSync(out.trim())).toBe(fs.realpathSync(path.join(dir, 'frontend')));
+  }, 30_000);
+
+  it('starts a background command in the session directory before any cd', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-bgcwd-'));
+    session = new ShellSession(dir);
+    const out = await waitForBackground(session, session.executeBackground(printCwd()));
+    expect(fs.realpathSync(out.trim())).toBe(fs.realpathSync(dir));
+  }, 30_000);
+
+  it('keeps the exit code of a failed command while recording the directory', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-rc-'));
+    session = new ShellSession(dir);
+    const r = await session.execute(node('process.exit(3)'));
+    expect(r.exitCode).toBe(3);
+  }, 30_000);
+
+  it('decodes a character split across two reads', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-utf8-'));
+    session = new ShellSession(dir);
+    // The euro sign is E2 82 AC; the reads are 200 ms apart, so the shell
+    // delivers them as separate chunks.
+    const r = await session.execute(
+      node(
+        'process.stdout.write(Buffer.from([0xe2,0x82]));setTimeout(()=>process.stdout.write(Buffer.from([0xac,0x0a])),200)',
+      ),
+    );
+    expect(r.stdout).toContain('€');
+    expect(r.stdout).not.toContain('�');
+  }, 30_000);
+});
