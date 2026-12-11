@@ -700,6 +700,17 @@ describe('ShellSession on every platform (#565)', () => {
     return `node ${script}`;
   };
 
+  // .native expands Windows 8.3 short names (CI's temp dir is C:\Users\RUNNER~1\...),
+  // which the JS realpath does not; case-folded because Windows paths are
+  // case-insensitive.
+  const samePath = (a: string, b: string): boolean => {
+    const norm = (p: string) => {
+      const r = fs.realpathSync.native(p);
+      return isWindows ? r.toLowerCase() : r;
+    };
+    return norm(a) === norm(b);
+  };
+
   async function waitForBackground(s: ShellSession, id: string): Promise<string> {
     for (let i = 0; i < 100; i++) {
       const st = s.checkBackground(id);
@@ -715,14 +726,14 @@ describe('ShellSession on every platform (#565)', () => {
     session = new ShellSession(dir);
     await session.execute('cd frontend');
     const out = await waitForBackground(session, session.executeBackground(printCwd()));
-    expect(fs.realpathSync(out.trim())).toBe(fs.realpathSync(path.join(dir, 'frontend')));
+    expect(samePath(out.trim(), path.join(dir, 'frontend'))).toBe(true);
   }, 30_000);
 
   it('starts a background command in the session directory before any cd', async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-bgcwd-'));
     session = new ShellSession(dir);
     const out = await waitForBackground(session, session.executeBackground(printCwd()));
-    expect(fs.realpathSync(out.trim())).toBe(fs.realpathSync(dir));
+    expect(samePath(out.trim(), dir)).toBe(true);
   }, 30_000);
 
   it('keeps the exit code of a failed command while recording the directory', async () => {
