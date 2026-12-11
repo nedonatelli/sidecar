@@ -1,15 +1,14 @@
 /**
  * `sidecar_delegate`: hand a task from Copilot Chat to SideCar (#493).
  *
- * The `@sidecar` chat participant does this today, but VS Code's Copilot
- * harness does not run chat participants, and the Local harness that still
- * does is removed in February 2027. Extension tools are available in both, so
- * this tool carries what the participant is for: SideCar's own agent loop on
- * the user's configured backend, not Copilot's model.
+ * It replaced the `@sidecar` chat participant (removed in #538): VS Code's
+ * Copilot harness does not run chat participants, and the Local harness that
+ * did is removed in February 2027. Extension tools run in both, so this tool
+ * carries what the participant was for: SideCar's own agent loop on the
+ * user's configured backend, not Copilot's model.
  *
- * It shares its runs with the participant (`runSidecarAgent`,
- * `streamSlashCompletion`), so approval is the same: the user's
- * `sidecar.agentMode`, asking through a modal. VS Code also shows its own
+ * Approval is the user's `sidecar.agentMode`, asking through a modal
+ * (`chatApprovalOptions` in sidecarRuns.ts). VS Code also shows its own
  * confirmation before any extension tool runs; `prepareInvocation` says there
  * what will happen. A tool returns one result -- nothing streams -- so the
  * text the run produced and the files it changed come back at the end.
@@ -28,7 +27,7 @@ import {
   runSidecarAgent,
   streamSlashCompletion,
   tokenToSignal,
-} from './sidecarParticipant.js';
+} from './sidecarRuns.js';
 
 export const DELEGATE_TOOL_NAME = 'sidecar_delegate';
 
@@ -55,8 +54,7 @@ export function resolveAttachment(root: string, file: string): string | undefine
 
 /**
  * The user message the run starts from. The task text is written by the
- * calling model, not the user, so unlike the participant it is not recorded
- * as user-authored.
+ * calling model, not the user, so it is not recorded as user-authored.
  */
 export async function buildDelegateMessage(input: DelegateInput, root: string): Promise<string> {
   const cmd = input.mode && input.mode !== 'agent' ? SLASH_COMMANDS[input.mode] : undefined;

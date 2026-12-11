@@ -3,8 +3,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as path from 'path';
 import { readFileSync } from 'fs';
 
-// sidecar_delegate (#493) carries @sidecar into the Copilot harness, which
-// runs extension tools but not chat participants.
+// sidecar_delegate (#493) replaced the @sidecar chat participant (#538): the
+// Copilot harness runs extension tools but not chat participants.
 
 const handlers = vi.hoisted(() => new Map<string, any>());
 const ROOT = vi.hoisted(() => (process.platform === 'win32' ? 'C:\\ws' : '/ws'));
@@ -42,7 +42,7 @@ vi.mock('../config/settings.js', async (importOriginal) => {
 
 import { runAgentLoop } from '../agent/loop.js';
 import { buildDelegateMessage, registerDelegateTool, resolveAttachment, DELEGATE_TOOL_NAME } from './delegateTool.js';
-import { GENERIC_SYSTEM_PROMPT, SLASH_COMMANDS } from './sidecarParticipant.js';
+import { GENERIC_SYSTEM_PROMPT, SLASH_COMMANDS } from './sidecarRuns.js';
 
 const token = { isCancellationRequested: false, onCancellationRequested: () => ({ dispose() {} }) };
 
@@ -100,17 +100,23 @@ describe('sidecar_delegate agent mode', () => {
 });
 
 describe('sidecar_delegate answer modes', () => {
-  it('give one completion under the mode prompt, passed per call so the panel prompt is untouched', async () => {
-    const client = fakeClient('Looks fine.');
-    const result = await register(client).invoke({ input: { task: 'const x = 1;', mode: 'review' } }, token);
+  // The four modes the @sidecar slash commands offered (/review, /fix,
+  // /explain, /commit-message); this tool is now the only way to reach them.
+  it.each(['review', 'fix', 'explain', 'commit-message'] as const)(
+    '%s gives one completion under its prompt, passed per call so the panel prompt is untouched',
+    async (mode) => {
+      vi.mocked(runAgentLoop).mockClear();
+      const client = fakeClient('Answer.');
+      const result = await register(client).invoke({ input: { task: 'const x = 1;', mode } }, token);
 
-    expect(runAgentLoop).not.toHaveBeenCalled();
-    expect(client.updateSystemPrompt).not.toHaveBeenCalled();
-    const call = client.streamChat.mock.calls[0] as any[];
-    expect(call[0]).toEqual([{ role: 'user', content: SLASH_COMMANDS.review.preamble('const x = 1;') }]);
-    expect(call[3]).toBe(SLASH_COMMANDS.review.systemPrompt);
-    expect(result.content[0].value).toBe('Looks fine.');
-  });
+      expect(runAgentLoop).not.toHaveBeenCalled();
+      expect(client.updateSystemPrompt).not.toHaveBeenCalled();
+      const call = client.streamChat.mock.calls[0] as any[];
+      expect(call[0]).toEqual([{ role: 'user', content: SLASH_COMMANDS[mode].preamble('const x = 1;') }]);
+      expect(call[3]).toBe(SLASH_COMMANDS[mode].systemPrompt);
+      expect(result.content[0].value).toBe('Answer.');
+    },
+  );
 
   it('reject an unknown mode', async () => {
     await expect(register(fakeClient()).invoke({ input: { task: 'x', mode: 'deploy' } }, token)).rejects.toThrow(
