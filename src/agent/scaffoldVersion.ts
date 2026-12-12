@@ -80,6 +80,13 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **7.0.60** (2026-12) — stores and parsers (#568): remembered
+ *   instructions and pins are changed by re-reading the file under a lock
+ *   shared across windows, and one durable store serves a window; a
+ *   cancelled turn's issue fetch is not cached, and a network failure is
+ *   kept 60 s instead of 5 min; conflict markers must be exactly seven
+ *   characters. PATCH. No eval: evals start with no remembered instructions,
+ *   pins or issue trackers, and do not parse conflicts.
  * - **7.0.59** (2026-12) — shell output and encodings (#565, #567): the VS
  *   Code terminal path caps captured output like ShellSession (shared
  *   CappedOutput); background commands start in the foreground shell's
@@ -622,7 +629,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '7.0.59';
+export const SCAFFOLD_VERSION = '7.0.60';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */

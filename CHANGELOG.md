@@ -49,6 +49,15 @@ All notable changes to the SideCar extension will be documented in this file.
 - **The thinking log writes one entry per turn**
   ([#567](https://github.com/nedonatelli/sidecar/issues/567)). It did three file operations and
   added a timestamp header for every streamed token.
+- **Remembered instructions and pins are no longer lost between windows**
+  ([#568](https://github.com/nedonatelli/sidecar/issues/568)). Each window, and inside one window the
+  chat panel and the MCP server, kept its own copy and wrote it back over the others' changes. A
+  change now re-reads the file and applies only itself, under a lock shared across windows.
+- **A cancelled or timed-out issue fetch no longer sits in every prompt for 5 minutes** (#568). A
+  cancelled turn's result is not cached, and a network failure is retried after a minute.
+- **Merge-conflict resolution no longer stops at a heading underline** (#568). Any line starting
+  with `=======`, such as a reStructuredText or Markdown `==========` underline, was taken as the
+  separator, and the resolution was written over the wrong span.
 
 ## [0.138.0] - 2026-12-09
 

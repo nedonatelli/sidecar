@@ -40,6 +40,24 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 7.0.60 — memory stores across windows, issue-fetch cache, conflict markers (2026-12)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.57, noting the patch (7.0.58 and 7.0.59
+are #624 and #625).
+
+- **What changed**: each change to remembered instructions or pins re-reads
+  the file and applies itself to that copy, under a lock shared with other
+  windows (`<file>.lock`); a window keeps one remembered-instructions store
+  for the chat panel and the MCP server. A store used to write its startup
+  copy over everything saved since. A cancelled turn's issue fetch is not
+  cached, and a network failure or timeout is kept for 60 s instead of 5
+  minutes. A conflict marker must be exactly seven characters followed by a
+  space or the end of the line, so a `==========` heading underline no longer
+  ends the "ours" side (#568).
+- **Eval impact:** none. Evals start with no remembered instructions, pins or
+  issue trackers, and no eval parses merge conflicts.
+
 ### 7.0.59 — shell output caps, background directory, encodings (2026-12)
 
 PATCH: no mechanism in the scaffold descriptor is added, removed or
