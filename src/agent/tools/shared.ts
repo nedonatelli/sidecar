@@ -317,8 +317,12 @@ export function validateFilePath(filePath: string): string | null {
       return `path segment too long, likely not a real file name: ${seg.slice(0, 60)}...`;
     }
   }
-  // Block path traversal outside workspace
-  if (filePath.includes('..')) {
+  // Block path traversal outside workspace. Only a segment that IS a parent
+  // reference is refused, so catch-all routes like `app/[...slug]/page.tsx`
+  // pass (#562). Windows strips trailing dots and spaces from a segment, so
+  // `.. ` and `...` also climb; several callers have no realpath check after
+  // this one.
+  if (segments.some((seg) => /^\.\.[. ]*$/.test(seg))) {
     return `path traversal ("..") is not allowed: ${filePath}`;
   }
   if (path.isAbsolute(filePath)) {

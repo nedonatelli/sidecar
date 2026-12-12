@@ -59,6 +59,27 @@ tool correctness).
   is unchanged, start no background commands, and rarely print a multi-byte
   character split across two reads.
 
+### 7.0.58 — tool correctness: paths, run_tests in a shadow, git calls (2026-12)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.57, noting the patch.
+
+- **What changed**: a file path is refused for traversal only when a segment
+  is a parent reference, so catch-all route files like
+  `app/[...slug]/page.tsx` are no longer refused; a segment of dots and
+  spaces (`.. `, `...`), which Windows treats as `..`, is now refused (#562).
+  run_tests detects the test runner in the run's own tree, so a shadow or
+  fork that adds a runner config finds it (#562). Git calls end when the run
+  is stopped; push and pull time out after 5 minutes and fail at once
+  instead of waiting on a credential prompt nobody can see; `git_diff`
+  and `git_status` read past 1 MB and truncate; `git_pull` pulls from the
+  branch's upstream with or without `rebase`; `git_log` returns up to 200
+  commits as described (it stopped at 50); `git_search_history` clamps
+  `max_results` to a whole number from 1 to 100 (#565).
+- **Eval impact:** none expected. SWE-bench paths have no `..` inside a
+  name, the run's tree and the eval workspace are one directory, and the
+  runs do not pull or ask git_log for more than 50 commits.
+
 ### 7.0.57 — shadow runs: no audit buffer, security scan of the written file (2026-12)
 
 PATCH: no mechanism in the scaffold descriptor is added, removed or

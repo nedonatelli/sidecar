@@ -3,7 +3,21 @@ import { workspace } from 'vscode';
 import type { GitCommitInfo, GitDiffResult } from './types.js';
 
 const MAX_DIFF_LENGTH = 10_000;
-const MAX_LOG_ENTRIES = 50;
+const MAX_LOG_ENTRIES = 200;
+/**
+ * Output buffer for commands whose output is truncated afterwards (diff,
+ * status). At the old 1 MB a large lockfile change threw "maxBuffer exceeded"
+ * before the 10k truncation was reached (#565).
+ */
+const LARGE_OUTPUT_BUFFER = 64 * 1024 * 1024;
+/** Push and pull talk to a remote that may never answer (#565). */
+const NETWORK_TIMEOUT_MS = 5 * 60_000;
+/**
+ * Push and pull run with no terminal, so a credential prompt is one nobody can
+ * see or answer: the call hung until the run was abandoned. Fail at once
+ * instead; stored credentials and credential helpers still work.
+ */
+const NO_PROMPT_ENV = { GIT_TERMINAL_PROMPT: '0' };
 
 /**
  * Refs, branch and remote names reach git's argv from model-supplied tool
@@ -20,19 +34,41 @@ export function assertGitName(value: string | undefined, what: string): void {
 
 export class GitCLI {
   private cwd: string;
+  private signal?: AbortSignal;
 
-  constructor(cwd?: string) {
+  /** @param opts.signal The run's abort signal: Stop kills a git call in flight. */
+  constructor(cwd?: string, opts: { signal?: AbortSignal } = {}) {
     this.cwd = cwd || workspace.workspaceFolders?.[0]?.uri.fsPath || '';
+    this.signal = opts.signal;
   }
 
-  private exec(args: string[], cwd?: string, opts: { raw?: boolean; maxBuffer?: number } = {}): Promise<string> {
+  private exec(
+    args: string[],
+    cwd?: string,
+    opts: { raw?: boolean; maxBuffer?: number; timeout?: number; env?: Record<string, string> } = {},
+  ): Promise<string> {
     return new Promise((resolve, reject) => {
       execFile(
         'git',
         args,
-        { cwd: cwd || this.cwd, maxBuffer: opts.maxBuffer ?? 1024 * 1024 },
+        {
+          cwd: cwd || this.cwd,
+          maxBuffer: opts.maxBuffer ?? 1024 * 1024,
+          timeout: opts.timeout,
+          signal: this.signal,
+          windowsHide: true,
+          env: opts.env ? { ...process.env, ...opts.env } : undefined,
+        },
         (err, stdout, stderr) => {
           if (err) {
+            if (this.signal?.aborted) {
+              reject(new Error(`git ${args[0]} was cancelled.`));
+              return;
+            }
+            if ((err as { killed?: boolean }).killed && opts.timeout) {
+              reject(new Error(`git ${args[0]} did not finish within ${opts.timeout / 1000}s and was stopped.`));
+              return;
+            }
             const message = stderr?.trim() || err.message;
             if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
               reject(new Error('Git is not installed or not in your PATH.'));
@@ -61,7 +97,7 @@ export class GitCLI {
     assertGitName(branch, 'branch');
     const args = ['push', remote];
     if (branch) args.push(branch);
-    const result = await this.exec(args);
+    const result = await this.exec(args, undefined, { timeout: NETWORK_TIMEOUT_MS, env: NO_PROMPT_ENV });
     return result || 'Push completed successfully.';
   }
 
@@ -74,21 +110,31 @@ export class GitCLI {
   async pushWithUpstream(remote: string = 'origin', branch: string = 'HEAD'): Promise<string> {
     assertGitName(remote, 'remote');
     assertGitName(branch, 'branch');
-    const result = await this.exec(['push', '-u', remote, branch]);
+    const result = await this.exec(['push', '-u', remote, branch], undefined, {
+      timeout: NETWORK_TIMEOUT_MS,
+      env: NO_PROMPT_ENV,
+    });
     return result || `Pushed ${branch} to ${remote} with upstream tracking.`;
   }
 
-  async pull(remote: string = 'origin', branch?: string): Promise<string> {
+  /**
+   * With no remote, a plain `git pull`: the branch's configured upstream, as
+   * git itself chooses. Naming `origin` by default failed on a branch that
+   * tracks another remote, while the rebase path worked (#565).
+   */
+  async pull(remote?: string, branch?: string, opts: { rebase?: boolean } = {}): Promise<string> {
     assertGitName(remote, 'remote');
     assertGitName(branch, 'branch');
-    const args = ['pull', remote];
-    if (branch) args.push(branch);
-    const result = await this.exec(args);
+    const args = ['pull'];
+    if (opts.rebase) args.push('--rebase');
+    if (remote) args.push(remote);
+    if (remote && branch) args.push(branch);
+    const result = await this.exec(args, undefined, { timeout: NETWORK_TIMEOUT_MS, env: NO_PROMPT_ENV });
     return result || 'Pull completed successfully.';
   }
 
   async log(count: number = 10): Promise<GitCommitInfo[]> {
-    const n = Math.min(count, MAX_LOG_ENTRIES);
+    const n = Math.min(Math.max(1, Math.floor(count) || 1), MAX_LOG_ENTRIES);
     const output = await this.exec(['log', `--max-count=${n}`, '--format=%h\t%an\t%ar\t%s']);
     if (!output) return [];
 
@@ -123,8 +169,9 @@ export class GitCLI {
     // whole repository, as it does with no pathspec.
     const exclude = opts.exclude ?? [];
     const paths = exclude.length ? ['--', ':(top)', ...exclude.map((g) => `:(top,exclude,glob,icase)**/${g}`)] : [];
-    const summary = await this.exec(['diff', '--stat', ...refs, ...paths]);
-    let diff = await this.exec(['diff', ...refs, ...paths]);
+    const big = { maxBuffer: LARGE_OUTPUT_BUFFER };
+    const summary = await this.exec(['diff', '--stat', ...refs, ...paths], undefined, big);
+    let diff = await this.exec(['diff', ...refs, ...paths], undefined, big);
 
     if (diff.length > MAX_DIFF_LENGTH) {
       diff = diff.slice(0, MAX_DIFF_LENGTH) + '\n\n[truncated]';
@@ -144,8 +191,13 @@ export class GitCLI {
   }
 
   async status(): Promise<string> {
-    const output = await this.exec(['status', '--short']);
-    return output || 'Working tree clean.';
+    const output = await this.exec(['status', '--short'], undefined, { maxBuffer: LARGE_OUTPUT_BUFFER });
+    if (!output) return 'Working tree clean.';
+    if (output.length <= MAX_DIFF_LENGTH) return output;
+    // Cut at a line so no path is half-shown, and say how many were left out.
+    const kept = output.slice(0, output.lastIndexOf('\n', MAX_DIFF_LENGTH));
+    const omitted = output.split('\n').length - kept.split('\n').length;
+    return `${kept}\n\n[truncated: ${omitted} more changed paths]`;
   }
 
   /** Untracked, not-ignored files, relative to the cwd. Rejects outside a git work tree. */
