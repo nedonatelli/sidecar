@@ -274,6 +274,41 @@ describe('streamOneTurn answer-in-thinking fallback', () => {
     };
   }
 
+  // #567: the thinking log did three file operations per streamed delta.
+  it("appends the turn's thinking to the log once, joined", async () => {
+    const { ThinkingStore } = await import('../thinking/thinkingStore.js');
+    const append = vi.spyOn(ThinkingStore.prototype, 'append').mockResolvedValue(undefined);
+    const events: StreamEvent[] = [
+      { type: 'thinking', thinking: 'one ' },
+      { type: 'thinking', thinking: 'two ' },
+      { type: 'thinking', thinking: 'three' },
+      { type: 'text', text: 'done' },
+      { type: 'stop', stopReason: 'end_turn' },
+    ];
+    const state = makeState();
+    await streamOneTurn(clientYielding(events), state, new AbortController().signal, makeCallbacks(), 0);
+    expect(append).toHaveBeenCalledTimes(1);
+    expect(append).toHaveBeenCalledWith(state.runId, 'one two three', state.config.thinkingMode);
+    append.mockRestore();
+  });
+
+  it('logs the thinking of a turn whose stream failed', async () => {
+    const { ThinkingStore } = await import('../thinking/thinkingStore.js');
+    const append = vi.spyOn(ThinkingStore.prototype, 'append').mockResolvedValue(undefined);
+    await expect(
+      streamOneTurn(
+        clientThatThrows([{ type: 'thinking', thinking: 'partial thought' }], new Error('backend down')),
+        makeState(),
+        new AbortController().signal,
+        makeCallbacks(),
+        0,
+      ),
+    ).rejects.toThrow('backend down');
+    expect(append).toHaveBeenCalledTimes(1);
+    expect(append.mock.calls[0][1]).toBe('partial thought');
+    append.mockRestore();
+  });
+
   it('promotes thinking to text when a turn ends with thinking but no text and no tool call', async () => {
     // qwen3.5 under a large system prompt: whole answer arrives as thinking,
     // content empty. The thinking IS the answer — surface it as text.

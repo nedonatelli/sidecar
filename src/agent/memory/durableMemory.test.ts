@@ -371,3 +371,56 @@ describe('unreadable store must never be overwritten (data-loss regression)', ()
     expect(await fs.readdir(dir)).toEqual(['durable-instructions.json']);
   });
 });
+
+// #568: each store loaded once and wrote its whole array on every change, so
+// two windows (or the chat panel and the MCP server in one window) overwrote
+// each other's rules. Two stores on one directory stand in for two windows.
+describe('two stores on one file', () => {
+  const texts = async (s: DurableMemoryStore) =>
+    s
+      .getEntries()
+      .map((e) => e.text)
+      .sort();
+
+  it("keeps both windows' additions", async () => {
+    const a = new DurableMemoryStore(dir);
+    const b = new DurableMemoryStore(dir);
+    await a.load();
+    await b.load();
+    await a.addAll(['always run the linter before committing']);
+    await b.addAll(['never push directly to main']);
+    const fresh = new DurableMemoryStore(dir);
+    await fresh.load();
+    expect(await texts(fresh)).toEqual(['always run the linter before committing', 'never push directly to main']);
+  });
+
+  it('keeps a rule removed in one window removed when the other adds', async () => {
+    const a = new DurableMemoryStore(dir);
+    await a.load();
+    await a.addAll(['use tabs for indentation']);
+    const b = new DurableMemoryStore(dir);
+    await b.load();
+    await b.remove(b.getEntries()[0].id);
+    // a still holds the removed rule in memory.
+    await a.addAll(['prefer named exports']);
+    expect(await texts(a)).toEqual(['prefer named exports']);
+  });
+
+  it('loses nothing when two stores add at the same time', async () => {
+    const a = new DurableMemoryStore(dir);
+    const b = new DurableMemoryStore(dir);
+    await Promise.all([a.load(), b.load()]);
+    await Promise.all(
+      Array.from({ length: 10 }, (_, i) => (i % 2 ? a : b).addAll([`standing rule number ${i} for this repo`])),
+    );
+    const fresh = new DurableMemoryStore(dir);
+    await fresh.load();
+    expect(fresh.size()).toBe(10);
+    await expect(fs.access(path.join(dir, 'durable-instructions.json.lock'))).rejects.toThrow();
+  });
+
+  it('forDir gives one store per directory, however the path is spelled', () => {
+    expect(DurableMemoryStore.forDir(dir)).toBe(DurableMemoryStore.forDir(path.join(dir, 'x', '..')));
+    expect(DurableMemoryStore.forDir(dir)).not.toBe(DurableMemoryStore.forDir(path.join(dir, 'other')));
+  });
+});

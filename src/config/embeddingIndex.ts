@@ -18,6 +18,7 @@ import * as crypto from 'crypto';
 import type { SidecarDir } from './sidecarDir.js';
 import { cosine } from './math.js';
 import { MINILM_MODEL_ID as MODEL_ID, LazyEmbedder } from './hfPipeline.js';
+import { vectorsHash } from './vectorsHash.js';
 const DIMENSION = 384;
 const META_FILE = 'cache/embeddings-meta.json';
 const BIN_FILE = 'cache/embeddings.bin';
@@ -38,6 +39,14 @@ interface EmbeddingMeta {
   dimension: number;
   count: number;
   entries: Record<string, { offset: number; hash: string }>;
+  /**
+   * Hash of the `.bin` written with this meta. The two files are written
+   * separately, so two windows (or a crash between the writes) could leave one
+   * window's file list beside another's vectors; the content hashes still
+   * matched, so every file kept another file's vector for good (#559).
+   * Restore accepts the pair only when this matches the bin.
+   */
+  binHash?: string;
 }
 
 export class EmbeddingIndex implements Disposable {
@@ -196,6 +205,33 @@ export class EmbeddingIndex implements Disposable {
     this.meta.count = Object.keys(this.meta.entries).length;
     this.dirty = true;
     this.schedulePersist();
+  }
+
+  /**
+   * Drop every entry whose path is not in `live`, compacting the vectors once.
+   * Files deleted while VS Code was closed (a branch switch) kept their
+   * vectors forever and took top-K slots no live file could fill (#559).
+   * removeFile in a loop would compact the whole buffer once per file.
+   * Returns how many were dropped.
+   */
+  retainOnly(live: ReadonlySet<string>): number {
+    const keep = Object.entries(this.meta.entries)
+      .filter(([rel]) => live.has(rel))
+      .sort((a, b) => a[1].offset - b[1].offset);
+    const dropped = this.meta.count - keep.length;
+    if (dropped === 0) return 0;
+    const compacted = new Float32Array(keep.length * DIMENSION);
+    const entries: EmbeddingMeta['entries'] = {};
+    keep.forEach(([rel, entry], i) => {
+      compacted.set(this.vectors.subarray(entry.offset * DIMENSION, (entry.offset + 1) * DIMENSION), i * DIMENSION);
+      entries[rel] = { ...entry, offset: i };
+    });
+    this.vectors = compacted;
+    this.meta.entries = entries;
+    this.meta.count = keep.length;
+    this.dirty = true;
+    this.schedulePersist();
+    return dropped;
   }
 
   /** flushUpdates from a timer: a rejection would otherwise go unhandled and unreported. */
@@ -361,14 +397,16 @@ export class EmbeddingIndex implements Disposable {
     if (!this.dirty || !this.sidecarDir?.isReady()) return;
 
     try {
-      await this.sidecarDir.writeJson(META_FILE, this.meta);
-
-      // Write binary vectors using fs directly (not JSON)
+      // The bin, then the meta that names its hash. A meta that does not
+      // match its bin, whether another window's, one left by a crash between
+      // the writes, or a torn bin, is refused on restore instead of pairing
+      // files with the wrong vectors (#559).
       const binPath = this.sidecarDir.getPath(BIN_FILE);
-      const dir = path.dirname(binPath);
-      await fs.promises.mkdir(dir, { recursive: true });
+      await fs.promises.mkdir(path.dirname(binPath), { recursive: true });
       const buffer = Buffer.from(this.vectors.buffer, this.vectors.byteOffset, this.meta.count * DIMENSION * 4);
       await fs.promises.writeFile(binPath, buffer);
+      this.meta.binHash = vectorsHash(buffer);
+      await this.sidecarDir.writeJson(META_FILE, this.meta);
 
       this.dirty = false;
       logger.info(`[SideCar] Embedding index persisted: ${this.meta.count} vectors`);
@@ -410,8 +448,10 @@ export class EmbeddingIndex implements Disposable {
       } catch {
         return; // file absent — rebuild
       }
-      if (buffer.byteLength < meta.count * DIMENSION * 4) {
-        logger.warn('[SideCar] Embedding binary too small, rebuilding');
+      if (buffer.byteLength !== meta.count * DIMENSION * 4 || meta.binHash !== vectorsHash(buffer)) {
+        // A cache from before binHash also lands here, once: it cannot be
+        // told apart from a mismatched pair.
+        logger.warn('[SideCar] Embedding cache files do not belong together, rebuilding');
         return;
       }
 

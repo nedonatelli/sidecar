@@ -40,7 +40,7 @@ export async function initMcpServer(context: ExtensionContext): Promise<void> {
   const sidecarDir = new SidecarDir();
   const sidecarReady = await sidecarDir.initialize();
   const server = new McpAgentServer({
-    durableMemoryStore: sidecarReady ? new DurableMemoryStore(sidecarDir.getPath('memory')) : undefined,
+    durableMemoryStore: sidecarReady ? DurableMemoryStore.forDir(sidecarDir.getPath('memory')) : undefined,
     port: config.mcpServerPort,
     authToken: authToken ?? null,
     requireAuth,

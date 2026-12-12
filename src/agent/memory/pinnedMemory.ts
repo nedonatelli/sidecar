@@ -1,6 +1,6 @@
 import * as path from 'path';
 import { createHash } from 'crypto';
-import { readJsonStore, writeJsonStoreAtomic, type StoreFailure } from './jsonStore.js';
+import { readJsonStore, writeJsonStoreAtomic, withStoreLock, type StoreFailure } from './jsonStore.js';
 
 export interface PinnedEntry {
   id: string;
@@ -44,13 +44,32 @@ export class PinnedMemoryStore {
   }
 
   async load(): Promise<void> {
+    await this.readFromDisk();
+    this.ready = true;
+  }
+
+  private async readFromDisk(): Promise<void> {
     // Same shape as DurableMemoryStore: a store that EXISTS but cannot be read
     // must never be silently treated as empty, because persist() writes the
     // whole collection and the next pin would destroy it. See jsonStore.ts.
     const { value, failure } = await readJsonStore<unknown>(this.pinsFile);
     this.loadFailure = failure;
     this.entries = !failure && Array.isArray(value) ? (value as PinnedEntry[]) : [];
-    this.ready = true;
+  }
+
+  /**
+   * Apply one change to pins.json as it is now, under a lock shared with other
+   * windows: each window wrote its startup copy back over pins made since
+   * (#568). See DurableMemoryStore.mutate.
+   */
+  private mutate<T>(change: () => T): Promise<T> {
+    return withStoreLock(this.pinsFile, async () => {
+      await this.readFromDisk();
+      this.ready = true;
+      const result = change();
+      await this.persist();
+      return result;
+    });
   }
 
   /** Non-null when the pins file existed but could not be read or parsed. */
@@ -100,30 +119,34 @@ export class PinnedMemoryStore {
       pinnedAt: Date.now(),
     };
 
-    const idx = this.entries.findIndex((e) => e.id === id);
-    if (idx >= 0) {
-      this.entries[idx] = entry;
-    } else {
-      this.entries.push(entry);
-    }
-
-    await this.persist();
+    await this.mutate(() => {
+      const idx = this.entries.findIndex((e) => e.id === id);
+      if (idx >= 0) {
+        this.entries[idx] = entry;
+      } else {
+        this.entries.push(entry);
+      }
+    });
     this._onChange?.();
     return entry;
   }
 
   async unpin(id: string): Promise<void> {
-    this.entries = this.entries.filter((e) => e.id !== id);
-    await this.persist();
+    await this.mutate(() => {
+      this.entries = this.entries.filter((e) => e.id !== id);
+    });
     this._onChange?.();
   }
 
   async updateContent(id: string, content: string): Promise<void> {
-    const entry = this.entries.find((e) => e.id === id);
-    if (!entry) return;
-    entry.content = content;
-    entry.pinnedAt = Date.now();
-    await this.persist();
+    if (!this.entries.some((e) => e.id === id)) return;
+    await this.mutate(() => {
+      // Gone if another window unpinned it since: then there is nothing to update.
+      const entry = this.entries.find((e) => e.id === id);
+      if (!entry) return;
+      entry.content = content;
+      entry.pinnedAt = Date.now();
+    });
   }
 
   size(): number {

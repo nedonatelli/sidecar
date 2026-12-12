@@ -330,10 +330,6 @@ export async function streamOneTurn(
           state.totalChars += event.thinking.length;
           callbacks.onCharsConsumed?.(event.thinking.length);
           fullThinkingParts.push(event.thinking);
-          const thinkingMode = state.config.thinkingMode;
-          thinkingStore.append(state.runId, event.thinking, thinkingMode).catch((err: unknown) => {
-            logger.warn('[SideCar] Thinking store append failed:', err instanceof Error ? err.message : err);
-          });
           callbacks.onThinking?.(event.thinking);
           break;
         case 'warning':
@@ -404,6 +400,14 @@ export async function streamOneTurn(
     }
   } finally {
     if (timeoutId !== undefined) clearTimeout(timeoutId);
+    // The turn's thinking goes to the log once, as one entry, including a turn
+    // that failed or was stopped. It was appended per streamed delta: three
+    // file operations and a timestamp header for every token (#567).
+    if (fullThinkingParts.length > 0) {
+      thinkingStore.append(state.runId, fullThinkingParts.join(''), state.config.thinkingMode).catch((err: unknown) => {
+        logger.warn('[SideCar] Thinking store append failed:', err instanceof Error ? err.message : err);
+      });
+    }
     // Ensure the timeout controller is always aborted so the fetch
     // connection is released even on normal completion or re-throw.
     if (!timeoutController.signal.aborted) timeoutController.abort();

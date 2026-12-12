@@ -403,7 +403,7 @@ export async function injectSystemContext(
       // with proper overlapping windows and heading-breadcrumb context. Only fires
       // when the embedding model is ready; the DocRetriever keyword fallback covers
       // the cold-start window.
-      retrievers.push(new ChunkRetriever(embeddingIndex));
+      retrievers.push(ChunkRetriever.for(embeddingIndex));
     }
     if (workspaceTrusted && config.enableAgentMemory && state.agentMemory) {
       retrievers.push(new MemoryRetriever(state.agentMemory, embeddingIndex));

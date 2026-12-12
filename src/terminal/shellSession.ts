@@ -1,3 +1,4 @@
+import { CappedOutput } from './cappedOutput.js';
 import { spawn, type ChildProcess } from 'child_process';
 import { logger } from '../system/logger.js';
 import { randomBytes } from 'crypto';
@@ -25,6 +26,12 @@ export interface ShellExecuteOptions {
   maxTimeout?: number;
   onOutput?: (chunk: string) => void; // streaming callback
   signal?: AbortSignal; // cancellation
+  /**
+   * Character cap on captured output for the VS Code terminal path
+   * (default 10 MB). CompositeShellExecutor passes the session's own cap, so
+   * both paths bound a command the same way. ShellSession ignores it.
+   */
+  maxOutput?: number;
 }
 
 export interface ShellResult {
@@ -208,7 +215,8 @@ export class ShellSession {
   private ready: Promise<void> | null = null;
   private commandQueue: Array<(turn: 'run' | 'disposed') => void> = [];
   private backgroundCommands = new Map<string, BackgroundCommand>();
-  private maxOutputSize: number;
+  /** Character cap on one command's captured output; the terminal path uses it too. */
+  readonly maxOutputSize: number;
   private isWindows: boolean;
   /** Whether the resolved shell speaks POSIX. Drives quoting, redirection and startup flags. */
   private usesPosixShell: boolean;
@@ -219,6 +227,17 @@ export class ShellSession {
    *  session spawned writes its MSYS PID to. See killMsysGroup. */
   private msysPs: string | undefined;
   private msysPidFiles = new Map<ChildProcess, string>();
+  /**
+   * The foreground shell writes its working directory here after every
+   * command, so a background command starts where an earlier `cd` left the
+   * session (#565). Background commands are separate processes; they started
+   * in the session's first directory. Undefined when the temp path cannot be
+   * quoted safely.
+   */
+  private readonly cwdFile: string | undefined = (() => {
+    const file = path.join(os.tmpdir(), `sidecar-cwd-${randomBytes(6).toString('hex')}.txt`).replace(/\\/g, '/');
+    return /['"%]/.test(file) ? undefined : file;
+  })();
   /** When a process in msysPidFiles exited on its own: its group id may be reused after that (#422). */
   private msysExitedAt = new Map<ChildProcess, number>();
 
@@ -309,7 +328,13 @@ export class ShellSession {
       detached: !this.isWindows,
     });
     this.proc = proc;
+    // Decode as UTF-8 across reads: a character split between two chunks
+    // became two U+FFFD when each Buffer was decoded alone (#565).
+    proc.stdout?.setEncoding('utf8');
+    proc.stderr?.setEncoding('utf8');
     trackLive(this);
+    // A new shell starts in this.cwd: the old shell's directory no longer applies.
+    this.forgetCwd();
     const pidFile = this.newMsysPidFile();
     if (pidFile) {
       this.msysPidFiles.set(proc, pidFile);
@@ -364,7 +389,7 @@ export class ShellSession {
         clearTimeout(timer);
         resolve();
       };
-      const onData = (chunk: Buffer): void => {
+      const onData = (chunk: string | Buffer): void => {
         seen += chunk.toString();
         if (seen.includes(marker)) finish();
       };
@@ -444,60 +469,25 @@ export class ShellSession {
     const sentinel = makeSentinel();
 
     return new Promise<ShellResult>((resolve) => {
-      let output = '';
+      // Bounded head + tail; see CappedOutput.
+      const output = new CappedOutput(this.maxOutputSize);
       let timedOut = false;
       let resolved = false;
       // Kept OUT of `output` deliberately. The truncation path in finish()
-      // rebuilds stdout from `failureTailRing`, which silently discarded a
+      // rebuilds stdout from its failure tail, which silently discarded a
       // notice appended to `output` — so a flooding command that timed out
       // reached the model with no timeout marker at all, and it re-ran the
       // identical command. Appended after reassembly instead, so it always
       // survives.
       let notice = '';
 
-      // A ring buffer that always holds the last ~30% of max output,
-      // regardless of how long the stream runs. When the main `output`
-      // buffer has to be truncated mid-stream, we assemble the final
-      // head+tail form from the frozen head + this ring. Without the
-      // ring, the "tail" portion came from `output.slice(-tailSize)`,
-      // which progressively lost the *actual* tail on each successive
-      // truncation because the old tail had already been dropped and
-      // replaced by the marker text. For shell commands this matters
-      // because errors and exit diagnostics tend to live in the final
-      // chunks of output — exactly the bytes the old logic discarded.
-      const tailMax = Math.floor(this.maxOutputSize * 0.3);
-      // Larger tail window used when the command exits non-zero. For
-      // failures the error diagnostics are almost always in the last
-      // portion of output, so we drop the head-banner and spend the
-      // full byte budget on recent bytes. 80% leaves room for the
-      // truncation marker and a small breathing margin.
-      const failureTailMax = Math.floor(this.maxOutputSize * 0.8);
-      let tailRing = '';
-      let failureTailRing = '';
-      // Tracks raw output volume before any truncation, so the marker
-      // can report accurate totals.
-      let totalCharsSeen = 0;
-      // True once we've had to drop bytes from the primary `output`
-      // buffer. Reused at finish() to choose between the head+tail
-      // assembly (zero exit) and the tail-preferred assembly (non-zero).
-      let wasTruncated = false;
-
       const finish = (exitCode: number) => {
         if (resolved) return;
         resolved = true;
         cleanup();
-        // When the command failed AND we had to truncate, reassemble
-        // from the failure-tail ring so the user sees the actual error
-        // output instead of the head-banner. For zero-exit runs we
-        // keep the head+tail balance — the user wants the start
-        // context of a long successful run (compile header, test
-        // summary) AND the final bytes. Audit cycle-2 MEDIUM #15.
-        let stdout = output;
-        if (wasTruncated && exitCode !== 0) {
-          stdout =
-            `... (command exited ${exitCode}; head dropped, showing last ${failureTailRing.length} of ${totalCharsSeen} chars) ...\n\n` +
-            failureTailRing;
-        }
+        // A failed command that was cut shows its tail (audit cycle-2
+        // MEDIUM #15); see CappedOutput.result.
+        const stdout = output.result(exitCode);
         // Strip ANSI escape sequences from the final stdout too. The
         // streaming onOutput wrapper above already strips each chunk,
         // but `output` is the accumulated pre-wrap buffer (built from
@@ -557,7 +547,7 @@ export class ShellSession {
       // 120 s idle timer and then report "timed out" with exit -1.
       const onShellExit = (code: number | null, sig: NodeJS.Signals | null) => {
         if (buffer) {
-          output += buffer;
+          output.append(buffer);
           onOutput?.(buffer);
           buffer = '';
         }
@@ -599,29 +589,14 @@ export class ShellSession {
         // that fit inside one buffer window.
         const preOutput = buffer.slice(0, idx).replace(/\n$/, '');
         if (preOutput.length > 0) {
-          output += preOutput;
-          totalCharsSeen += preOutput.length;
-          tailRing = (tailRing + preOutput).slice(-tailMax);
-          failureTailRing = (failureTailRing + preOutput).slice(-failureTailMax);
+          output.append(preOutput);
           onOutput?.(preOutput);
-          // Re-apply the head+tail truncation if the final append pushed
-          // us over the cap.
-          if (output.length > this.maxOutputSize) {
-            wasTruncated = true;
-            const headSize = Math.floor(this.maxOutputSize * 0.5);
-            output =
-              output.slice(0, headSize) +
-              '\n\n... (output truncated, ' +
-              totalCharsSeen +
-              ' chars total — middle dropped, head and most-recent tail preserved) ...\n\n' +
-              tailRing;
-          }
         }
         finish(isNaN(exitCode) ? 0 : exitCode);
         return true;
       };
 
-      const onData = (data: Buffer) => {
+      const onData = (data: string | Buffer) => {
         ingest(data.toString());
       };
 
@@ -638,36 +613,13 @@ export class ShellSession {
         const safeLen = Math.max(0, buffer.length - 200);
         if (safeLen > 0) {
           const safe = buffer.slice(0, safeLen);
-          output += safe;
-          totalCharsSeen += safe.length;
-          tailRing = (tailRing + safe).slice(-tailMax);
-          failureTailRing = (failureTailRing + safe).slice(-failureTailMax);
+          output.append(safe);
           buffer = buffer.slice(safeLen);
           onOutput?.(safe);
         }
-
-        // Enforce max output size — keep head + tail with a ring-buffer-
-        // based tail that tracks the most-recent bytes independent of
-        // how many times we've truncated. Head stays frozen (first ~50%
-        // of max) so the command banner / initial progress info is
-        // preserved; tail comes from the ring buffer so the latest
-        // output is always represented, not whatever the previous
-        // truncation happened to leave behind. If exit code ends up
-        // non-zero, finish() will re-assemble from failureTailRing
-        // instead — see audit cycle-2 MEDIUM #15.
-        if (output.length > this.maxOutputSize) {
-          wasTruncated = true;
-          const headSize = Math.floor(this.maxOutputSize * 0.5);
-          output =
-            output.slice(0, headSize) +
-            '\n\n... (output truncated, ' +
-            totalCharsSeen +
-            ' chars total — middle dropped, head and most-recent tail preserved) ...\n\n' +
-            tailRing;
-        }
       };
 
-      const onStderrData = (data: Buffer) => {
+      const onStderrData = (data: string | Buffer) => {
         // Stderr goes through the 2>&1 redirect, but just in case
         // some output leaks to stderr directly, capture it
         ingest(data.toString());
@@ -708,10 +660,20 @@ export class ShellSession {
       // load-bearing: `{ sleep 1 & ; }` is a syntax error, and a trailing `#`
       // comment would swallow a semicolon.
       if (this.isWindows && !this.usesPosixShell) {
-        proc.stdin?.write(`(${command}) < NUL\r\necho ${sentinel}_%ERRORLEVEL%_END\r\n`);
+        // %CD% and %ERRORLEVEL% expand when the line is read, before either
+        // command runs, so the directory write cannot change the exit code.
+        // Redirect first: `echo C:\dir1>file` would read `1>` as a redirect.
+        const saveCwd = this.cwdFile ? `>"${this.cwdFile}" echo %CD%& ` : '';
+        proc.stdin?.write(`(${command}) < NUL\r\n${saveCwd}echo ${sentinel}_%ERRORLEVEL%_END\r\n`);
       } else {
         const hardening = hardeningPrefixFor(this.shellPath);
-        proc.stdin?.write(`${hardening}{ ${command}\n} < /dev/null 2>&1\necho "${sentinel}_$?_END"\n`);
+        // The exit code is saved before the directory write can change $?.
+        // `pwd -W` gives Git Bash's Windows path; elsewhere it fails and plain
+        // `pwd` runs.
+        const end = this.cwdFile
+          ? `__sidecar_rc=$?; { pwd -W || pwd; } > '${this.cwdFile}' 2>/dev/null; echo "${sentinel}_\${__sidecar_rc}_END"`
+          : `echo "${sentinel}_$?_END"`;
+        proc.stdin?.write(`${hardening}{ ${command}\n} < /dev/null 2>&1\n${end}\n`);
       }
     });
   }
@@ -742,6 +704,7 @@ export class ShellSession {
 
     command = this.forShell(command);
     const id = randomBytes(4).toString('hex');
+    const cwd = this.currentCwd();
     let bgCmd = this.isWindows && !this.usesPosixShell ? process.env.COMSPEC || 'cmd.exe' : this.shellPath;
     const pidFile = this.newMsysPidFile();
     let bgArgs =
@@ -749,14 +712,16 @@ export class ShellSession {
         ? ['/C', command]
         : ['-c', pidFile ? `echo $$ > '${pidFile}'; ${command}` : command];
     if (!this.isWindows && this.sandboxEnabled && isSeatbeltSupported()) {
-      ({ cmd: bgCmd, args: bgArgs } = wrapWithSeatbelt(bgCmd, bgArgs, this.cwd));
+      ({ cmd: bgCmd, args: bgArgs } = wrapWithSeatbelt(bgCmd, bgArgs, cwd));
     }
     const rawProc = spawn(bgCmd, bgArgs, {
-      cwd: this.cwd,
+      cwd,
       env: this.env,
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: !this.isWindows, // its own process group; see ensureProcess
     });
+    rawProc.stdout?.setEncoding('utf8');
+    rawProc.stderr?.setEncoding('utf8');
     trackLive(this);
     if (pidFile) this.msysPidFiles.set(rawProc, pidFile);
 
@@ -769,7 +734,7 @@ export class ShellSession {
     const entry: BackgroundCommand = { output: '', done: false, exitCode: null, proc };
     this.backgroundCommands.set(id, entry);
 
-    const onData = (data: Buffer) => {
+    const onData = (data: string | Buffer) => {
       entry.output += data.toString();
       if (entry.output.length > this.maxOutputSize) {
         const keep = Math.floor(this.maxOutputSize * 0.8);
@@ -866,6 +831,22 @@ export class ShellSession {
    * or undefined when this is not Git Bash on Windows. A non-interactive bash
    * leads its own MSYS process group, so the PID is the group id.
    */
+  /** Where the foreground shell last was, or this.cwd when unknown or gone. */
+  private currentCwd(): string {
+    if (!this.cwdFile) return this.cwd;
+    try {
+      const dir = fs.readFileSync(this.cwdFile, 'utf8').trim();
+      if (dir && fs.statSync(dir).isDirectory()) return dir;
+    } catch {
+      /* no foreground command has finished yet, or the directory was removed */
+    }
+    return this.cwd;
+  }
+
+  private forgetCwd(): void {
+    if (this.cwdFile) fs.rmSync(this.cwdFile, { force: true });
+  }
+
   private newMsysPidFile(): string | undefined {
     if (!this.msysPs) return undefined;
     const file = path.join(os.tmpdir(), `sidecar-msys-${randomBytes(6).toString('hex')}.pid`).replace(/\\/g, '/');
@@ -941,6 +922,7 @@ export class ShellSession {
       this.terminateTree(entry.proc.getProc());
     }
     this.killExitedShellGroups();
+    this.forgetCwd();
     this.backgroundCommands.clear();
     const waiters = this.commandQueue;
     this.commandQueue = [];
