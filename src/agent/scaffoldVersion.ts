@@ -80,6 +80,15 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **7.0.58** (2026-12) — tool correctness (#562, #565): file paths refuse
+ *   only a segment that is a parent reference (`[...slug]` routes pass;
+ *   `.. ` and `...` segments are refused); run_tests detects the runner in
+ *   the run's own tree; git calls can be cancelled, push and pull time out
+ *   and never wait on a credential prompt, large diffs truncate instead of
+ *   failing, git_pull uses the upstream on both paths, git_log keeps one
+ *   clamp (1-200) and git_search_history clamps max_results to 1-100. PATCH.
+ *   No eval: SWE runs' paths have no `..` inside a name, their override and
+ *   mock root are one directory, and they do not pull or page git_log.
  * - **7.0.57** (2026-12) — in a run with its own tree (fork, facet, arena,
  *   shadow) audit mode no longer buffers writes, and the post-write security
  *   scan reads the file as written there rather than the main tree's copy
@@ -605,7 +614,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '7.0.57';
+export const SCAFFOLD_VERSION = '7.0.58';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */

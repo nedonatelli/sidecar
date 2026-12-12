@@ -1,11 +1,11 @@
-import { workspace, Uri } from 'vscode';
+import { workspace, Uri, RelativePattern } from 'vscode';
 import type { ToolDefinition } from '../../ollama/types.js';
 import { getConfig } from '../../config/settings.js';
 import {
   validateFilePath,
   shellQuote,
   hasShellMetachar,
-  getRootUri,
+  resolveRootUri,
   type ToolExecutorContext,
   type RegisteredTool,
 } from './shared.js';
@@ -457,9 +457,12 @@ export async function runTests(input: Record<string, unknown>, context?: ToolExe
     // Auto-detect the test runner. Ordering matters and is NOT "package.json
     // first" — see src/agent/tools/testRunnerDetect.ts: that ordering made
     // run_tests lint JavaScript on Django and report `ok`.
+    // Detect from the run's own tree: a shadow or fork runs the command in
+    // context.cwd, and its manifests can differ from the main tree's (#562).
+    const root = resolveRootUri(context);
     let hasNpmTestScript = false;
     try {
-      const pkgBytes = await workspace.fs.readFile(Uri.joinPath(getRootUri(), 'package.json'));
+      const pkgBytes = await workspace.fs.readFile(Uri.joinPath(root, 'package.json'));
       const pkg = JSON.parse(Buffer.from(pkgBytes).toString('utf-8'));
       hasNpmTestScript = Boolean(pkg.scripts?.test);
     } catch {
@@ -469,7 +472,7 @@ export async function runTests(input: Record<string, unknown>, context?: ToolExe
     const present: string[] = [];
     for (const configFile of manifestFiles()) {
       try {
-        await workspace.fs.stat(Uri.joinPath(getRootUri(), configFile));
+        await workspace.fs.stat(Uri.joinPath(root, configFile));
         present.push(configFile);
       } catch {
         /* not found */
@@ -493,7 +496,11 @@ export async function runTests(input: Record<string, unknown>, context?: ToolExe
     // run_tests. Fall back to unittest only when pytest isn't available (the
     // no-dependency path), so envs without pytest still work.
     if (!command) {
-      const pyTests = await workspace.findFiles('**/{test_*,*_test}.py', '**/node_modules/**', 1);
+      const pyTests = await workspace.findFiles(
+        new RelativePattern(root, '**/{test_*,*_test}.py'),
+        '**/node_modules/**',
+        1,
+      );
       if (pyTests.length > 0) {
         let pytestAvailable = false;
         // The interpreter the probe found. A bare `python` exits 127 on
@@ -530,13 +537,15 @@ export async function runTests(input: Record<string, unknown>, context?: ToolExe
       // test files, `npm init -y && npm install jest` -- and spent most of a
       // run editing them (#170). The ban is on building the runner, not on
       // tests: a test file written alongside the change is a good habit (#279).
-      const tsFiles = await workspace.findFiles('**/*.{ts,tsx}', '**/node_modules/**', 1);
+      const tsFiles = await workspace.findFiles(new RelativePattern(root, '**/*.{ts,tsx}'), '**/node_modules/**', 1);
       if (tsFiles.length > 0) {
         // Recommend the compiler only where it is installed. In a workspace
         // without TypeScript, `npx tsc` prints npm's placeholder package, and
         // that is where models started installing a toolchain (#279).
         // null exclude: node_modules is exactly where to look.
-        const tscInstalled = (await workspace.findFiles('node_modules/typescript/package.json', null, 1)).length > 0;
+        const tscInstalled =
+          (await workspace.findFiles(new RelativePattern(root, 'node_modules/typescript/package.json'), null, 1))
+            .length > 0;
         const check = tscInstalled
           ? 'For these TypeScript sources the available check is the compiler — run_command with `npx tsc --noEmit`.'
           : 'TypeScript is not installed here either, so the available check is get_diagnostics on the files you ' +
@@ -550,7 +559,7 @@ export async function runTests(input: Record<string, unknown>, context?: ToolExe
           'Once that check passes, the change is done, untested beyond it -- say so.'
         );
       }
-      const pyFiles = await workspace.findFiles('**/*.py', '**/node_modules/**', 1);
+      const pyFiles = await workspace.findFiles(new RelativePattern(root, '**/*.py'), '**/node_modules/**', 1);
       if (pyFiles.length > 0) {
         return (
           'Could not detect test runner: no test files or config exist in this workspace. ' +
