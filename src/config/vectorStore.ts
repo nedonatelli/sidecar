@@ -21,6 +21,7 @@ import * as fs from 'fs';
 import { logger } from '../system/logger.js';
 import * as path from 'path';
 import type { SidecarDir } from './sidecarDir.js';
+import { vectorsHash } from './vectorsHash.js';
 import { cosine } from './math.js';
 
 /** A single stored vector with associated domain metadata. */
@@ -326,11 +327,13 @@ export class FlatVectorStore<M> implements VectorStore<M> {
     snap: { envelope: FlatStoreMeta<M> & Record<string, unknown>; vectors: Float32Array },
   ): Promise<void> {
     try {
-      await sidecarDir.writeJson(this.metaFile, snap.envelope);
+      // The bin, then the meta that names its hash; see EmbeddingIndex.persist (#559).
       const binPath = sidecarDir.getPath(this.binFile);
       await fs.promises.mkdir(path.dirname(binPath), { recursive: true });
       const v = snap.vectors;
-      await fs.promises.writeFile(binPath, Buffer.from(v.buffer, v.byteOffset, v.byteLength));
+      const bytes = Buffer.from(v.buffer, v.byteOffset, v.byteLength);
+      await fs.promises.writeFile(binPath, bytes);
+      await sidecarDir.writeJson(this.metaFile, { ...snap.envelope, binHash: vectorsHash(bytes) });
     } catch (err) {
       logger.warn('[FlatVectorStore] persist failed:', err);
     }
@@ -357,8 +360,9 @@ export class FlatVectorStore<M> implements VectorStore<M> {
       }
       if (!rawBuffer) return; // binary absent — rebuild
       const expectedBytes = envelope.count * this.dimension * 4;
-      if (rawBuffer.byteLength < expectedBytes) {
-        logger.warn('[FlatVectorStore] persisted vector file too small — rebuilding');
+      if (rawBuffer.byteLength !== expectedBytes || envelope.binHash !== vectorsHash(rawBuffer)) {
+        // Including a cache from before binHash, once (#559).
+        logger.warn('[FlatVectorStore] persisted meta and vector files do not belong together — rebuilding');
         return;
       }
       this.vectors = new Float32Array(

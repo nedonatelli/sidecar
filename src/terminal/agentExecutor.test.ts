@@ -146,6 +146,22 @@ describe('AgentTerminalExecutor', () => {
       expect(result!.stdout).toBe('alpha\nbravo\n');
     });
 
+    // #565: this path had no cap; `run_command("yes")` grew one string until
+    // V8's limit threw.
+    it('bounds output at maxOutput, keeping head and tail', async () => {
+      const chunks = Array.from({ length: 2000 }, (_, i) => `row ${i}\n`);
+      const { exec, fire } = setup(chunks);
+      executor = new AgentTerminalExecutor({ shellIntegrationTimeoutMs: 100 });
+      const p = executor.execute('yes', { maxOutput: 2000 });
+      await exec.drained;
+      fire();
+      const result = await p;
+      expect(result!.stdout.length).toBeLessThan(2300);
+      expect(result!.stdout.startsWith('row 0\n')).toBe(true);
+      expect(result!.stdout.endsWith('row 1999\n')).toBe(true);
+      expect(result!.stdout).toContain('output truncated');
+    });
+
     it('strips a sequence split across two chunks', async () => {
       // Why the final strip cannot be replaced by per-chunk stripping: an
       // escape sequence broken over a chunk boundary matches neither half.

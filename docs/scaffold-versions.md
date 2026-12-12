@@ -40,7 +40,7 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
-### 8.0.0 — a spent tool is withdrawn, and budgets are enforced with cycle detection off (2026-11)
+### 8.0.0 — a spent tool is withdrawn, and budgets are enforced with cycle detection off (2026-12)
 
 MAJOR: budget enforcement changes what it does, and SWE runs, which switch
 cycle detection off, are now subject to it. Results with cycle detection off
@@ -67,6 +67,129 @@ are not comparable with 7.0.x.
   bonsai-2:4b (fewer runs to the iteration cap, shorter runs); about nothing on gemma4:31b,
   qwen3.8:27b and qwen3-coder:30b, which reach the old stop point in 0–4 runs.
   Product runs (cycle detection on) stop one refused call later than before.
+
+### 7.0.63 — run endings: Stop during a gate, error-path cleanup, steers, compression anchor (2026-12)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.62, noting the patch.
+
+- **What changed** (#561, #567):
+  - A Stop that lands while a completion-gate hook is checking ends the run
+    `aborted`, not `natural`, so the keep-best ratchet no longer runs on it.
+  - A run that ends on a backend error (a 502, an Ollama parse error) cleans
+    up its scratch, as every non-abort ending does. One helper decides this
+    for both the normal and the error path.
+  - Sub-agents inherit `skipScratchCleanup` and `scratchCleanupOnAbort`.
+  - A mid-run steer is appended to the gates' and scratch cleanup's copy of
+    the request, not only to `userRequestText`.
+  - The planner's `@no-plan` check reads the run's request, not the newest
+    user message (which, after a nudge, is the nudge).
+  - The failure bucket and next-step suggestions count this run's tool calls,
+    kept on the loop state, not the copied chat history.
+  - Post-tool compression keeps the measured token anchor, as pre-turn
+    compression does, instead of falling back to the character estimate.
+- **Eval impact:** post-tool compression fired in 227 of 5,069 recorded SWE
+  runs at scaffold 6 and later (914 firings; 109 of 303 runs on
+  gemma4:26b-a4b). Backend-error endings: 146 runs, 5 of which shipped a
+  scratch file. Sub-agents: 6 runs. A Stop during a gate check: 0. Steers,
+  `@no-plan` and earlier-run history cannot occur in evals; the failure-count
+  change alters only the end-of-run label.
+
+### 7.0.62 — one context window for the budget and the request (2026-12)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.57, noting the patch (7.0.58-7.0.61 are
+#624, #625, #627 and #628).
+
+- **What changed**: for Ollama, the chat's context budget is the `num_ctx`
+  the request sends, read from the backend, on any host; it was computed
+  separately and, for a remote server, without the per-model cap, so it
+  budgeted 262K against a 131K request. `sidecar.contextLimit` can lower the
+  budget but no longer raises it past that window. OpenRouter, Groq,
+  Fireworks and self-hosted OpenAI-compatible servers are asked for the
+  model's window through their own models URL, and the answer is cached;
+  Gemini and api.openai.com are not asked (#558).
+- **Eval impact:** none. Evals size their budget without
+  `getModelContextLength` or `resolveContextBudget`; the request's `num_ctx`
+  is unchanged.
+
+### 7.0.61 — retrieval indexes: cache pairing, stale files, prose sync, PDF passages (2026-12)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.57, noting the patch (7.0.58-7.0.60 are
+#624, #625 and #627).
+
+- **What changed**: the file-embedding and Project Knowledge caches write
+  their vectors first and then a meta file that records a hash of them;
+  restore refuses a pair whose hash or length does not match, so one
+  window's file list can no longer sit beside another's vectors. A cache
+  written before this change is rebuilt once. Files deleted while VS Code
+  was closed are dropped from the embedding index at startup, in one
+  compaction. The prose-chunk retriever is kept for the session instead of
+  rebuilt every turn, re-syncs at most once a minute, and skips files over
+  100 KB. In editing turns a PDF passage keeps its text instead of
+  collapsing to the PDF's path (#559).
+- **Eval impact:** none. SWE runs build their symbol index in memory with
+  their own cache files and index no PDFs; the agent eval does not run the
+  prose-chunk retriever.
+
+### 7.0.60 — memory stores across windows, issue-fetch cache, conflict markers (2026-12)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.57, noting the patch (7.0.58 and 7.0.59
+are #624 and #625).
+
+- **What changed**: each change to remembered instructions or pins re-reads
+  the file and applies itself to that copy, under a lock shared with other
+  windows (`<file>.lock`); a window keeps one remembered-instructions store
+  for the chat panel and the MCP server. A store used to write its startup
+  copy over everything saved since. A cancelled turn's issue fetch is not
+  cached, and a network failure or timeout is kept for 60 s instead of 5
+  minutes. A conflict marker must be exactly seven characters followed by a
+  space or the end of the line, so a `==========` heading underline no longer
+  ends the "ours" side (#568).
+- **Eval impact:** none. Evals start with no remembered instructions, pins or
+  issue trackers, and no eval parses merge conflicts.
+
+### 7.0.59 — shell output caps, background directory, encodings (2026-12)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.57, noting the patch (7.0.58 is #562/#565
+tool correctness).
+
+- **What changed**: commands run in the VS Code terminal now have the same
+  head-and-tail output cap as the hidden shell, through one shared helper
+  (`CappedOutput`); they had none. A background command starts in the
+  directory the foreground shell is in, so `cd frontend` then a background
+  `npm run dev` runs in `frontend`. Shell output is decoded as UTF-8 across
+  reads, so a character split between two reads no longer becomes two
+  U+FFFD. A UTF-16 file with a byte-order mark is read as UTF-16 and written
+  back the same way; it was read as cp1252. The thinking log gets one entry
+  per turn instead of one per streamed token (#565, #567).
+- **Eval impact:** none expected. SWE runs use the hidden shell, whose cap
+  is unchanged, start no background commands, and rarely print a multi-byte
+  character split across two reads.
+
+### 7.0.58 — tool correctness: paths, run_tests in a shadow, git calls (2026-12)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.57, noting the patch.
+
+- **What changed**: a file path is refused for traversal only when a segment
+  is a parent reference, so catch-all route files like
+  `app/[...slug]/page.tsx` are no longer refused; a segment of dots and
+  spaces (`.. `, `...`), which Windows treats as `..`, is now refused (#562).
+  run_tests detects the test runner in the run's own tree, so a shadow or
+  fork that adds a runner config finds it (#562). Git calls end when the run
+  is stopped; push and pull time out after 5 minutes and fail at once
+  instead of waiting on a credential prompt nobody can see; `git_diff`
+  and `git_status` read past 1 MB and truncate; `git_pull` pulls from the
+  branch's upstream with or without `rebase`; `git_log` returns up to 200
+  commits as described (it stopped at 50); `git_search_history` clamps
+  `max_results` to a whole number from 1 to 100 (#565).
+- **Eval impact:** none expected. SWE-bench paths have no `..` inside a
+  name, the run's tree and the eval workspace are one directory, and the
+  runs do not pull or ask git_log for more than 50 commits.
 
 ### 7.0.57 — shadow runs: no audit buffer, security scan of the written file (2026-12)
 

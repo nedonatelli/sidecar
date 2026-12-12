@@ -69,7 +69,16 @@ export async function drainSteerQueueAtBoundary(
   state.messages.push(drained.message);
   // A steer is the user speaking mid-run: it is part of what they asked for.
   const steerText = getContentText(drained.message.content).trim();
-  if (steerText) state.userRequestText = [state.userRequestText, steerText].filter(Boolean).join('\n');
+  if (steerText) {
+    const join = (before: string | undefined) => [before, steerText].filter(Boolean).join('\n');
+    state.userRequestText = join(state.userRequestText);
+    // The gates and scratch cleanup hold their own copy of the request, taken
+    // at run start; a steer such as "keep reproduce_issue.py" must reach them
+    // too (#561). Appended, not swapped for userRequestText, which a different
+    // extractor builds: swapping would change their input in runs with no steer.
+    if (state.gateState) state.gateState.currentUserRequest = join(state.gateState.currentUserRequest);
+    if (state.scratch) state.scratch.userText = join(state.scratch.userText);
+  }
   state.totalChars += getContentLength(drained.message.content);
   const n = drained.items.length;
   callbacks.onText(`\n↪ Applying ${n} queued steer${n === 1 ? '' : 's'}.\n`);

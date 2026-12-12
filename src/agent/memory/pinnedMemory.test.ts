@@ -116,3 +116,40 @@ describe('PinnedMemoryStore', () => {
     expect(entry.label).toBe('spec.md');
   });
 });
+
+// #568: the same lost update as the durable store, for pins.
+describe('two pinned stores on one file', () => {
+  it("keeps both windows' pins, and an unpin made in one", async () => {
+    const a = new PinnedMemoryStore(dir);
+    const b = new PinnedMemoryStore(dir);
+    await a.load();
+    await b.load();
+    const first = await a.pin('docs/a.md', 'A');
+    await b.pin('docs/b.md', 'B');
+    expect(
+      b
+        .getEntries()
+        .map((e) => e.path)
+        .sort(),
+    ).toEqual(['docs/a.md', 'docs/b.md']);
+    await b.unpin(first.id);
+    await a.pin('docs/c.md', 'C');
+    expect(
+      a
+        .getEntries()
+        .map((e) => e.path)
+        .sort(),
+    ).toEqual(['docs/b.md', 'docs/c.md']);
+  });
+
+  it('updateContent does not bring back a pin another window removed', async () => {
+    const a = new PinnedMemoryStore(dir);
+    await a.load();
+    const entry = await a.pin('docs/a.md', 'v1');
+    const b = new PinnedMemoryStore(dir);
+    await b.load();
+    await b.unpin(entry.id);
+    await a.updateContent(entry.id, 'v2');
+    expect(a.getEntries()).toEqual([]);
+  });
+});

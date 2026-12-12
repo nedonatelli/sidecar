@@ -133,17 +133,23 @@ export function mountWorkspaceRoot(root: string): () => void {
   // the include glob against every file under root and respects the exclude
   // pattern. Minimal glob grammar — `**/*.ts`, `src/**/*.test.ts`, `**/*.py`.
   mutable.findFiles = async (include, exclude, maxResults) => {
-    const includePattern = typeof include === 'string' ? include : String(include);
+    // A RelativePattern ({ base, pattern }) searches under its own base: tools
+    // pass one rooted at a shadow or fork's directory (#562).
+    const rel =
+      typeof include === 'object' && include !== null ? (include as { base?: unknown; pattern?: unknown }) : null;
+    const relPattern = rel && typeof rel.pattern === 'string' ? rel.pattern : null;
+    const base = relPattern !== null && rel?.base !== undefined ? fsPathOf(rel.base) : root;
+    const includePattern = typeof include === 'string' ? include : (relPattern ?? String(include));
     const excludePattern = typeof exclude === 'string' ? exclude : '';
     const includeRe = globToRegExp(includePattern);
     const excludeRe = excludePattern ? globToRegExp(excludePattern) : null;
     const limit = typeof maxResults === 'number' && maxResults > 0 ? maxResults : 200;
 
     const results: Array<{ fsPath: string; scheme: string; path: string }> = [];
-    for (const relPath of await listAllFiles(root, root)) {
+    for (const relPath of await listAllFiles(base, base)) {
       if (excludeRe && excludeRe.test(relPath)) continue;
       if (!includeRe.test(relPath)) continue;
-      const abs = path.join(root, relPath);
+      const abs = path.join(base, relPath);
       results.push({ fsPath: abs, scheme: 'file', path: abs });
       if (results.length >= limit) break;
     }

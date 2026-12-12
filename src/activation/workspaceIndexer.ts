@@ -65,6 +65,12 @@ export function initWorkspaceIndex(
           .initialize()
           .then(() => {
             workspaceIndex.setEmbeddingIndex(embeddingIndex);
+            // Files deleted while VS Code was closed (a branch switch) kept
+            // their vectors and took top-K slots no live file could fill (#559).
+            const live = new Set([...workspaceIndex.getFiles()].map((f) => f.relativePath));
+            const dropped = embeddingIndex.retainOnly(live);
+            if (dropped > 0)
+              logger.info(`[SideCar] Embedding index dropped ${dropped} files no longer in the workspace`);
             logger.info(`[SideCar] Embedding index ready: ${embeddingIndex.getCount()} cached vectors`);
             for (const file of workspaceIndex.getFiles()) {
               embeddingIndex.queuePath(file.relativePath, workspace.workspaceFolders![0].uri.fsPath);
