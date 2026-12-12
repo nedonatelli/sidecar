@@ -2,7 +2,8 @@ import { redactSecrets } from '../securityScanner.js';
 import * as path from 'path';
 import { createHash } from 'crypto';
 import { neutralizeInjections } from '../injectionGuard.js';
-import { readJsonStore, writeJsonStoreAtomic, type StoreFailure } from './jsonStore.js';
+import { readJsonStore, writeJsonStoreAtomic, withStoreLock, type StoreFailure } from './jsonStore.js';
+import { lockKey } from '../fileLock.js';
 
 export interface DurableInstructionEntry {
   /** sha256 of the normalized text — content-addressed, so re-latching dedupes. */
@@ -81,6 +82,23 @@ export const MAX_DURABLE_SECTION_CHARS = 2000;
  * clearly fenced as remembered context. See SECURITY.md.
  */
 export class DurableMemoryStore {
+  private static shared = new Map<string, DurableMemoryStore>();
+
+  /**
+   * The one store for `storeDir` in this process. The chat panel and the MCP
+   * server each built their own, and the panel's stale copy overwrote rules
+   * the MCP server had latched (#568).
+   */
+  static forDir(storeDir: string): DurableMemoryStore {
+    const key = lockKey(path.resolve(storeDir));
+    let store = DurableMemoryStore.shared.get(key);
+    if (!store) {
+      store = new DurableMemoryStore(storeDir);
+      DurableMemoryStore.shared.set(key, store);
+    }
+    return store;
+  }
+
   private entries: DurableInstructionEntry[] = [];
   private ready = false;
   private readonly file: string;
@@ -92,6 +110,15 @@ export class DurableMemoryStore {
   }
 
   async load(): Promise<void> {
+    if (await this.readFromDisk()) await this.persist();
+    this.ready = true;
+  }
+
+  /**
+   * Replace the in-memory entries with the file's. True when the entries had
+   * to be migrated, so the file should be rewritten.
+   */
+  private async readFromDisk(): Promise<boolean> {
     const { value: parsed, failure } = await readJsonStore<unknown>(this.file);
     this.loadFailure = failure;
     if (failure) {
@@ -99,16 +126,16 @@ export class DurableMemoryStore {
       // over the file we could not read. The bytes have been moved aside (or
       // persistence is blocked), and the failure is observable.
       this.entries = [];
-      this.ready = true;
-      return;
+      return false;
     }
+    this.entries = [];
+    let migrated = false;
     if (Array.isArray(parsed)) {
       // v0.121 stores hashed the exact text; the scheme is now normalized.
       // Recompute every ID on load and merge collisions, otherwise a rule
       // re-latched under the new scheme misses its own on-disk entry and
       // duplicates — exactly what content-addressing exists to prevent.
       const byId = new Map<string, DurableInstructionEntry>();
-      let migrated = false;
       for (const e of parsed as DurableInstructionEntry[]) {
         const id = idOf(e.text);
         if (id !== e.id) migrated = true;
@@ -126,9 +153,25 @@ export class DurableMemoryStore {
         }
       }
       this.entries = [...byId.values()];
-      if (migrated) await this.persist();
     }
-    this.ready = true;
+    return migrated;
+  }
+
+  /**
+   * Apply one change to the file as it is NOW, under a lock shared with every
+   * other store and window (#568). Each change used to write this store's
+   * in-memory array, loaded at startup, over whatever others had saved since.
+   * Re-reading and then running the change keeps their additions, and keeps
+   * their removals removed, which a merge of the two arrays would not.
+   */
+  private mutate<T>(change: () => T): Promise<T> {
+    return withStoreLock(this.file, async () => {
+      await this.readFromDisk();
+      this.ready = true;
+      const result = change();
+      await this.persist();
+      return result;
+    });
   }
 
   /**
@@ -180,69 +223,76 @@ export class DurableMemoryStore {
      *  the old and new rule would be injected with no warning. */
     unmatchedUpdates: string[];
   }> {
-    let added = 0;
-    const addedTexts: string[] = [];
-    const superseded: Array<{ oldText: string; newText: string }> = [];
-    const conflicts: Array<{ newText: string; existingText: string }> = [];
-    const unmatchedUpdates: string[] = [];
-    for (const raw of texts) {
-      // A pasted key in a latched sentence must not be written to disk.
-      const text = redactSecrets(raw.trim());
-      if (text === '') continue;
-      const id = idOf(text);
-      const existing = this.entries.find((e) => e.id === id);
-      if (existing) {
-        existing.lastSeen = now;
-        existing.seenCount += 1;
-      } else if (SUPERSESSION_RE.test(text)) {
-        // Explicit supersession: replace the best-overlapping existing entry.
-        // Overlap picks the TARGET; the user's marker made the decision.
-        let best: DurableInstructionEntry | null = null;
-        let bestScore = SUPERSEDE_TARGET_FLOOR;
-        for (const e of this.entries) {
-          const score = tokenOverlap(text, e.text);
-          if (score > bestScore) {
-            best = e;
-            bestScore = score;
+    if (!texts.some((t) => t.trim() !== '')) {
+      return { added: 0, addedTexts: [], superseded: [], conflicts: [], unmatchedUpdates: [] };
+    }
+    const result = await this.mutate(() => {
+      let added = 0;
+      const addedTexts: string[] = [];
+      const superseded: Array<{ oldText: string; newText: string }> = [];
+      const conflicts: Array<{ newText: string; existingText: string }> = [];
+      const unmatchedUpdates: string[] = [];
+      for (const raw of texts) {
+        // A pasted key in a latched sentence must not be written to disk.
+        const text = redactSecrets(raw.trim());
+        if (text === '') continue;
+        const id = idOf(text);
+        const existing = this.entries.find((e) => e.id === id);
+        if (existing) {
+          existing.lastSeen = now;
+          existing.seenCount += 1;
+        } else if (SUPERSESSION_RE.test(text)) {
+          // Explicit supersession: replace the best-overlapping existing entry.
+          // Overlap picks the TARGET; the user's marker made the decision.
+          let best: DurableInstructionEntry | null = null;
+          let bestScore = SUPERSEDE_TARGET_FLOOR;
+          for (const e of this.entries) {
+            const score = tokenOverlap(text, e.text);
+            if (score > bestScore) {
+              best = e;
+              bestScore = score;
+            }
           }
+          if (best) {
+            this.entries = this.entries.filter((e) => e.id !== best.id);
+            superseded.push({ oldText: best.text, newText: text });
+          } else if (this.entries.length > 0) {
+            unmatchedUpdates.push(text);
+          }
+          this.entries.push({ id, text, source: 'compaction-extraction', firstSeen: now, lastSeen: now, seenCount: 1 });
+          added++;
+          addedTexts.push(text);
+        } else {
+          // Coexist — but surface high-overlap tension for one-click resolution
+          // in the management view. A notice is safe where a merge is not.
+          const near = this.entries.find((e) => tokenOverlap(text, e.text) >= CONFLICT_NOTICE_FLOOR);
+          if (near) conflicts.push({ newText: text, existingText: near.text });
+          this.entries.push({ id, text, source: 'compaction-extraction', firstSeen: now, lastSeen: now, seenCount: 1 });
+          added++;
+          addedTexts.push(text);
         }
-        if (best) {
-          this.entries = this.entries.filter((e) => e.id !== best.id);
-          superseded.push({ oldText: best.text, newText: text });
-        } else if (this.entries.length > 0) {
-          unmatchedUpdates.push(text);
-        }
-        this.entries.push({ id, text, source: 'compaction-extraction', firstSeen: now, lastSeen: now, seenCount: 1 });
-        added++;
-        addedTexts.push(text);
-      } else {
-        // Coexist — but surface high-overlap tension for one-click resolution
-        // in the management view. A notice is safe where a merge is not.
-        const near = this.entries.find((e) => tokenOverlap(text, e.text) >= CONFLICT_NOTICE_FLOOR);
-        if (near) conflicts.push({ newText: text, existingText: near.text });
-        this.entries.push({ id, text, source: 'compaction-extraction', firstSeen: now, lastSeen: now, seenCount: 1 });
-        added++;
-        addedTexts.push(text);
       }
-    }
-    if (this.entries.length > MAX_DURABLE_ENTRIES) {
-      this.entries = this.getEntries().slice(0, MAX_DURABLE_ENTRIES);
-    }
-    if (added > 0 || texts.length > 0) await this.persist();
-    if (added > 0 || superseded.length > 0) this._onChange?.();
-    return { added, addedTexts, superseded, conflicts, unmatchedUpdates };
+      if (this.entries.length > MAX_DURABLE_ENTRIES) {
+        this.entries = this.getEntries().slice(0, MAX_DURABLE_ENTRIES);
+      }
+      return { added, addedTexts, superseded, conflicts, unmatchedUpdates };
+    });
+    if (result.added > 0 || result.superseded.length > 0) this._onChange?.();
+    return result;
   }
 
   async remove(id: string): Promise<void> {
-    this.entries = this.entries.filter((e) => e.id !== id);
-    await this.persist();
+    await this.mutate(() => {
+      this.entries = this.entries.filter((e) => e.id !== id);
+    });
     this._onChange?.();
   }
 
   /** Forget everything. The management surface's nuclear option. */
   async clear(): Promise<void> {
-    this.entries = [];
-    await this.persist();
+    await this.mutate(() => {
+      this.entries = [];
+    });
     this._onChange?.();
   }
 

@@ -167,6 +167,50 @@ describe('ContextProviderManager', () => {
     expect(mockFetch).toHaveBeenCalledOnce();
   });
 
+  // #568: a cancelled turn's "This operation was aborted" was cached for 5
+  // minutes and shown in every prompt.
+  it('does not cache the result of a cancelled turn', async () => {
+    const ac = new AbortController();
+    mockFetch.mockImplementationOnce(async () => {
+      ac.abort();
+      throw new Error('This operation was aborted');
+    });
+    const mgr = new ContextProviderManager([makeConfig()], mockFetch as unknown as typeof fetch, '/workspace');
+    const [first] = await mgr.fetchAll(ac.signal);
+    expect(first.error).toContain('fetch failed');
+    const [second] = await mgr.fetchAll();
+    expect(second.error).toBeUndefined();
+    expect(second.issues).toHaveLength(1);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a network failure for a minute, not five', async () => {
+    let now = 1_000_000;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    mockFetch.mockRejectedValueOnce(new Error('ECONNREFUSED'));
+    const mgr = new ContextProviderManager([makeConfig()], mockFetch as unknown as typeof fetch, '/workspace');
+    expect((await mgr.fetchAll())[0].error).toContain('fetch failed');
+    now += 30_000;
+    expect((await mgr.fetchAll())[0].error).toContain('fetch failed');
+    expect(mockFetch).toHaveBeenCalledOnce();
+    now += 31_000;
+    expect((await mgr.fetchAll())[0].issues).toHaveLength(1);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    clock.mockRestore();
+  });
+
+  it('keeps an API error for the full TTL', async () => {
+    let now = 1_000_000;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    mockFetch.mockResolvedValueOnce({ ok: false, status: 404, statusText: 'Not Found', json: async () => ({}) });
+    const mgr = new ContextProviderManager([makeConfig()], mockFetch as unknown as typeof fetch, '/workspace');
+    expect((await mgr.fetchAll())[0].error).toContain('404');
+    now += 4 * 60_000;
+    expect((await mgr.fetchAll())[0].error).toContain('404');
+    expect(mockFetch).toHaveBeenCalledOnce();
+    clock.mockRestore();
+  });
+
   it('re-fetches after invalidate()', async () => {
     const mgr = new ContextProviderManager([makeConfig()], mockFetch as unknown as typeof fetch, '/workspace');
     await mgr.fetchAll();

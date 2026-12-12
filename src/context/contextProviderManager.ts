@@ -6,11 +6,31 @@ import { fetchBitbucketPRs } from './providers/bitbucket.js';
 import { detectInjection, fenceContent } from '../agent/injectionGuard.js';
 
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+/**
+ * How long a network failure or timeout is kept. Not cached at all, every
+ * prompt would wait the full fetch timeout while a tracker is down; cached for
+ * the full TTL, one blip showed "fetch failed" in every prompt for 5 minutes
+ * (#568).
+ */
+const NETWORK_ERROR_TTL_MS = 60 * 1000;
 const FETCH_TIMEOUT_MS = 10_000;
 
 interface CacheEntry {
   result: ContextProviderResult;
   fetchedAt: number;
+  ttl: number;
+}
+
+/**
+ * How long to keep a result, or null to not keep it. Each provider reports a
+ * thrown fetch (network error, timeout, abort) as "<Provider> fetch failed:";
+ * other errors are configuration or API answers that a retry will not change.
+ */
+function cacheTtl(result: ContextProviderResult, turnSignal?: AbortSignal): number | null {
+  if (!result.error) return CACHE_TTL_MS;
+  // Stopped by the user: says nothing about the tracker (#568).
+  if (turnSignal?.aborted) return null;
+  return /\bfetch failed:/.test(result.error) ? NETWORK_ERROR_TTL_MS : CACHE_TTL_MS;
 }
 
 /**
@@ -89,11 +109,13 @@ export class ContextProviderManager {
     const tasks = this.configs.map(async (cfg): Promise<ContextProviderResult> => {
       const key = cacheKey(cfg);
       const cached = this.cache.get(key);
-      if (cached && now - cached.fetchedAt < CACHE_TTL_MS) {
+      if (cached && now - cached.fetchedAt < cached.ttl) {
         return cached.result;
       }
       const result = await this.fetchOne(cfg, turnSignal);
-      this.cache.set(key, { result, fetchedAt: Date.now() });
+      const ttl = cacheTtl(result, turnSignal);
+      if (ttl === null) this.cache.delete(key);
+      else this.cache.set(key, { result, fetchedAt: Date.now(), ttl });
       return result;
     });
 
