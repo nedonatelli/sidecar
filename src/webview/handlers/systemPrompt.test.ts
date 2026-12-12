@@ -25,7 +25,11 @@ vi.mock('../../agent/retrieval/index.js', () => ({
   DocRetriever: class {},
   MemoryRetriever: class {},
   SemanticRetriever: class {},
-  ChunkRetriever: class {},
+  ChunkRetriever: class {
+    static for() {
+      return {};
+    }
+  },
   PdfRetriever: class {},
   fuseRetrievers: vi.fn().mockResolvedValue([]),
   fuseRetrieversMultiQuery: vi.fn().mockResolvedValue([]),

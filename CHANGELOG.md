@@ -20,6 +20,56 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **Files under catch-all routes can be read and edited**
+  ([#562](https://github.com/nedonatelli/sidecar/issues/562)). Any path containing `..` was refused
+  as traversal, which blocked `app/[...slug]/page.tsx` and similar route files. Only a path segment
+  that is itself a parent reference is refused now.
+- **`run_tests` in a shadow or fork run finds the runner that run added** (#562). It detected the
+  runner from the main tree while running the command in the run's own tree.
+- **Git tools no longer hang or fail on large output**
+  ([#565](https://github.com/nedonatelli/sidecar/issues/565)). Stop now ends a git call in progress;
+  push and pull time out after 5 minutes and fail at once if git would ask for credentials, instead
+  of waiting on a prompt nobody can see; `git_diff` and `git_status` truncate a large result instead
+  of failing above 1 MB.
+- **`git_pull` pulls from the branch's upstream** (#565). Without `rebase` it named `origin`, which
+  failed on a branch tracking another remote.
+- **`git_log` returns the number of commits asked for, up to 200** (#565). It stopped at 50.
+  `git_search_history` now treats a negative or fractional `max_results` as a count from 1 to 100.
+- **Commands run in the VS Code terminal have an output cap**
+  ([#565](https://github.com/nedonatelli/sidecar/issues/565)). A command that never stops printing
+  (`yes`) grew one string for up to 30 minutes; output is now kept to the same head and tail as the
+  hidden shell's.
+- **Background commands start where an earlier `cd` left the shell** (#565). They started in the
+  workspace root.
+- **Non-ASCII shell output is no longer garbled at read boundaries** (#565). A character split
+  between two reads became two `�`.
+- **UTF-16 files with a byte-order mark are read and edited correctly** (#565). PowerShell 5.1
+  redirect output, `.reg` and `.rc` files were read as Windows-1252, and an edit re-encoded the
+  garbage.
+- **The thinking log writes one entry per turn**
+  ([#567](https://github.com/nedonatelli/sidecar/issues/567)). It did three file operations and
+  added a timestamp header for every streamed token.
+- **Remembered instructions and pins are no longer lost between windows**
+  ([#568](https://github.com/nedonatelli/sidecar/issues/568)). Each window, and inside one window the
+  chat panel and the MCP server, kept its own copy and wrote it back over the others' changes. A
+  change now re-reads the file and applies only itself, under a lock shared across windows.
+- **A cancelled or timed-out issue fetch no longer sits in every prompt for 5 minutes** (#568). A
+  cancelled turn's result is not cached, and a network failure is retried after a minute.
+- **Merge-conflict resolution no longer stops at a heading underline** (#568). Any line starting
+  with `=======`, such as a reStructuredText or Markdown `==========` underline, was taken as the
+  separator, and the resolution was written over the wrong span.
+- **Semantic search no longer matches files with another file's vectors**
+  ([#559](https://github.com/nedonatelli/sidecar/issues/559)). Two windows on one folder, or a crash
+  while saving, could leave one window's file list beside the other's vectors, and nothing ever
+  re-embedded them. The cache now refuses a mismatched pair and rebuilds; existing caches are
+  rebuilt once.
+- **Files deleted while VS Code was closed leave the search index** (#559). After a branch switch
+  they kept their vectors and crowded out live files.
+- **Prose documents are no longer re-read and re-embedded on every turn** (#559). The prose index is
+  kept for the session, refreshed at most once a minute, and skips files over 100 KB, so a large log
+  file is no longer read every turn.
+- **Passages from indexed PDFs reach the prompt in editing turns** (#559). They were replaced by
+  the PDF's path, which `read_file` cannot usefully read.
 - **A remote Ollama server is budgeted for the window it actually gets**
   ([#558](https://github.com/nedonatelli/sidecar/issues/558)). The budget ignored the per-model cap
   for any Ollama not at `localhost:11434`, so it could plan for twice the real window; once history

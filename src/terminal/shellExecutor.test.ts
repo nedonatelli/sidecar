@@ -36,6 +36,18 @@ describe('CompositeShellExecutor', () => {
       expect(session.execute).not.toHaveBeenCalled();
     });
 
+    // #565: the terminal path is bounded by the session's own cap.
+    it("passes the session's output cap to the terminal", async () => {
+      const terminal = makeTerminal({ stdout: 'x', exitCode: 0, timedOut: false });
+      const session = { ...makeSession(), maxOutputSize: 4096 };
+      const executor = new CompositeShellExecutor(terminal as never, session as never, {
+        terminalEnabled: true,
+        fallbackToChildProcess: true,
+      });
+      await executor.execute('echo hi', { timeout: 5 });
+      expect(terminal.execute).toHaveBeenCalledWith('echo hi', { maxOutput: 4096, timeout: 5 });
+    });
+
     it('falls back to session when terminal returns null', async () => {
       const terminal = makeTerminal(null);
       const session = makeSession();

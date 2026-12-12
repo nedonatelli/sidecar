@@ -435,6 +435,29 @@ describe('FlatVectorStore persistence', () => {
     expect(hits[0].similarity).toBeCloseTo(1);
   });
 
+  // #559: two windows, or a crash between the two writes, could leave one
+  // store's records beside another's vectors of the same length.
+  it('refuses a vector file that is not the one its meta was written with', async () => {
+    const opts = {
+      dimension: DIM,
+      version: 1,
+      binFile: 'cache/test-vectors.bin',
+      metaFile: 'cache/test-vectors-meta.json',
+    };
+    const store1 = new FlatVectorStore<TestMeta>(fakeSidecarDir, opts);
+    await store1.upsert({ id: 'a', vector: vec(1, 0, 0, 0), metadata: { path: 'a.ts', kind: 'fn', hash: 'h1' } });
+    await store1.upsert({ id: 'b', vector: vec(0, 1, 0, 0), metadata: { path: 'b.ts', kind: 'cls', hash: 'h2' } });
+    await store1.persist();
+    const binPath = MOCK_ROOT + 'cache/test-vectors.bin';
+    const swapped = Buffer.from(fsState.get(binPath)!);
+    swapped.reverse(); // same length, different vectors
+    fsState.set(binPath, swapped);
+
+    const store2 = new FlatVectorStore<TestMeta>(fakeSidecarDir, opts);
+    await store2.restore();
+    expect(store2.size()).toBe(0);
+  });
+
   it('extraMeta is written into the envelope and visible to validateMeta on restore', async () => {
     const validateSpy = vi.fn((meta: Record<string, unknown>) => meta.modelId === 'test-model');
     const store1 = new FlatVectorStore<TestMeta>(fakeSidecarDir, {

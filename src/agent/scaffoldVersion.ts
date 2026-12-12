@@ -86,6 +86,38 @@
  *   but api.openai.com and Gemini is asked for the model's window through its
  *   own models URL, cached. PATCH. No eval: evals do not size their budget
  *   through getModelContextLength or resolveContextBudget.
+ * - **7.0.61** (2026-12) — retrieval indexes (#559): the embedding and PKI
+ *   caches are restored only when the meta's hash matches its vector file;
+ *   files deleted while closed are dropped from the embedding index at
+ *   startup; one ChunkRetriever per embedding index, re-synced at most once a
+ *   minute, skipping prose files over 100 KB; PDF passages keep their text in
+ *   reference mode. PATCH. No eval: SWE runs build their index in memory with
+ *   their own cache and index no PDFs; the agent eval does not run the
+ *   prose-chunk retriever.
+ * - **7.0.60** (2026-12) — stores and parsers (#568): remembered
+ *   instructions and pins are changed by re-reading the file under a lock
+ *   shared across windows, and one durable store serves a window; a
+ *   cancelled turn's issue fetch is not cached, and a network failure is
+ *   kept 60 s instead of 5 min; conflict markers must be exactly seven
+ *   characters. PATCH. No eval: evals start with no remembered instructions,
+ *   pins or issue trackers, and do not parse conflicts.
+ * - **7.0.59** (2026-12) — shell output and encodings (#565, #567): the VS
+ *   Code terminal path caps captured output like ShellSession (shared
+ *   CappedOutput); background commands start in the foreground shell's
+ *   current directory; shell output is decoded as UTF-8 across reads;
+ *   UTF-16 files with a BOM are read and written as UTF-16; the thinking log
+ *   is appended once per turn. PATCH. No eval: SWE runs use ShellSession,
+ *   whose cap is unchanged, run no background commands, and rarely print a
+ *   character split across reads.
+ * - **7.0.58** (2026-12) — tool correctness (#562, #565): file paths refuse
+ *   only a segment that is a parent reference (`[...slug]` routes pass;
+ *   `.. ` and `...` segments are refused); run_tests detects the runner in
+ *   the run's own tree; git calls can be cancelled, push and pull time out
+ *   and never wait on a credential prompt, large diffs truncate instead of
+ *   failing, git_pull uses the upstream on both paths, git_log keeps one
+ *   clamp (1-200) and git_search_history clamps max_results to 1-100. PATCH.
+ *   No eval: SWE runs' paths have no `..` inside a name, their override and
+ *   mock root are one directory, and they do not pull or page git_log.
  * - **7.0.57** (2026-12) — in a run with its own tree (fork, facet, arena,
  *   shadow) audit mode no longer buffers writes, and the post-write security
  *   scan reads the file as written there rather than the main tree's copy

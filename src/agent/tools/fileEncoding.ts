@@ -12,10 +12,14 @@
 // result the same way. Valid UTF-8 (with or without a BOM) is UTF-8. Anything
 // else is read as Windows-1252, which maps every byte to one character and
 // back, so the bytes of untouched lines round-trip exactly. New text that
-// cp1252 cannot hold is refused rather than written lossily.
+// cp1252 cannot hold is refused rather than written lossily. A UTF-16 file
+// with a byte-order mark (PowerShell 5.1 redirect output, .reg, .rc files) is
+// UTF-16 in its own byte order: it used to fail the UTF-8 check and be read as
+// cp1252, one garbage character per byte, and a write re-encoded the garbage
+// (#565). A UTF-16 file without a BOM is not recognized.
 
 export interface FileEncoding {
-  kind: 'utf8' | 'cp1252';
+  kind: 'utf8' | 'cp1252' | 'utf16le' | 'utf16be';
   bom: boolean;
 }
 
@@ -30,9 +34,17 @@ const CP1252_HIGH = [
 const CP1252_REVERSE = new Map(CP1252_HIGH.map((cp, i) => [cp, 0x80 + i]));
 
 const utf8Strict = new TextDecoder('utf-8', { fatal: true });
+const utf16le = new TextDecoder('utf-16le');
+const utf16be = new TextDecoder('utf-16be');
 
 /** Decode a file's bytes, and say how, so the same encoding can write it back. */
 export function decodeFile(bytes: Uint8Array): { text: string; encoding: FileEncoding } {
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return { text: utf16le.decode(bytes.subarray(2)), encoding: { kind: 'utf16le', bom: true } };
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    return { text: utf16be.decode(bytes.subarray(2)), encoding: { kind: 'utf16be', bom: true } };
+  }
   const bom = bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
   const body = bom ? bytes.subarray(3) : bytes;
   try {
@@ -47,7 +59,7 @@ export function decodeFile(bytes: Uint8Array): { text: string; encoding: FileEnc
 
 /** The characters of `text` that `encoding` cannot store (empty for UTF-8). */
 export function unencodableChars(text: string, encoding: FileEncoding): string[] {
-  if (encoding.kind === 'utf8') return [];
+  if (encoding.kind !== 'cp1252') return []; // UTF-8 and UTF-16 store every character
   const bad = new Set<string>();
   for (const ch of text) {
     const cp = ch.codePointAt(0)!;
@@ -63,6 +75,12 @@ export function encodeFile(text: string, encoding: FileEncoding): Buffer {
   if (encoding.kind === 'utf8') {
     const body = Buffer.from(text, 'utf-8');
     return encoding.bom ? Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), body]) : body;
+  }
+  if (encoding.kind === 'utf16le' || encoding.kind === 'utf16be') {
+    const body = Buffer.from(text, 'utf16le');
+    if (encoding.kind === 'utf16be') body.swap16();
+    if (!encoding.bom) return body;
+    return Buffer.concat([Buffer.from(encoding.kind === 'utf16le' ? [0xff, 0xfe] : [0xfe, 0xff]), body]);
   }
   const out = Buffer.alloc(text.length);
   let n = 0;
