@@ -71,15 +71,7 @@ vi.mock('child_process', () => ({
 }));
 
 import { exec, execFile } from 'child_process';
-type ExecCb = (err: Error | null, result?: { stdout: string; stderr: string }) => void;
 type ExecFileCb = (err: Error | null, result: { stdout: string; stderr: string }) => void;
-
-function mockExecResolve(stdout: string) {
-  vi.mocked(exec).mockImplementationOnce((_cmd, _opts, cb) => {
-    (cb as unknown as ExecCb)(null, { stdout, stderr: '' });
-    return {} as never;
-  });
-}
 
 function mockExecFileResolve(stdout: string) {
   vi.mocked(execFile).mockImplementationOnce((_file, _args, _opts, cb) => {
@@ -533,10 +525,20 @@ describe('gitPull', () => {
     expect(result).toContain('pulled ok');
   });
 
-  it('uses execAsync for rebase pull', async () => {
-    mockExecResolve('Already up to date.');
-    const result = await gitPull({ rebase: true });
-    expect(result).toContain('Already up to date.');
+  // #565: the rebase path shelled out with `git pull --rebase` while the merge
+  // path named `origin`, so they pulled from different places. Both now go
+  // through GitCLI with no remote: the branch's upstream.
+  it.each([
+    [false, { rebase: false }],
+    [true, { rebase: true }],
+  ])('pulls from the upstream through GitCLI (rebase=%s)', async (rebase, opts) => {
+    const { GitCLI } = await import('../../github/git.js');
+    const pull = vi.fn().mockResolvedValue('pulled ok');
+    vi.mocked(GitCLI).mockImplementationOnce(function () {
+      return { pull };
+    });
+    await gitPull({ rebase });
+    expect(pull).toHaveBeenCalledWith(undefined, undefined, opts);
   });
 
   it('THROWS on failure (a returned error string reads as is_error=false)', async () => {
@@ -646,6 +648,21 @@ describe('gitSearchHistory', () => {
     // No argument should be just 'rm' or '-rf'
     expect(argsArray).not.toContain('rm');
     expect(argsArray).not.toContain('-rf');
+  });
+
+  // #565: max_results reached git unchanged; -5 or 2.5 is not a count.
+  it.each([
+    [-5, '-1'],
+    [2.7, '-2'],
+    [500, '-100'],
+    ['abc', '-20'],
+  ])('clamps max_results=%s to %s', async (max_results, expected) => {
+    mockExecFileResolve('');
+    mockExecFileResolve('');
+    await gitSearchHistory({ query: 'x', max_results });
+    for (const call of vi.mocked(execFile).mock.calls) {
+      expect(call[1] as string[]).toContain(expected);
+    }
   });
 
   it('passes backtick query as a literal string (no command substitution)', async () => {
@@ -823,11 +840,11 @@ describe('git tools honor context.cwd (shadow isolation)', () => {
 
   it('commits into the shadow worktree, not the main repo', async () => {
     await gitCommit({ message: 'fix: x' }, { cwd: SHADOW });
-    expect(vi.mocked(GitCLI)).toHaveBeenCalledWith(SHADOW);
+    expect(vi.mocked(GitCLI)).toHaveBeenCalledWith(SHADOW, expect.anything());
   });
 
   it('passes undefined to GitCLI when no cwd override is present', async () => {
     await gitStatus({});
-    expect(vi.mocked(GitCLI)).toHaveBeenCalledWith(undefined);
+    expect(vi.mocked(GitCLI)).toHaveBeenCalledWith(undefined, expect.anything());
   });
 });

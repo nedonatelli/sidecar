@@ -39,6 +39,17 @@ vi.mock('vscode', () => ({
     joinPath: (base: { fsPath: string }, ...segs: string[]) => ({
       fsPath: base.fsPath + '/' + segs.join('/'),
     }),
+    file: (fsPath: string) => ({ fsPath }),
+  },
+  // Stringifies to its glob, so the findFiles stubs below can match on it.
+  RelativePattern: class {
+    constructor(
+      public base: { fsPath: string },
+      public pattern: string,
+    ) {}
+    toString() {
+      return this.pattern;
+    }
   },
 }));
 
@@ -187,6 +198,28 @@ describe('shell tool runtime resolution', () => {
       expect(out).toContain('Do not install TypeScript');
       expect(out).not.toContain('npx tsc');
       expect(out).toContain('There are no tests to run here');
+    });
+
+    // #562: a shadow or fork runs the command in context.cwd, so the runner
+    // must be detected there too, not in the main tree.
+    it('detects the runner in context.cwd, not the workspace root', async () => {
+      const findFiles = workspace.findFiles as ReturnType<typeof vi.fn>;
+      findFiles.mockImplementation(async () => []);
+      (workspace.fs.stat as ReturnType<typeof vi.fn>).mockImplementation(async (uri: { fsPath: string }) => {
+        if (uri.fsPath === '/shadow/pytest.ini') return {};
+        throw new Error('not found');
+      });
+      const out = await runTests({}, { ...makeContext(new ShellSessionStub()), cwd: '/shadow' });
+      expect(out).not.toContain('Could not detect test runner');
+      expect(out).toContain('auto-detected');
+      (workspace.fs.stat as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('not found'));
+
+      findFiles.mockClear();
+      await runTests({}, { ...makeContext(new ShellSessionStub()), cwd: '/shadow' }).catch(() => undefined);
+      expect(findFiles.mock.calls.length).toBeGreaterThan(0);
+      for (const [pattern] of findFiles.mock.calls) {
+        expect((pattern as { base: { fsPath: string } }).base.fsPath).toBe('/shadow');
+      }
     });
 
     it('names the interpreter for a Python-only workspace with no test files', async () => {
@@ -356,7 +389,7 @@ describe('shell tool runtime resolution', () => {
     // the check that can run is the last step.
     it('in a TypeScript project with no tests, says the compiler check is the last step', async () => {
       (workspace.findFiles as ReturnType<typeof vi.fn>).mockImplementation(async (glob: string) =>
-        /\{ts,tsx\}/.test(glob) || glob === 'node_modules/typescript/package.json'
+        /\{ts,tsx\}/.test(String(glob)) || String(glob) === 'node_modules/typescript/package.json'
           ? [{ fsPath: '/mock/src/a.ts' }]
           : [],
       );
