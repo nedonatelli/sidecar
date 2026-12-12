@@ -3945,16 +3945,39 @@ describe('handleUserMessage — steer snapshot stash (lines 517–519)', () => {
 // resolveContextBudget — context window + system-prompt budget
 // ---------------------------------------------------------------------------
 describe('resolveContextBudget', () => {
-  it('local Ollama: the user contextLimit wins, since SideCar sets the window', async () => {
+  it('Ollama: a contextLimit below the window lowers the budget', async () => {
     const { resolveContextBudget } = await import('./chatHandlers.js');
     const r = resolveContextBudget({
       isLocal: true,
       ollamaSetsContext: true,
       rawContextLength: 131_072,
       userContextLimit: 16_384,
-      model: 'qwen3:8b',
     });
     expect(r.contextLength).toBe(16_384);
+  });
+
+  // #558: contextLimit never reaches num_ctx, so a limit above the window
+  // budgeted past what Ollama runs with, and Ollama cut the front of the prompt.
+  it('Ollama: a contextLimit above the window does not raise the budget past it', async () => {
+    const { resolveContextBudget } = await import('./chatHandlers.js');
+    const r = resolveContextBudget({
+      isLocal: true,
+      ollamaSetsContext: true,
+      rawContextLength: 131_072,
+      userContextLimit: 200_000,
+    });
+    expect(r.contextLength).toBe(131_072);
+  });
+
+  it('remote Ollama budgets the window the request sends', async () => {
+    const { resolveContextBudget } = await import('./chatHandlers.js');
+    const r = resolveContextBudget({
+      isLocal: false,
+      ollamaSetsContext: true,
+      rawContextLength: 131_072,
+      userContextLimit: 0,
+    });
+    expect(r.contextLength).toBe(131_072);
   });
 
   it("local vLLM: the server's reported window wins over contextLimit, and the local prompt cap applies", async () => {
@@ -3965,7 +3988,6 @@ describe('resolveContextBudget', () => {
       ollamaSetsContext: false,
       rawContextLength: 32_768,
       userContextLimit: 131_072, // larger than --max-model-len: must not be used
-      model: 'Qwen/Qwen2.5-Coder-32B-Instruct',
     });
     expect(r.contextLength).toBe(32_768);
     expect(r.maxSystemChars).toBeLessThanOrEqual(LOCAL_MAX_SYSTEM_CHARS);
@@ -3978,7 +4000,6 @@ describe('resolveContextBudget', () => {
       ollamaSetsContext: false,
       rawContextLength: 1_000_000,
       userContextLimit: 0,
-      model: 'some/model',
     });
     expect(r.contextLength).toBe(1_000_000);
   });
@@ -3991,7 +4012,6 @@ describe('resolveContextBudget', () => {
       ollamaSetsContext: false,
       rawContextLength: 200_000,
       userContextLimit: 0,
-      model: 'claude-sonnet-4-5',
     });
     expect(r.contextLength).toBe(200_000);
     expect(r.maxSystemChars).toBeGreaterThan(LOCAL_MAX_SYSTEM_CHARS);

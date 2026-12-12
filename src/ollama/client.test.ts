@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { SideCarClient } from './client.js';
+import { __resetNumCtxProbesForTests } from './ollamaBackend.js';
+import { OpenAIBackend } from './openaiBackend.js';
 
 // Mock global fetch
 const mockFetch = vi.fn();
@@ -8,6 +10,8 @@ vi.stubGlobal('fetch', mockFetch);
 describe('SideCarClient', () => {
   beforeEach(() => {
     mockFetch.mockReset();
+    __resetNumCtxProbesForTests();
+    OpenAIBackend.__resetContextWindowsForTests();
   });
 
   describe('constructor defaults', () => {
@@ -476,20 +480,64 @@ describe('SideCarClient', () => {
       });
       expect(await client.getModelContextLength()).toBe(32768);
       expect(mockFetch.mock.calls[0][0]).toBe('http://localhost:8000/v1/models');
-      expect(mockFetch.mock.calls[0][1].headers).toEqual({ Authorization: 'Bearer sk-local' });
+      expect(mockFetch.mock.calls[0][1].headers).toMatchObject({ Authorization: 'Bearer sk-local' });
     });
 
     it('sends no Authorization header to a key-less server', async () => {
       const client = new SideCarClient('m', 'http://localhost:8000');
       mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ data: [{ id: 'm', max_model_len: 8192 }] }) });
       expect(await client.getModelContextLength()).toBe(8192);
-      expect(mockFetch.mock.calls[0][1].headers).toEqual({});
+      expect(mockFetch.mock.calls[0][1].headers).not.toHaveProperty('Authorization');
     });
 
     it('falls back to the lookup table when the server reports no window', async () => {
       const client = new SideCarClient('gpt-4o', 'http://localhost:8000');
       mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ data: [{ id: 'gpt-4o' }] }) });
       expect(await client.getModelContextLength()).toBe(128_000);
+    });
+
+    // #558: remote Ollama budgeted the model's full window while the request
+    // sent a capped num_ctx; the budget now reads the backend's value.
+    it('remote Ollama returns the capped num_ctx the request sends', async () => {
+      const client = new SideCarClient('qwen3-coder:30b', 'http://gpu-box:11434', undefined, 'ollama');
+      mockFetch.mockResolvedValue({
+        ok: true,
+        json: async () => ({ model_info: { 'qwen3moe.context_length': 262_144 } }),
+      });
+      const { contextCapForModel } = await import('../config/constants.js');
+      expect(await client.getModelContextLength()).toBe(Math.min(262_144, contextCapForModel('qwen3-coder:30b')));
+      expect(mockFetch.mock.calls[0][0]).toBe('http://gpu-box:11434/api/show');
+    });
+
+    // #558: OpenRouter, Groq and Fireworks were never asked.
+    it('asks OpenRouter for the model window, once', async () => {
+      const client = new SideCarClient('vendor/small-model', 'https://openrouter.ai/api/v1', 'sk-or');
+      mockFetch.mockResolvedValue({
+        ok: true,
+        json: async () => ({ data: [{ id: 'vendor/small-model', context_length: 32_768 }] }),
+      });
+      expect(await client.getModelContextLength()).toBe(32_768);
+      expect(await client.getModelContextLength()).toBe(32_768);
+      expect(mockFetch).toHaveBeenCalledOnce();
+      expect(mockFetch.mock.calls[0][0]).toBe('https://openrouter.ai/api/v1/models');
+    });
+
+    it('does not cache a failed probe', async () => {
+      const client = new SideCarClient('m', 'http://localhost:8000');
+      mockFetch.mockRejectedValueOnce(new Error('ECONNREFUSED'));
+      await client.getModelContextLength();
+      mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ data: [{ id: 'm', max_model_len: 8192 }] }) });
+      expect(await client.getModelContextLength()).toBe(8192);
+    });
+
+    it("does not probe Gemini's OpenAI-compatible endpoint, which reports no window", async () => {
+      const client = new SideCarClient(
+        'gemini-2.5-flash',
+        'https://generativelanguage.googleapis.com/v1beta/openai',
+        'key',
+      );
+      await client.getModelContextLength();
+      expect(mockFetch).not.toHaveBeenCalled();
     });
 
     it('does not probe the OpenAI service itself', async () => {
@@ -946,6 +994,9 @@ describe('SideCarClient', () => {
     });
 
     it('updateSystemPrompt mid-stream does NOT retarget the in-flight stream', async () => {
+      // A pinned window, so the backend sends no /api/show probe and the
+      // chat request is the first fetch.
+      vi.stubEnv('SIDECAR_OLLAMA_NUM_CTX', '32768');
       const client = new SideCarClient('model-a');
       client.updateSystemPrompt('prompt-one');
       mockFetch.mockResolvedValueOnce(makeOllamaStream('model-a', 'hi'));
@@ -960,9 +1011,13 @@ describe('SideCarClient', () => {
       // messages array (role: 'system'). Pin the exact shape so the
       // test doesn't silently pass on absence.
       expect(body.messages[0]).toEqual({ role: 'system', content: 'prompt-one' });
+      vi.unstubAllEnvs();
     });
 
     it('updateConnection mid-stream does NOT swap the in-flight backend', async () => {
+      // A pinned window, so the backend sends no /api/show probe and the
+      // chat request is the first fetch.
+      vi.stubEnv('SIDECAR_OLLAMA_NUM_CTX', '32768');
       const client = new SideCarClient('model-a');
       mockFetch.mockResolvedValueOnce(makeOllamaStream('model-a', 'hi'));
 
@@ -993,6 +1048,7 @@ describe('SideCarClient', () => {
       expect(secondUrl).toContain('/v1/messages');
       const secondHeaders = (mockFetch.mock.calls[1][1] as { headers: Record<string, string> }).headers;
       expect(secondHeaders['x-api-key']).toBe('sk-rotated');
+      vi.unstubAllEnvs();
     });
 
     it('API key rotation mid-stream does not alter the request already on the wire', async () => {

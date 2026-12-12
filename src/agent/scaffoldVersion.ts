@@ -80,6 +80,12 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **7.0.62** (2026-12) — context window (#558): for Ollama the chat budget
+ *   is the num_ctx the request sends (OllamaBackend.contextWindow), on any
+ *   host, and `contextLimit` can only lower it; every OpenAI-wire provider
+ *   but api.openai.com and Gemini is asked for the model's window through its
+ *   own models URL, cached. PATCH. No eval: evals do not size their budget
+ *   through getModelContextLength or resolveContextBudget.
  * - **7.0.61** (2026-12) — retrieval indexes (#559): the embedding and PKI
  *   caches are restored only when the meta's hash matches its vector file;
  *   files deleted while closed are dropped from the embedding index at
@@ -637,7 +643,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '7.0.61';
+export const SCAFFOLD_VERSION = '7.0.62';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */

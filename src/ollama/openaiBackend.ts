@@ -4,7 +4,7 @@ import type { ChatMessage, ContentBlock, ToolDefinition, StreamEvent } from './t
 import { toFunctionTools } from './streamUtils.js';
 import { streamOpenAiSse } from './openAiSseStream.js';
 import { getConfig } from '../config/settings.js';
-import { openAiApiRoot } from '../config/settings/backends.js';
+import { openAiApiRoot, contextLengthFromModelsList } from '../config/settings/backends.js';
 import { RateLimitStore } from './rateLimitState.js';
 import { parseOpenAIRateLimitHeaders } from './rateLimitHeaders.js';
 import { sidecarFetch } from './sidecarFetch.js';
@@ -481,6 +481,45 @@ export class OpenAIBackend implements ApiBackend {
 
     const data = (await response.json()) as { choices: { message: { content: string } }[] };
     return data.choices?.[0]?.message?.content || '';
+  }
+
+  /** Answers from `/models`, per models URL and model; see contextWindowFromModels. */
+  private static contextWindows = new Map<string, number | null>();
+
+  /** Test seam: forget cached `/models` answers. */
+  static __resetContextWindowsForTests(): void {
+    OpenAIBackend.contextWindows.clear();
+  }
+
+  /**
+   * The context window this server reports for `model` on its own `/models`
+   * endpoint (`context_length` / `context_window`), or null. vLLM reports its
+   * --max-model-len, and OpenRouter, Groq and Fireworks report each model's
+   * window; without it the budget fell back to a 128K default, and a 32K model
+   * answered "maximum context length" errors instead of compressing (#558).
+   *
+   * Cached per models URL and model: it was an uncached request of up to 10 s
+   * before every run. A failed request is not cached, so a server that was
+   * down is asked again next time.
+   */
+  async contextWindowFromModels(model: string, signal?: AbortSignal): Promise<number | null> {
+    const key = `${this.modelsUrl}\n${model}`;
+    if (OpenAIBackend.contextWindows.has(key)) return OpenAIBackend.contextWindows.get(key) ?? null;
+    try {
+      // Bounded: this runs before the agent loop's first iteration, so it
+      // must never be able to hang the run.
+      const timeout = AbortSignal.timeout(10_000);
+      const response = await fetch(this.modelsUrl, {
+        headers: this.getHeaders(),
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      });
+      if (!response.ok) return null;
+      const reported = contextLengthFromModelsList(await response.json(), model);
+      OpenAIBackend.contextWindows.set(key, reported);
+      return reported;
+    } catch {
+      return null;
+    }
   }
 
   /**

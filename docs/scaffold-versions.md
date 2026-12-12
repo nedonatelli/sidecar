@@ -40,6 +40,24 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 7.0.62 — one context window for the budget and the request (2026-12)
+
+PATCH: no mechanism in the scaffold descriptor is added, removed or
+re-defaulted. Comparable with 7.0.57, noting the patch (7.0.58-7.0.61 are
+#624, #625, #627 and #628).
+
+- **What changed**: for Ollama, the chat's context budget is the `num_ctx`
+  the request sends, read from the backend, on any host; it was computed
+  separately and, for a remote server, without the per-model cap, so it
+  budgeted 262K against a 131K request. `sidecar.contextLimit` can lower the
+  budget but no longer raises it past that window. OpenRouter, Groq,
+  Fireworks and self-hosted OpenAI-compatible servers are asked for the
+  model's window through their own models URL, and the answer is cached;
+  Gemini and api.openai.com are not asked (#558).
+- **Eval impact:** none. Evals size their budget without
+  `getModelContextLength` or `resolveContextBudget`; the request's `num_ctx`
+  is unchanged.
+
 ### 7.0.61 — retrieval indexes: cache pairing, stale files, prose sync, PDF passages (2026-12)
 
 PATCH: no mechanism in the scaffold descriptor is added, removed or

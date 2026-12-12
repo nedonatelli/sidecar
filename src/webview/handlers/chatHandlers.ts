@@ -22,12 +22,7 @@ import type { ChatMessage } from '../../ollama/types.js';
 import { logger } from '../../system/logger.js';
 import { getConfig, estimateCost, resolveMode } from '../../config/settings.js';
 import { parseModelSentinel } from '../../ollama/modelSentinels.js';
-import {
-  DEFAULT_MAX_SYSTEM_CHARS,
-  contextCapForModel,
-  LOCAL_MAX_SYSTEM_CHARS,
-  INPUT_TOKEN_RATIO,
-} from '../../config/constants.js';
+import { DEFAULT_MAX_SYSTEM_CHARS, LOCAL_MAX_SYSTEM_CHARS, INPUT_TOKEN_RATIO } from '../../config/constants.js';
 import { tokensToChars, estimateTokensFromText } from '../../config/tokenEstimation.js';
 import { surfaceNativeToast } from '../errorSurface.js';
 import { healthStatus } from '../../ollama/healthStatus.js';
@@ -156,10 +151,11 @@ export function recordRunCost(state: ChatState): void {
 /**
  * Decide the run's context window and the system prompt's size budget.
  *
- * - The window: only Ollama lets SideCar choose it, so only there does the
- *   user's `contextLimit` win and the per-model cap apply. Any other server's
- *   reported window is the real limit (vLLM rejects requests past
- *   --max-model-len), with `contextLimit` as the fallback when it reports none.
+ * - The window: for Ollama, `rawContextLength` is the num_ctx the request
+ *   sends (OllamaBackend.contextWindow), and the user's `contextLimit` can
+ *   only lower the budget below it. Any other server's reported window is the
+ *   real limit (vLLM rejects requests past --max-model-len), with
+ *   `contextLimit` as the fallback when it reports none.
  * - The system prompt may take 40% of the window. For a model on this machine
  *   that is capped at LOCAL_MAX_SYSTEM_CHARS: with a 128K window the uncapped
  *   budget is ~204K chars (~51K tokens), which overwhelms small models and
@@ -171,15 +167,20 @@ export function resolveContextBudget(p: {
   ollamaSetsContext: boolean;
   rawContextLength: number | null;
   userContextLimit: number;
-  model: string;
 }): { contextLength: number | null; maxSystemChars: number } {
   let contextLength: number | null;
-  if (p.userContextLimit > 0) {
-    contextLength = p.ollamaSetsContext ? p.userContextLimit : (p.rawContextLength ?? p.userContextLimit);
-  } else {
-    const modelCap = contextCapForModel(p.model);
+  if (p.ollamaSetsContext) {
+    // rawContextLength is the num_ctx the request sends (already capped per
+    // model). `contextLimit` can only shrink the budget: it never reaches
+    // num_ctx, because a different num_ctx reloads the model with a different
+    // VRAM footprint, and budgeting past the real window let Ollama cut the
+    // front of the prompt (#558).
     contextLength =
-      p.ollamaSetsContext && p.rawContextLength && p.rawContextLength > modelCap ? modelCap : p.rawContextLength;
+      p.userContextLimit > 0
+        ? Math.min(p.userContextLimit, p.rawContextLength ?? p.userContextLimit)
+        : p.rawContextLength;
+  } else {
+    contextLength = p.userContextLimit > 0 ? (p.rawContextLength ?? p.userContextLimit) : p.rawContextLength;
   }
   const rawMaxSystemChars = contextLength ? Math.floor(tokensToChars(contextLength) * 0.4) : DEFAULT_MAX_SYSTEM_CHARS;
   const maxSystemChars = p.isLocal ? Math.min(rawMaxSystemChars, LOCAL_MAX_SYSTEM_CHARS) : rawMaxSystemChars;
@@ -204,7 +205,9 @@ export async function buildSystemPromptForRun(
   // Only Ollama lets SideCar choose the context window, so only Ollama's
   // window follows the user's contextLimit and the per-model cap. Any other
   // server's reported limit is the real one.
-  const ollamaSetsContext = state.client.isLocalOllama();
+  // Whoever talks to Ollama sets its window, wherever it listens: decided by
+  // the resolved provider, not by `localhost:11434` in the URL (#558).
+  const ollamaSetsContext = state.client.getProviderType() === 'ollama';
   const pkg = state.context.extension?.packageJSON || {};
   const extensionVersion = pkg.version || 'unknown';
   const root = getWorkspaceRoot();
@@ -240,7 +243,6 @@ export async function buildSystemPromptForRun(
     ollamaSetsContext,
     rawContextLength,
     userContextLimit: getContextLimit(),
-    model: state.client.getModel(),
   });
 
   const { prompt: injectedPrompt, matchedSkill } = await injectSystemContext(
