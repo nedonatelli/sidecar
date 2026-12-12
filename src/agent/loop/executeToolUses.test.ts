@@ -142,6 +142,8 @@ describe('executeToolUses — dispatch routing', () => {
     });
     const parent = {
       cwdOverride: '/shadow/abc',
+      skipScratchCleanup: true,
+      scratchCleanupOnAbort: true,
       pendingEdits: { marker: 'review-queue' },
       modeToolPermissions: { run_command: 'deny' },
       toolOverride: catalog(['read_file']),
@@ -163,6 +165,10 @@ describe('executeToolUses — dispatch routing', () => {
     const passed = vi.mocked(spawnSubAgent).mock.calls[0][5] as AgentOptions;
     for (const key of [
       'cwdOverride',
+      // #561: a shadow sub-agent must not move its scratch out of the shadow,
+      // and a harness-timed sub-agent must clean up like its parent.
+      'skipScratchCleanup',
+      'scratchCleanupOnAbort',
       'pendingEdits',
       'modeToolPermissions',
       'toolOverride',

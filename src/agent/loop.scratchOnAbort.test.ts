@@ -4,6 +4,7 @@ import { getConfig } from '../config/settings.js';
 import type { StreamEvent } from '../ollama/types.js';
 import type { SideCarClient } from '../ollama/client.js';
 import type { AgentCallbacks } from './loop.js';
+import type { PolicyHook } from './loop/policyHook.js';
 
 const { cleanup } = vi.hoisted(() => ({ cleanup: vi.fn(async () => {}) }));
 
@@ -80,6 +81,38 @@ describe('scratch cleanup on an aborted run (#511)', () => {
     expect(cleanup).toHaveBeenCalledTimes(1);
     cleanup.mockClear();
     await run(never, ac.signal);
+    expect(cleanup).not.toHaveBeenCalled();
+  });
+
+  it('runs when the run ends on a backend error, option off (#561)', async () => {
+    const failing = client(async function* () {
+      throw new Error('OpenAI API request failed: 502');
+    });
+    await expect(run(failing, new AbortController().signal)).rejects.toThrow('502');
+    expect(cleanup).toHaveBeenCalledTimes(1);
+  });
+
+  it('a Stop during a gate check ends the run aborted, not natural (#561)', async () => {
+    const ac = new AbortController();
+    const done = client(async function* () {
+      yield { type: 'text', text: 'Done.' } as StreamEvent;
+      yield { type: 'stop', stopReason: 'end_turn' } as StreamEvent;
+    });
+    // A gate that is still checking when the user presses Stop, then finds nothing to say.
+    const slowGate: PolicyHook = {
+      name: 'slow-gate',
+      async onEmptyResponse() {
+        ac.abort();
+      },
+    };
+    const onOutcome = vi.fn();
+    await runAgentLoop(done, [{ role: 'user', content: 'fix the bug' }], { ...callbacks(), onOutcome }, ac.signal, {
+      approvalMode: 'autonomous',
+      maxIterations: 5,
+      config: { ...getConfig(), completionGateEnabled: false, adaptiveScaffoldingEnabled: false },
+      extraPolicyHooks: [slowGate],
+    });
+    expect(onOutcome.mock.calls[0][1].termination).toBe('aborted');
     expect(cleanup).not.toHaveBeenCalled();
   });
 

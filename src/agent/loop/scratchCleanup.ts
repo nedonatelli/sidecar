@@ -280,6 +280,19 @@ async function readSmall(uri: Uri): Promise<string | null> {
 }
 
 /**
+ * Whether a run that ended this way cleans up its scratch. A user's Stop does
+ * not (their files stay as they were), unless the caller's only aborts are its
+ * own timer (#511). Every other ending does, a backend error included (#561).
+ * The normal and the error path both ask here, so the two cannot drift apart.
+ */
+export function shouldCleanScratchAtTermination(
+  state: Pick<LoopState, 'termination'>,
+  options: { scratchCleanupOnAbort?: boolean },
+): boolean {
+  return state.termination !== 'aborted' || options.scratchCleanupOnAbort === true;
+}
+
+/**
  * At the end of a run: move the scratch files it created into
  * `.sidecar/scratchpad/<run id>/` and say so. Best-effort: a failure is logged
  * and the files stay where they are.

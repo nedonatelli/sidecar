@@ -439,6 +439,11 @@ export function subAgentInheritedOptions(parent: AgentOptions): AgentOptions {
     cwdOverride: parent.cwdOverride,
     config: parent.config,
     modelOverride: parent.modelOverride,
+    // A shadow run skips scratch cleanup (#541) and a harness cleans up after
+    // its own timer's aborts (#511); a sub-agent's run must end the same way,
+    // or it moves its scratch out of a shadow, or ships it after a timeout (#561).
+    skipScratchCleanup: parent.skipScratchCleanup,
+    scratchCleanupOnAbort: parent.scratchCleanupOnAbort,
   };
 }
 

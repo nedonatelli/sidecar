@@ -80,6 +80,15 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **7.0.63** (2026-12) — run endings (#561, #567): a Stop during a gate's
+ *   check ends the run aborted, not natural; a run that ends on a backend
+ *   error cleans up its scratch; sub-agents inherit the scratch-cleanup
+ *   options; a steer reaches the gates' and scratch cleanup's copy of the
+ *   request; `@no-plan` is read from the run's request, not the newest user
+ *   message; the failure bucket and suggestions count this run's calls only;
+ *   post-tool compression keeps the measured token anchor. PATCH. Canary:
+ *   post-tool compression fired in 227 of 5,069 recorded runs (109 of 303 on
+ *   gemma4:26b-a4b); the other triggers are rare or cannot fire in evals.
  * - **7.0.62** (2026-12) — context window (#558): for Ollama the chat budget
  *   is the num_ctx the request sends (OllamaBackend.contextWindow), on any
  *   host, and `contextLimit` can only lower it; every OpenAI-wire provider
@@ -643,7 +652,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '7.0.62';
+export const SCAFFOLD_VERSION = '7.0.63';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */

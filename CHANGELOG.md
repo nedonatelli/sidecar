@@ -79,6 +79,24 @@ All notable changes to the SideCar extension will be documented in this file.
 - **OpenRouter, Groq, Fireworks and self-hosted servers report the model's context window** (#558).
   The budget used to fall back to 128K, so a 32K model answered "maximum context length" errors
   instead of compressing. The answer is cached, so the extra request is made once per model.
+- **Stopping a run while SideCar checks its work no longer counts as a finished run**
+  ([#561](https://github.com/nedonatelli/sidecar/issues/561)). A Stop during a completion check
+  could let the keep-best step revert files after you had stopped the run.
+- **A run that ends on a provider error tidies up its scratch scripts**
+  ([#561](https://github.com/nedonatelli/sidecar/issues/561)), as a run that finishes normally
+  does, and a sub-agent cleans up (or, in a shadow run, leaves its files) the same way as the run
+  that started it.
+- **Steering a run reaches every part of it** ([#561](https://github.com/nedonatelli/sidecar/issues/561)).
+  An instruction such as "keep reproduce_issue.py" sent mid-run now also reaches the completion
+  checks and scratch cleanup.
+- **`@no-plan` is honored for the whole run** ([#567](https://github.com/nedonatelli/sidecar/issues/567)),
+  not only until SideCar's first nudge.
+- **A follow-up run's outcome and suggestions describe that run**
+  ([#567](https://github.com/nedonatelli/sidecar/issues/567)), not the tool calls of earlier runs
+  in the same chat.
+- **Context size stays measured after compression** ([#567](https://github.com/nedonatelli/sidecar/issues/567)).
+  Compression between tool calls dropped the provider's token count and fell back to an estimate
+  that undercounts JSON-heavy context by about 42%.
 
 ## [0.138.0] - 2026-12-09
 
