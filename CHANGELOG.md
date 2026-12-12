@@ -97,6 +97,11 @@ All notable changes to the SideCar extension will be documented in this file.
 - **Context size stays measured after compression** ([#567](https://github.com/nedonatelli/sidecar/issues/567)).
   Compression between tool calls dropped the provider's token count and fell back to an estimate
   that undercounts JSON-heavy context by about 42%.
+- **A tool whose budget is spent is removed from the agent's tool list**
+  ([#510](https://github.com/nedonatelli/sidecar/issues/510)). After a third refused call, the tool
+  is withdrawn for the rest of the session and the refusal says so. Calling it again ends the
+  run. This stop used to live in cycle detection, so runs with cycle detection off (SWE-bench) kept
+  calling a spent tool until the 150-iteration cap.
 
 ## [0.138.0] - 2026-12-09
 
