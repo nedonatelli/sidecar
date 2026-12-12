@@ -58,6 +58,18 @@ All notable changes to the SideCar extension will be documented in this file.
 - **Merge-conflict resolution no longer stops at a heading underline** (#568). Any line starting
   with `=======`, such as a reStructuredText or Markdown `==========` underline, was taken as the
   separator, and the resolution was written over the wrong span.
+- **Semantic search no longer matches files with another file's vectors**
+  ([#559](https://github.com/nedonatelli/sidecar/issues/559)). Two windows on one folder, or a crash
+  while saving, could leave one window's file list beside the other's vectors, and nothing ever
+  re-embedded them. The cache now refuses a mismatched pair and rebuilds; existing caches are
+  rebuilt once.
+- **Files deleted while VS Code was closed leave the search index** (#559). After a branch switch
+  they kept their vectors and crowded out live files.
+- **Prose documents are no longer re-read and re-embedded on every turn** (#559). The prose index is
+  kept for the session, refreshed at most once a minute, and skips files over 100 KB, so a large log
+  file is no longer read every turn.
+- **Passages from indexed PDFs reach the prompt in editing turns** (#559). They were replaced by
+  the PDF's path, which `read_file` cannot usefully read.
 
 ## [0.138.0] - 2026-12-09
 

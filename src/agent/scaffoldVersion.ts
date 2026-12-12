@@ -80,6 +80,14 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **7.0.61** (2026-12) — retrieval indexes (#559): the embedding and PKI
+ *   caches are restored only when the meta's hash matches its vector file;
+ *   files deleted while closed are dropped from the embedding index at
+ *   startup; one ChunkRetriever per embedding index, re-synced at most once a
+ *   minute, skipping prose files over 100 KB; PDF passages keep their text in
+ *   reference mode. PATCH. No eval: SWE runs build their index in memory with
+ *   their own cache and index no PDFs; the agent eval does not run the
+ *   prose-chunk retriever.
  * - **7.0.60** (2026-12) — stores and parsers (#568): remembered
  *   instructions and pins are changed by re-reading the file under a lock
  *   shared across windows, and one durable store serves a window; a
@@ -629,7 +637,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '7.0.60';
+export const SCAFFOLD_VERSION = '7.0.61';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */

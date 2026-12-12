@@ -57,6 +57,37 @@ describe('renderFusedContext', () => {
   });
 });
 
+// #559: a PDF passage collapsed to its bare path in editing turns, and
+// read_file cannot usefully read a PDF.
+describe('renderFusedContext reference mode keeps PDF passages', () => {
+  const at = (source: string, filePath: string, content: string): RetrievalHit => ({
+    id: `${source}:${filePath}`,
+    score: 1,
+    content,
+    source,
+    title: filePath,
+    filePath,
+  });
+
+  it('inlines a literature hit, and still collapses a workspace or prose hit', () => {
+    const out = renderFusedContext(
+      [
+        at('literature', '/papers/algo.pdf', 'The update rule is x_{t+1} = x_t - eta * g_t.'),
+        at('workspace', '/repo/src/solver.ts', 'export function solve() {}'),
+        at('chunks', '/repo/docs/guide.md', 'Guide text'),
+      ],
+      '## Ctx',
+      'reference',
+    );
+    expect(out).toContain('x_{t+1} = x_t - eta * g_t');
+    expect(out).not.toContain('`/papers/algo.pdf`');
+    expect(out).toContain('`/repo/src/solver.ts`');
+    expect(out).not.toContain('export function solve');
+    expect(out).toContain('`/repo/docs/guide.md`');
+    expect(out).not.toContain('Guide text');
+  });
+});
+
 describe('reciprocalRankFusion', () => {
   it('ranks a hit shared across two lists above a top-1 hit from a single list', () => {
     const a = [hit('solo-a', 'docs'), hit('shared', 'docs')];

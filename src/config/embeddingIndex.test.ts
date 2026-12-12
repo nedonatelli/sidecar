@@ -1,3 +1,4 @@
+import { vectorsHash } from './vectorsHash.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -319,9 +320,11 @@ describe('a corrupt cache is rebuilt, not trusted', () => {
       dimension: DIM,
       count: 2,
       entries: { 'a.ts': { offset: 0, hash: 'h1' }, 'b.ts': { offset: 5, hash: 'h2' } },
+      // A bin that belongs to this meta (#559), so the offsets are what fails.
+      binHash: vectorsHash(Buffer.alloc(2 * DIM * 4)),
     };
     fs.mkdirSync(path.join(dir, 'cache'), { recursive: true });
-    fs.writeFileSync(path.join(dir, 'cache', 'embeddings.bin'), Buffer.alloc(6 * DIM * 4));
+    fs.writeFileSync(path.join(dir, 'cache', 'embeddings.bin'), Buffer.alloc(2 * DIM * 4));
     inner.sidecarDir = fakeDir(dir, meta);
 
     await inner.restoreCache();
@@ -345,6 +348,7 @@ describe('a corrupt cache is rebuilt, not trusted', () => {
       dimension: DIM,
       count: 2,
       entries: { 'a.ts': { offset: 0, hash: 'h1' }, 'b.ts': { offset: 1, hash: 'h2' } },
+      binHash: vectorsHash(Buffer.alloc(2 * DIM * 4)),
     };
     fs.mkdirSync(path.join(dir, 'cache'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'cache', 'embeddings.bin'), Buffer.alloc(2 * DIM * 4));
@@ -356,5 +360,98 @@ describe('a corrupt cache is rebuilt, not trusted', () => {
     expect(inner.vectors.length).toBe(2 * DIM);
     index.dispose();
     fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  // #559: meta and bin are two files. Two windows, or a crash between the
+  // writes, could pair one file list with other vectors of the same length;
+  // the content hashes still matched, so nothing was ever re-embedded.
+  it.each([
+    ['another bin of the same length', vectorsHash(Buffer.alloc(2 * DIM * 4, 1))],
+    ['no binHash (a cache from before #559)', undefined],
+  ])('refuses a meta whose bin is %s', async (_label, binHash) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sidecar-embed-pair-'));
+    const index = new EmbeddingIndex(null);
+    const inner = index as unknown as Restorable;
+    const meta = {
+      version: 1,
+      modelId: inner.meta.modelId,
+      dimension: DIM,
+      count: 2,
+      entries: { 'a.ts': { offset: 0, hash: 'h1' }, 'b.ts': { offset: 1, hash: 'h2' } },
+      binHash,
+    };
+    fs.mkdirSync(path.join(dir, 'cache'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'cache', 'embeddings.bin'), Buffer.alloc(2 * DIM * 4));
+    inner.sidecarDir = fakeDir(dir, meta);
+    await inner.restoreCache();
+    expect(inner.meta.count).toBe(0);
+    index.dispose();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('refuses a bin longer than its meta says', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sidecar-embed-long-'));
+    const index = new EmbeddingIndex(null);
+    const inner = index as unknown as Restorable;
+    const bin = Buffer.alloc(3 * DIM * 4);
+    const meta = {
+      version: 1,
+      modelId: inner.meta.modelId,
+      dimension: DIM,
+      count: 2,
+      entries: { 'a.ts': { offset: 0, hash: 'h1' }, 'b.ts': { offset: 1, hash: 'h2' } },
+      binHash: vectorsHash(bin),
+    };
+    fs.mkdirSync(path.join(dir, 'cache'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'cache', 'embeddings.bin'), bin);
+    inner.sidecarDir = fakeDir(dir, meta);
+    await inner.restoreCache();
+    expect(inner.meta.count).toBe(0);
+    index.dispose();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+// #559: files deleted while VS Code was closed kept their vectors forever.
+describe('retainOnly', () => {
+  const DIM = 384;
+  type Inner = {
+    meta: { entries: Record<string, { offset: number; hash: string }>; count: number };
+    vectors: Float32Array;
+  };
+
+  function seeded(paths: string[]): { index: EmbeddingIndex; inner: Inner } {
+    const index = new EmbeddingIndex(null);
+    const inner = index as unknown as Inner;
+    inner.vectors = new Float32Array(paths.length * DIM);
+    paths.forEach((p, i) => {
+      inner.meta.entries[p] = { offset: i, hash: `h${i}` };
+      inner.vectors.fill(i + 1, i * DIM, (i + 1) * DIM); // row i is all (i + 1)
+    });
+    inner.meta.count = paths.length;
+    return { index, inner };
+  }
+
+  it('drops paths not in the live set and keeps each survivor with its own vector', () => {
+    const { index, inner } = seeded(['a.ts', 'gone1.ts', 'b.ts', 'gone2.ts', 'c.ts']);
+    expect(index.retainOnly(new Set(['a.ts', 'b.ts', 'c.ts', 'new.ts']))).toBe(2);
+    expect(inner.meta.count).toBe(3);
+    expect(inner.vectors.length).toBe(3 * DIM);
+    const rowValue = (p: string) => inner.vectors[inner.meta.entries[p].offset * DIM];
+    expect([rowValue('a.ts'), rowValue('b.ts'), rowValue('c.ts')]).toEqual([1, 3, 5]);
+    expect(
+      Object.values(inner.meta.entries)
+        .map((e) => e.offset)
+        .sort(),
+    ).toEqual([0, 1, 2]);
+    index.dispose();
+  });
+
+  it('changes nothing when every path is live', () => {
+    const { index, inner } = seeded(['a.ts', 'b.ts']);
+    const before = inner.vectors;
+    expect(index.retainOnly(new Set(['a.ts', 'b.ts']))).toBe(0);
+    expect(inner.vectors).toBe(before);
+    index.dispose();
   });
 });
