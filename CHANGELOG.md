@@ -4,6 +4,14 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **The agent can be told how much of its run is left**
+  ([#631](https://github.com/nedonatelli/sidecar/issues/631)). With
+  `sidecar.scaffolding.runStatusNotes` on (off by default), a line is added to the tool results when a
+  quarter of the iteration limit remains and again at 10 iterations left, with the time left when the
+  run has a deadline. Before, the agent learned of the limit only when it was reached.
+
 ### Security
 
 - **Mermaid updated to 12.4.1.** The diagram renderer bundled with the chat view carried a KaTeX

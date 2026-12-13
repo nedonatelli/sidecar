@@ -406,6 +406,8 @@ export interface LoopState {
   // next-step suggestions (#567). finalize.ts's recordRunToolResults is the
   // only writer. Optional so hand-built test states still work.
   runToolStats?: import('./finalize.js').RunToolStats;
+  /** Run-status thresholds already reported to the model (#631). */
+  runStatusFired?: Set<import('./runStatus.js').RunStatusThreshold>;
 
   // Per-tool call counts for budget enforcement. toolBudget.ts is
   // the only reader; executeToolUses.ts is the only writer.

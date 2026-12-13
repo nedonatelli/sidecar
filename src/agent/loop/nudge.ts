@@ -43,6 +43,7 @@ export const NUDGE_SOURCES = [
   'thinking-only',
   'cycle-nudge',
   'final-answer',
+  'run-status',
   // the multi-file edit planner's turn (editPlanner.ts, recorded by dispatchToolUses)
   'edit-plan',
   'edit-plan-revise',
