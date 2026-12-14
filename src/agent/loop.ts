@@ -54,6 +54,7 @@ import { withholdUnfinishedToolCalls } from './loop/withheldToolCalls.js';
 import { applyFenceWrite } from './loop/fenceWrite.js';
 import { notifyIterationStart, maybeEmitProgressSummary, shouldStopAtCheckpoint } from './loop/notifications.js';
 import { finalize, recordRunToolResults } from './loop/finalize.js';
+import { withRunStatusNote } from './loop/runStatus.js';
 import { maybeForceFinalAnswer } from './loop/forceFinalAnswer.js';
 import {
   captureRatchetOriginals,
@@ -450,6 +451,11 @@ export interface AgentOptions {
    * every reproduction script it wrote.
    */
   scratchCleanupOnAbort?: boolean;
+  /**
+   * Epoch-ms deadline after which the caller aborts the run (a harness's
+   * per-task timer). When set, run-status notes include the time left (#631).
+   */
+  deadlineAt?: number;
   /**
    * Skip scratch cleanup for this run (#541). Set by the shadow sandbox: a file
    * moved into the shadow's `.sidecar/scratchpad/` leaves its diff and is deleted
@@ -1287,7 +1293,10 @@ export async function runAgentLoop(
         const summary = guarded.findings.map((f) => `${f.tool} (${f.categories.join(', ')})`).join('; ');
         callbacks.onText(`\n\n🛡️ Prompt-injection guard: fenced untrusted content as data — ${summary}\n`);
       }
-      const storedResults = guarded.results;
+      // Tell the model how much of the run is left, at a few thresholds (#631).
+      const storedResults = state.config.runStatusNotesEnabled
+        ? withRunStatusNote(state, guarded.results, options.deadlineAt)
+        : guarded.results;
 
       // Token accounting and history append for the tool results.
       accountToolTokens(state, pendingToolUses, storedResults);

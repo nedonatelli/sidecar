@@ -80,6 +80,16 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **8.1.0** (2026-12) — run-status notes (#631), behind
+ *   `sidecar.scaffolding.runStatusNotes` (default OFF; descriptor feature
+ *   `runStatusNotes`). When on, the loop appends one line to a turn's last tool
+ *   result saying how many iterations (and, with `AgentOptions.deadlineAt`,
+ *   how much time) the run has left: when a quarter of the iterations remain,
+ *   at 10 left, at a quarter of the time and at 5 minutes, each once. Logged as
+ *   nudge `run-status`. The SWE driver sets `deadlineAt` from its per-task
+ *   timer, and `SIDECAR_SWE_RUN_STATUS=1|0` forces it on or off in every arm
+ *   (manifest `runStatus`). MINOR: a new mechanism behind a default-off flag;
+ *   runs with it off are comparable with 8.0.0.
  * - **8.0.0** (2026-12) — budget enforcement is separate from cycle detection,
  *   and a spent tool is withdrawn (#510). A tool refused 3 times for its spent
  *   budget is taken out of the catalog (`LoopState.withdrawnTools`; text-form
@@ -663,7 +673,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '8.0.0';
+export const SCAFFOLD_VERSION = '8.1.0';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */
@@ -676,6 +686,7 @@ export interface ScaffoldConfigLike {
   analyticBoundsGateEnabled?: boolean;
   keepBestRatchetEnabled?: boolean;
   scratchCleanupEnabled?: boolean;
+  runStatusNotesEnabled?: boolean;
   injectionGuardEnabled?: boolean;
   diagnosticsReactiveFixEnabled?: boolean;
 }
@@ -708,6 +719,7 @@ export function describeScaffold(cfg: ScaffoldConfigLike): ScaffoldDescriptor {
       analyticBoundsGate: cfg.analyticBoundsGateEnabled === true,
       keepBestRatchet: cfg.keepBestRatchetEnabled !== false,
       scratchCleanup: cfg.scratchCleanupEnabled !== false,
+      runStatusNotes: cfg.runStatusNotesEnabled === true,
       injectionGuard: cfg.injectionGuardEnabled !== false,
       diagnosticsReactiveFix: cfg.diagnosticsReactiveFixEnabled === true,
     },

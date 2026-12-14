@@ -210,6 +210,8 @@ export interface SideCarConfig {
   keepBestRatchetEnabled: boolean;
   /** Move scratch files the run created (reproduce_issue.py, ...) to .sidecar/scratchpad/ at the end (#387). */
   scratchCleanupEnabled: boolean;
+  /** Tell the model how many iterations and how much time its run has left, at a few thresholds (#631). */
+  runStatusNotesEnabled: boolean;
   planExternalizedEnabled: boolean;
   /** Chars of user messages preserved verbatim through compaction so standing instructions survive (0 disables). */
   summarizerVerbatimUserChars: number;
@@ -678,6 +680,7 @@ function readConfig(): SideCarConfig {
     scaffoldingOverrides: cfg.get<ScaffoldingOverrides>('scaffolding.overrides', {}),
     keepBestRatchetEnabled: cfg.get<boolean>('scaffolding.keepBest', true),
     scratchCleanupEnabled: cfg.get<boolean>('scaffolding.scratchCleanup', true),
+    runStatusNotesEnabled: cfg.get<boolean>('scaffolding.runStatusNotes', false),
     planExternalizedEnabled: cfg.get<boolean>('plan.externalized', false),
     summarizerVerbatimUserChars: cfg.get<number>('compaction.verbatimUserChars', 0),
     durableInstructionsEnabled: cfg.get<boolean>('compaction.durableInstructions', true),

@@ -40,6 +40,24 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 8.1.0 — run-status notes, default off (2026-12)
+
+MINOR: a new mechanism behind a default-off flag. Runs with it off are
+comparable with 8.0.0; the descriptor's `runStatusNotes` feature says which.
+
+- **What changed** (#631): `sidecar.scaffolding.runStatusNotes` tells the model
+  how much of its run is left. When the iterations left first fall to a quarter
+  of the limit, and again at 10, one line is appended to that turn's last tool
+  result ("[Run status: iteration 113 of 150, 37 left. …]"). With a deadline
+  (`AgentOptions.deadlineAt`, which the SWE driver sets from its per-task
+  timer) the line also gives the minutes left, and fires at a quarter of the
+  time and at 5 minutes. Each threshold fires once; nudge source `run-status`.
+- **Eval:** `SIDECAR_SWE_RUN_STATUS=1` turns it on in every arm (`=0` off;
+  manifest `runStatus`). Before this, the model was told none of its limits;
+  4,596 scaffold-7 runs hit the iteration cap 358 times and the per-task timeout
+  52 times. A paired gemma4:e4b canary on cap and timeout tasks decides the
+  default.
+
 ### 8.0.0 — a spent tool is withdrawn, and budgets are enforced with cycle detection off (2026-12)
 
 MAJOR: budget enforcement changes what it does, and SWE runs, which switch

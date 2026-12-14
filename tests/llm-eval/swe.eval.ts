@@ -144,6 +144,10 @@ const REDCHECK_RATCHETED = process.env.SIDECAR_SWE_REDCHECK_RATCHETED === '1';
 // Applied on top of the arm, like the switch above.
 const SCRATCH_CLEANUP_ENV = process.env.SIDECAR_SWE_SCRATCH_CLEANUP;
 const SCRATCH_CLEANUP: boolean | null = SCRATCH_CLEANUP_ENV === '1' ? true : SCRATCH_CLEANUP_ENV === '0' ? false : null;
+// #631: SIDECAR_SWE_RUN_STATUS=1 or =0 forces run-status notes on or off in every
+// arm; unset, the setting's default applies (off). Applied on top of the arm.
+const RUN_STATUS_ENV = process.env.SIDECAR_SWE_RUN_STATUS;
+const RUN_STATUS: boolean | null = RUN_STATUS_ENV === '1' ? true : RUN_STATUS_ENV === '0' ? false : null;
 // Reproducible tool output (bench/swe/stableToolOutput.ts): pinned git dates and
 // hash seed for every tool subprocess, and run-to-run volatile numbers (test
 // durations, sympy's random seed) fixed in process output before the model
@@ -572,6 +576,7 @@ function armRunConfig(arm: ArmName) {
     ...armConfigOverrides(arm),
     ...(REDCHECK_RATCHETED ? { redCheckPythonRunnersEnabled: true, redCheckRatchetedEnabled: true } : {}),
     ...(SCRATCH_CLEANUP !== null ? { scratchCleanupEnabled: SCRATCH_CLEANUP } : {}),
+    ...(RUN_STATUS !== null ? { runStatusNotesEnabled: RUN_STATUS } : {}),
     ...(TOOL_BUDGETS ? { scaffoldingOverrides: withToolBudgets(getConfig().scaffoldingOverrides, TOOL_BUDGETS)! } : {}),
   };
 }
@@ -1172,6 +1177,7 @@ describe('SWE-bench Lite — prediction generation', () => {
         retrievalTopK: RETRIEVAL_TOPK,
         redCheckRatcheted: REDCHECK_RATCHETED,
         scratchCleanup: SCRATCH_CLEANUP,
+        runStatus: RUN_STATUS,
         stableToolOutput: STABLE_OUTPUT,
         shellGuard: SHELL_GUARD,
         shellIsolated: ISOLATE_SHELL,

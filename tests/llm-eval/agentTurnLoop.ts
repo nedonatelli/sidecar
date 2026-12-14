@@ -142,6 +142,8 @@ export function createTurnLoopSession(input: TurnLoopInput): TurnLoopSession {
     timedOut = true;
     abort.abort();
   }, input.timeoutMs);
+  // The loop may tell the model how much time is left (#631).
+  const deadlineAt = Date.now() + input.timeoutMs;
 
   // Computed from the values actually used, never from the ones intended. An arm
   // was once described as "no RAG" while project_knowledge_search sat in its
@@ -202,7 +204,11 @@ export function createTurnLoopSession(input: TurnLoopInput): TurnLoopSession {
     loopDecisions: loopLog.decisions,
     async run(messages: ChatMessage[]) {
       // Give the loop somewhere to report its own scaffolding decisions.
-      await loop(client, messages, callbacks, abort.signal, { ...options, logger: loopLog.logger });
+      await loop(client, messages, callbacks, abort.signal, {
+        deadlineAt,
+        ...options,
+        logger: loopLog.logger,
+      });
     },
     close(termination: string) {
       if (!closed) {
