@@ -28,6 +28,17 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **A mutation test that is interrupted no longer leaves a broken file behind**
+  ([#566](https://github.com/nedonatelli/sidecar/issues/566)). If VS Code closes or reloads mid-run,
+  SideCar puts the original file back the next time the folder opens, unless you have edited it since.
+- **Shadow mode says so when it can't work** (#566). With a subfolder of a repository open, the run
+  read and edited the repository's files instead of the folder's. It now stops and asks you to open
+  the top folder.
+- **Auto Mode keeps changes it could not apply** (#566). When a finished task's changes conflicted
+  with your files they were discarded; they are now saved as a patch, and the error says where.
+- **Background commands with double quotes work under cmd.exe**
+  ([#626](https://github.com/nedonatelli/sidecar/issues/626)), which SideCar uses on Windows when Git
+  for Windows is not installed.
 - **Files under catch-all routes can be read and edited**
   ([#562](https://github.com/nedonatelli/sidecar/issues/562)). Any path containing `..` was refused
   as traversal, which blocked `app/[...slug]/page.tsx` and similar route files. Only a path segment

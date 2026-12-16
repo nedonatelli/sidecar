@@ -705,12 +705,14 @@ export class ShellSession {
     command = this.forShell(command);
     const id = randomBytes(4).toString('hex');
     const cwd = this.currentCwd();
-    let bgCmd = this.isWindows && !this.usesPosixShell ? process.env.COMSPEC || 'cmd.exe' : this.shellPath;
+    const viaCmd = this.isWindows && !this.usesPosixShell;
+    let bgCmd = viaCmd ? process.env.COMSPEC || 'cmd.exe' : this.shellPath;
     const pidFile = this.newMsysPidFile();
-    let bgArgs =
-      this.isWindows && !this.usesPosixShell
-        ? ['/C', command]
-        : ['-c', pidFile ? `echo $$ > '${pidFile}'; ${command}` : command];
+    // Quoted and passed verbatim, as Node does for `shell: true`: its default
+    // escaping turns `"` into `\"`, which cmd.exe does not understand (#626).
+    let bgArgs = viaCmd
+      ? ['/d', '/s', '/c', `"${command}"`]
+      : ['-c', pidFile ? `echo $$ > '${pidFile}'; ${command}` : command];
     if (!this.isWindows && this.sandboxEnabled && isSeatbeltSupported()) {
       ({ cmd: bgCmd, args: bgArgs } = wrapWithSeatbelt(bgCmd, bgArgs, cwd));
     }
@@ -718,6 +720,7 @@ export class ShellSession {
       cwd,
       env: this.env,
       stdio: ['ignore', 'pipe', 'pipe'],
+      windowsVerbatimArguments: viaCmd,
       detached: !this.isWindows, // its own process group; see ensureProcess
     });
     rawProc.stdout?.setEncoding('utf8');

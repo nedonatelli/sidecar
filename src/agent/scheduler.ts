@@ -1,6 +1,5 @@
 import { workspace, Disposable } from 'vscode';
 import * as path from 'path';
-import * as fs from 'fs';
 import type { ScheduledTask } from '../config/settings.js';
 import { SideCarClient } from '../ollama/client.js';
 import { getConfig } from '../config/settings.js';
@@ -12,22 +11,7 @@ import { checkDocumentGate } from './documentGate.js';
 import { FileLock } from './lockPrimitives.js';
 import { parseCron, cronMatches } from './cronParser.js';
 import { matchGlob } from '../util/glob.js';
-
-/** Write a scheduled run's unapplied patch under .sidecar/scheduled-patches/; returns its path, or null. */
-async function savePendingPatch(taskName: string, startedAt: number, diff: string): Promise<string | null> {
-  const root = workspace.workspaceFolders?.[0]?.uri.fsPath;
-  if (!root) return null;
-  try {
-    const dir = path.join(root, '.sidecar', 'scheduled-patches');
-    await fs.promises.mkdir(dir, { recursive: true });
-    const stamp = new Date(startedAt).toISOString().replace(/[:.]/g, '-');
-    const file = path.join(dir, `${taskName.replace(/[^\w.-]+/g, '_')}-${stamp}.patch`);
-    await fs.promises.writeFile(file, diff, 'utf-8');
-    return file;
-  } catch {
-    return null;
-  }
-}
+import { savePendingPatch } from './pendingPatch.js';
 
 /**
  * The paths an `onSave` glob is tested against for one saved file: the path
