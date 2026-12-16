@@ -45,8 +45,14 @@ export class GitHubAPI {
       return { owner: shortMatch[1], repo: shortMatch[2] };
     }
 
-    // Handle full GitHub URLs (HTTPS and SSH)
-    const httpsMatch = input.match(/github\.com[/:]([a-zA-Z0-9_.-]+)\/([a-zA-Z0-9_.-]+?)(?:\.git)?$/);
+    // Full GitHub URLs (HTTPS and SSH), anchored on the scheme and host: matching
+    // `github.com/` anywhere read https://git.corp.example/mirrors/github.com/acme/app.git
+    // as acme/app, so pushes and PR tools acted on the public repo (#580).
+    const httpsMatch = input
+      .trim()
+      .match(
+        /^(?:https?:\/\/(?:[^@/]+@)?(?:www\.)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])([a-zA-Z0-9_.-]+)\/([a-zA-Z0-9_.-]+?)(?:\.git)?\/?$/i,
+      );
     if (httpsMatch) {
       return { owner: httpsMatch[1], repo: httpsMatch[2] };
     }
@@ -196,11 +202,15 @@ export class GitHubAPI {
   }
 
   async getRelease(owner: string, repo: string, tagOrId: string): Promise<GitHubRelease> {
-    // Try by tag first, fall back to by ID
+    // By tag first. Encoded: `#` is legal in a tag, and fetch dropped it as a
+    // fragment, so `/release delete v2#rc` found and deleted release v2 (#580).
     try {
-      const r = await this.request<RawRelease>(`/repos/${owner}/${repo}/releases/tags/${tagOrId}`);
+      const r = await this.request<RawRelease>(`/repos/${owner}/${repo}/releases/tags/${encodeURIComponent(tagOrId)}`);
       return this.parseRelease(r);
-    } catch {
+    } catch (err) {
+      // An id lookup only for an id, and only when the tag does not exist: any
+      // other error (a 5xx) used to fall through and be reported as the id's 404.
+      if (!/^\d+$/.test(tagOrId) || !/GitHub API error 404\b/.test((err as Error).message)) throw err;
       const r = await this.request<RawRelease>(`/repos/${owner}/${repo}/releases/${tagOrId}`);
       return this.parseRelease(r);
     }
@@ -541,45 +551,7 @@ export class GitHubAPI {
     };
   }
 
-  // --- GraphQL + PR lifecycle ---
-
-  /**
-   * Execute an authenticated GitHub GraphQL query. Throws if the
-   * response contains `errors` or if the HTTP call fails.
-   * The caller is responsible for structuring the query and typing T
-   * — this method is a thin authenticated transport layer.
-   */
-  async graphql<T = Record<string, unknown>>(query: string, variables?: Record<string, unknown>): Promise<T> {
-    const response = await fetch('https://api.github.com/graphql', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${this.token}`,
-        'Content-Type': 'application/json',
-        'X-GitHub-Api-Version': '2022-11-28',
-      },
-      body: JSON.stringify({ query, variables }),
-    });
-
-    if (!response.ok) {
-      const body = await response.text();
-      throw new Error(`GitHub GraphQL error ${response.status}: ${body}`);
-    }
-
-    const json = (await response.json()) as {
-      data?: T;
-      errors?: Array<{ message: string }>;
-    };
-
-    if (json.errors?.length) {
-      throw new Error(`GitHub GraphQL: ${json.errors.map((e) => e.message).join(', ')}`);
-    }
-
-    if (json.data === undefined) {
-      throw new Error('GitHub GraphQL: response contained neither data nor errors');
-    }
-
-    return json.data;
-  }
+  // --- PR lifecycle ---
 
   /**
    * Convert a draft PR to ready-for-review via PATCH.
@@ -618,7 +590,10 @@ export class GitHubAPI {
 
   async listRepoContents(owner: string, repo: string, repoPath: string = ''): Promise<GitHubRepoFile[]> {
     const endpoint = repoPath ? `/repos/${owner}/${repo}/contents/${repoPath}` : `/repos/${owner}/${repo}/contents`;
-    const data = await this.request<RawRepoContent[]>(endpoint);
+    // A file path returns one object, not a list: `/browse README.md` threw
+    // `data.map is not a function` (#580).
+    const raw = await this.request<RawRepoContent[] | RawRepoContent>(endpoint);
+    const data = Array.isArray(raw) ? raw : [raw];
     return data.map((item) => ({
       name: item.name,
       type: item.type === 'dir' ? 'dir' : 'file',

@@ -40,6 +40,11 @@ export default defineConfig({
     // Refuse to run alongside another vitest instance (notably a live eval
     // sweep, which this would contend with for the local model).
     globalSetup: ['./tests/vitestLock.ts'],
+    // Windows only: tests that spawn real git, SQLite or shells take 1-3 s
+    // there when the runner is quiet and 10-37 s when it is busy, against the
+    // 5 s default. That failed the Windows CI job five times on Dec 3-4, and on
+    // no Linux run. Linux keeps the defaults so a slow test still shows up.
+    ...(process.platform === 'win32' ? { testTimeout: 60_000, hookTimeout: 60_000 } : {}),
     globals: true,
     environment: 'node',
     // tests/llm-eval/**/*.test.ts holds PURE unit tests of eval infrastructure

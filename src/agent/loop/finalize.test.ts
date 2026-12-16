@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { stubLoopState, stubCallbacks } from './testHelpers.js';
-import { finalize, buildRunFailureSignals } from './finalize.js';
+import { finalize, buildRunFailureSignals, recordRunToolResults, newRunToolStats } from './finalize.js';
+import { classifyFailureBucket } from '../failureTaxonomy.js';
 import { createGateState } from '../completionGate.js';
 import type { LoopState } from './state.js';
 import type { ToolUseContentBlock, ToolResultContentBlock } from '../../ollama/types.js';
@@ -287,6 +288,41 @@ describe('finalize — F1 outcome classification', () => {
   });
 });
 
+describe("a run's own tool calls (#567)", () => {
+  // A follow-up run copies the chat history, earlier runs' tool calls included.
+  const earlierRun = [
+    { role: 'assistant' as const, content: [use('write_file', { path: 'a.ts' }), use('grep')] },
+    { role: 'user' as const, content: [result('tu-write_file', true), result('tu-grep', true)] },
+  ];
+
+  it('counts only what recordRunToolResults recorded, not the copied history', () => {
+    const state = stubLoopState({ termination: 'stuck', messages: earlierRun, runToolStats: newRunToolStats() });
+    recordRunToolResults(state, [use('read_file')], [result('tu-read_file')]);
+    const signals = buildRunFailureSignals(state);
+    expect(signals.toolCalls).toBe(1);
+    expect(signals.toolErrors).toBe(0);
+  });
+
+  it("suggests from this run's calls: an earlier run's write and errors do not count", () => {
+    const onSuggestNextSteps = vi.fn();
+    const state = stubLoopState({ iteration: 3, messages: earlierRun, runToolStats: newRunToolStats() });
+    recordRunToolResults(state, [use('search_files')], [result('tu-search_files')]);
+    finalize(state, stubCallbacks({ onSuggestNextSteps }));
+    const suggestions = onSuggestNextSteps.mock.calls[0][0] as string[];
+    expect(suggestions.some((s) => s.includes('Review errors'))).toBe(false);
+    expect(suggestions.some((s) => s.includes('Run tests'))).toBe(false);
+    expect(suggestions.some((s) => s.includes('Apply the findings'))).toBe(true);
+  });
+
+  it('records calls, errors and names across batches', () => {
+    const state = stubLoopState();
+    recordRunToolResults(state, [use('edit_file'), use('run_tests')], [result('a', true), result('b')]);
+    recordRunToolResults(state, [use('edit_file')], [undefined]);
+    expect(state.runToolStats).toMatchObject({ calls: 3, errors: 1 });
+    expect([...state.runToolStats!.names].sort()).toEqual(['edit_file', 'run_tests']);
+  });
+});
+
 describe('buildRunFailureSignals', () => {
   it('counts tool calls + errors from the message history', () => {
     const state = stubLoopState({
@@ -314,5 +350,45 @@ describe('buildRunFailureSignals', () => {
     gateState.gateInjections = 2;
     const state = stubLoopState({ termination: 'natural', gateState });
     expect(buildRunFailureSignals(state).gateExhausted).toBe(false);
+  });
+});
+
+// #271: every termination value maps to a bucket on purpose, and one added
+// later without a mapping fails here instead of falling through silently.
+describe('buildRunFailureSignals — every termination value has a bucket', () => {
+  type Termination = NonNullable<LoopState['termination']>;
+  const expected: Record<Termination | 'unset', ReturnType<typeof classifyFailureBucket>> = {
+    natural: null,
+    aborted: null,
+    'out-of-resources': 'timeout',
+    'max-iterations': 'timeout',
+    stuck: 'loop-stopped',
+    error: 'infra',
+    unset: 'bad-reasoning',
+  };
+
+  it.each(Object.entries(expected))('%s -> %s', (termination, bucket) => {
+    const state = stubLoopState({
+      termination: termination === 'unset' ? undefined : (termination as Termination),
+      terminationError: termination === 'error' ? 'OpenAI API request failed: 502 ' : undefined,
+      gateState: createGateState(),
+    });
+    expect(classifyFailureBucket(buildRunFailureSignals(state))).toBe(bucket);
+  });
+
+  it('passes the error message through, so model-side errors keep their bucket', () => {
+    const state = stubLoopState({
+      termination: 'error',
+      terminationError: 'Ollama error: XML syntax error on line 11: unexpected EOF',
+      gateState: createGateState(),
+    });
+    expect(buildRunFailureSignals(state).runError).toBe('Ollama error: XML syntax error on line 11: unexpected EOF');
+    expect(classifyFailureBucket(buildRunFailureSignals(state))).toBe('malformed-call');
+  });
+
+  it('a run that did not end on an error carries no runError', () => {
+    expect(
+      buildRunFailureSignals(stubLoopState({ termination: 'stuck', gateState: createGateState() })).runError,
+    ).toBeUndefined();
   });
 });

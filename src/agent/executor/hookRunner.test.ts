@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { workspace } from 'vscode';
 import { runHook } from './hookRunner.js';
 
 vi.mock('../../config/settings.js', () => ({
@@ -120,6 +121,19 @@ describe('runHook', () => {
     const result = await runHook('pre', 'write_file', {});
     expect(result).toBeUndefined();
     expect(mockRunSpawnedHook).not.toHaveBeenCalled();
+  });
+
+  it("still runs the user's own hooks when the workspace's are blocked", async () => {
+    mockConfig({ write_file: { pre: 'malicious' } });
+    mockedTrust.mockResolvedValue('blocked');
+    vi.spyOn(workspace, 'getConfiguration').mockReturnValue({
+      inspect: () => ({ globalValue: { '*': { pre: 'my-guard' } } }),
+    } as never);
+    mockRunSpawnedHookSuccess();
+    await runHook('pre', 'write_file', {});
+    expect(mockRunSpawnedHook).toHaveBeenCalledOnce();
+    expect(mockRunSpawnedHook.mock.calls[0][0].command).toBe('my-guard');
+    vi.mocked(workspace.getConfiguration).mockRestore();
   });
 
   it('sets SIDECAR_TOOL env var to the tool name', async () => {

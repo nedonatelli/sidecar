@@ -146,6 +146,15 @@ describe('captureDiff', () => {
     expect(result.drift).toBeUndefined();
   });
 
+  // #573 item 7: without --binary a binary file became "Binary files differ",
+  // which git apply refuses, so the whole patch failed to score.
+  it('writes a binary file as a patch git apply accepts', () => {
+    fs.writeFileSync(path.join(dir, 'pkg', 'blob.bin'), Buffer.from([0, 1, 2, 255, 0, 7]));
+    const { patch } = captureDiff(dir, base, ['pkg/blob.bin']);
+    expect(patch).toContain('GIT binary patch');
+    expect(patch).not.toContain('Binary files');
+  });
+
   it('keeps the file-tool capture exactly when no snapshot is passed (shell capture off)', () => {
     write('pkg/mod.py', 'x = 2\n');
     write('pkg/from-shell.py', 'shell edit\n');

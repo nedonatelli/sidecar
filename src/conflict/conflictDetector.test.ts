@@ -6,6 +6,40 @@ import { parseConflictBlocks, findConflictedFiles } from './conflictDetector.js'
 // ---------------------------------------------------------------------------
 
 describe('parseConflictBlocks', () => {
+  // #568: any line starting with `=======` was the separator, so an rst or
+  // Markdown heading underline on the ours side cut it short.
+  it('keeps a heading underline inside a side', () => {
+    const content = [
+      '<<<<<<< HEAD',
+      'Title',
+      '==========',
+      'ours body',
+      '=======',
+      'Title',
+      '----------',
+      'theirs body',
+      '>>>>>>> feature',
+      '',
+    ].join('\n');
+    const [b] = parseConflictBlocks(content);
+    expect(b.ours).toBe('Title\n==========\nours body');
+    expect(b.theirs).toBe('Title\n----------\ntheirs body');
+    expect(b.oursLabel).toBe('HEAD');
+    expect(b.theirsLabel).toBe('feature');
+    expect(b.endOffset).toBe(content.length);
+  });
+
+  it('does not open a block on an eight-character run of <', () => {
+    expect(parseConflictBlocks('<<<<<<<<\nx\n=======\ny\n>>>>>>>>\n')).toEqual([]);
+  });
+
+  it('accepts markers with no label, and CRLF line endings', () => {
+    const [b] = parseConflictBlocks('<<<<<<<\r\nours\r\n|||||||\r\nbase\r\n=======\r\ntheirs\r\n>>>>>>>\r\n');
+    expect(b.ours).toBe('ours\r');
+    expect(b.base).toBe('base\r');
+    expect(b.theirs).toBe('theirs\r');
+  });
+
   it('returns empty array when no markers', () => {
     expect(parseConflictBlocks('just normal code\nno conflicts here')).toEqual([]);
   });

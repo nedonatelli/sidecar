@@ -12,9 +12,9 @@
 // prevented earlier by ONNXRUNTIME_NODE_INSTALL=skip on `npm ci`, and
 // scripts/verify-package.mjs <vsix> <target> asserts the packaged result.
 
-import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { ONNX_BIN, planPrune } from './lib/onnxPlatforms.mjs';
+import { ONNX_BIN, duplicateDylibs, planPrune, targetToPlatformDir } from './lib/onnxPlatforms.mjs';
 
 const target = process.argv[2];
 const dryRun = process.argv.includes('--dry-run');
@@ -41,4 +41,13 @@ console.log(
 );
 for (const dir of remove) {
   if (!dryRun) rmSync(join(ONNX_BIN, dir), { recursive: true, force: true });
+}
+
+// The kept directory's unused versioned dylib, only when it is the same size as the one the binding loads.
+const kept = join(ONNX_BIN, targetToPlatformDir(target));
+const linked = join(kept, 'libonnxruntime.1.dylib');
+for (const name of duplicateDylibs(readdirSync(kept))) {
+  if (statSync(join(kept, name)).size !== statSync(linked).size) continue;
+  console.log(`removing duplicate ${name}${dryRun ? ' (dry run)' : ''}`);
+  if (!dryRun) rmSync(join(kept, name));
 }

@@ -8,8 +8,16 @@ import type { ToolExecutorContext } from './shared.js';
  * dispatch. Returns false when no context is available or the mode
  * isn't `audit`, so tools that don't check this fall through to the
  * real-disk path unchanged.
+ *
+ * Also false for a run in its own tree (`context.cwd`: a fork, facet, arena
+ * or shadow run). The buffer is one process-wide singleton keyed by relative
+ * path, so three forks writing `src/a.ts` overwrote each other there, read
+ * each other's content, and left every shadow diff empty -- then the mixed
+ * buffer was flushed to the main tree (#560). The shadow is already the
+ * review step for those runs.
  */
 export function isAuditModeActive(context?: ToolExecutorContext): boolean {
+  if (context?.cwd) return false;
   try {
     return (context?.config ?? getConfig()).agentMode === 'audit';
   } catch {
@@ -28,6 +36,7 @@ export function isAuditModeActive(context?: ToolExecutorContext): boolean {
  * broken workspace config can't throw on the hot commit path.
  */
 export function shouldBufferCommits(context?: ToolExecutorContext): boolean {
+  if (context?.cwd) return false; // see isAuditModeActive
   try {
     const cfg = context?.config ?? getConfig();
     return cfg.agentMode === 'audit' && cfg.auditBufferGitCommits === true;

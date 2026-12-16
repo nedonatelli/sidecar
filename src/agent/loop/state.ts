@@ -122,7 +122,11 @@ export interface LoopState {
   //   out-of-resources — token budget or request timeout
   //   max-iterations   — the iteration cap was reached
   //   stuck            — burst cap / repeated-action cycle bail
-  termination?: 'natural' | 'aborted' | 'out-of-resources' | 'max-iterations' | 'stuck';
+  //   error            — the loop threw (a backend error, mostly); the
+  //                      message is in `terminationError` (#271)
+  termination?: 'natural' | 'aborted' | 'out-of-resources' | 'max-iterations' | 'stuck' | 'error';
+  /** The thrown error's message when `termination` is 'error'. finalize.ts buckets on it. */
+  terminationError?: string;
   unrepairedMalformedCalls: number;
   /** Turns whose text was discarded as degenerate (token salad). Bounded retry: 1 retry, then bail. */
   degenerateTurns: number;
@@ -208,6 +212,11 @@ export interface LoopState {
   // Count of "you were cut off at the output limit, continue" reprompts.
   // Bounded at 2 in loop.ts. loop.ts is the only writer.
   truncatedTurnContinues: number;
+  // Count of "you reasoned but did not act" reprompts: a turn with thinking but
+  // no text and no tool call, held back from the reply (#506). Bounded by
+  // MAX_THINKING_ONLY_REPROMPTS, which streamTurn.ts reads; loop.ts is the only
+  // writer.
+  thinkingOnlyReprompts: number;
 
   // Per-file auto-fix retry counter. autoFix.ts is the only writer.
   autoFixRetriesByFile: Map<string, number>;
@@ -371,6 +380,9 @@ export interface LoopState {
    */
   editedSinceRead: Set<string>;
 
+  /** See ToolExecutorContext.appliedEdits. Maintained by the fs tools. */
+  appliedEdits: Map<string, Array<{ search: string; replace: string }>>;
+
   // True once the unapplied-edit nudge has fired this run. Bounds the nudge to
   // one injection so a false positive (an explanatory code block) costs at most
   // one extra message. unappliedEditHook is the only writer.
@@ -390,6 +402,13 @@ export interface LoopState {
   // is off or in audit mode. scratchCleanup.ts is the only reader/writer.
   scratch?: import('./scratchCleanup.js').ScratchRunState;
 
+  // This run's tool calls, errors and tool names, for the failure bucket and
+  // next-step suggestions (#567). finalize.ts's recordRunToolResults is the
+  // only writer. Optional so hand-built test states still work.
+  runToolStats?: import('./finalize.js').RunToolStats;
+  /** Run-status thresholds already reported to the model (#631). */
+  runStatusFired?: Set<import('./runStatus.js').RunStatusThreshold>;
+
   // Per-tool call counts for budget enforcement. toolBudget.ts is
   // the only reader; executeToolUses.ts is the only writer.
   toolCallCounts: Map<string, number>;
@@ -400,6 +419,10 @@ export interface LoopState {
   // run. A repeat refusal escalates, and cycle detection counts a turn of
   // nothing but refused repeats (#268). toolBudget.ts is the only writer.
   toolBudgetRefusals?: Map<string, number>;
+  // Tools taken out of the catalog because their budget is spent and they
+  // were refused REFUSALS_BEFORE_WITHDRAW times (#510). resolveIterationTools
+  // leaves them out; toolBudget.ts is the only writer.
+  withdrawnTools?: Set<string>;
 
   // Completion-gate state (tracks edited files and verification calls).
   // gate.ts + executeToolUses.ts both touch it.
@@ -491,6 +514,7 @@ export function initLoopState(messages: ChatMessage[], options: AgentOptions): L
     recentMutationCalls: [],
     emptyTurnReprompts: 0,
     truncatedTurnContinues: 0,
+    thinkingOnlyReprompts: 0,
     autoFixRetriesByFile: new Map<string, number>(),
     fullRewriteCountByFile: new Map<string, number>(),
     isolateNudgesByFile: new Map<string, number>(),
@@ -516,8 +540,10 @@ export function initLoopState(messages: ChatMessage[], options: AgentOptions): L
     alreadyDoneChecked: false,
     filesReadThisRun: new Set<string>(),
     editedSinceRead: new Set<string>(),
+    appliedEdits: new Map(),
     unappliedEditNudged: false,
     toolCallCounts: new Map<string, number>(),
+    runToolStats: { calls: 0, errors: 0, names: new Set<string>() },
     gateState: createGateState(lastUserText(copiedMessages), {
       pythonRedCheck: (options.config ?? getConfig()).redCheckPythonRunnersEnabled,
       fileReferenceText: options.fileReferenceText,
@@ -531,10 +557,11 @@ export function initLoopState(messages: ChatMessage[], options: AgentOptions): L
         (options.config ?? getConfig()).agentMode !== 'audit',
       (options.config ?? getConfig()).keepBestOverEngineerBytes,
     ),
-    // Scratch cleanup (#387): off in audit mode for the same reason.
+    // Scratch cleanup (#387): off in audit mode for the same reason, and in a shadow run (#541).
     scratch: initScratchRunState(
       (options.config ?? getConfig()).scratchCleanupEnabled === true &&
-        (options.config ?? getConfig()).agentMode !== 'audit',
+        (options.config ?? getConfig()).agentMode !== 'audit' &&
+        options.skipScratchCleanup !== true,
       lastUserText(copiedMessages),
     ),
   };

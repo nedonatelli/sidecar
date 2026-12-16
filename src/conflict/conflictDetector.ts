@@ -26,6 +26,18 @@ const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'out', 'build', '.sid
  * Supports both standard 2-way format and diff3 format (with ||||||| base section).
  * Returns an empty array when no conflict markers are found.
  */
+/**
+ * Conflict markers are exactly seven characters, followed by a space and a
+ * label or by the end of the line. `startsWith('=======')` also matched an
+ * rst or Markdown heading underline (`==========`), which cut the ours side
+ * short and wrote the resolution over the wrong span (#568). `\r?` because a
+ * CRLF file still has its `\r` after splitting on `\n`.
+ */
+const OURS_MARKER = /^<{7}(?: |\r?$)/;
+const BASE_MARKER = /^\|{7}(?: |\r?$)/;
+const SEPARATOR = /^={7}\r?$/;
+const THEIRS_MARKER = /^>{7}(?: |\r?$)/;
+
 export function parseConflictBlocks(content: string): ConflictBlock[] {
   type State = 'normal' | 'ours' | 'base' | 'theirs';
 
@@ -48,7 +60,7 @@ export function parseConflictBlocks(content: string): ConflictBlock[] {
     const lineLen = line.length + 1; // +1 for the \n that was removed by split
 
     if (state === 'normal') {
-      if (line.startsWith('<<<<<<<')) {
+      if (OURS_MARKER.test(line)) {
         state = 'ours';
         startOffset = currentOffset;
         oursLabel = line.slice(8).trim();
@@ -58,22 +70,22 @@ export function parseConflictBlocks(content: string): ConflictBlock[] {
         inBase = false;
       }
     } else if (state === 'ours') {
-      if (line.startsWith('|||||||')) {
+      if (BASE_MARKER.test(line)) {
         state = 'base';
         inBase = true;
-      } else if (line.startsWith('=======')) {
+      } else if (SEPARATOR.test(line)) {
         state = 'theirs';
       } else {
         oursLines.push(line);
       }
     } else if (state === 'base') {
-      if (line.startsWith('=======')) {
+      if (SEPARATOR.test(line)) {
         state = 'theirs';
       } else {
         baseLines.push(line);
       }
     } else if (state === 'theirs') {
-      if (line.startsWith('>>>>>>>')) {
+      if (THEIRS_MARKER.test(line)) {
         theirsLabel = line.slice(8).trim();
         const endOffset = currentOffset + lineLen;
         blocks.push({

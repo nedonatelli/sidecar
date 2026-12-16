@@ -97,7 +97,11 @@ export function renderFusedContext(
   const refsByPath = new Map<string, Set<string>>();
   const nonCode: string[] = [];
   for (const h of hits) {
-    if (h.filePath) {
+    // A PDF passage keeps its text: the agent does not edit the PDF, and
+    // read_file cannot usefully read one, so a bare path lost the passage the
+    // task was about (#559). Docs and prose chunks still collapse; the agent
+    // can read and edit those.
+    if (h.filePath && h.source !== 'literature') {
       const titles = refsByPath.get(h.filePath) ?? new Set<string>();
       if (h.title) titles.add(h.title);
       refsByPath.set(h.filePath, titles);

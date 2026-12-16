@@ -309,6 +309,25 @@ describe('RegressionGuardHook.afterToolResults', () => {
       expect(state.messages[2].content as string).toContain('exceeded 2 failed attempts');
     });
 
+    // #580: in the loop the last message is always an array (tool results or
+    // the assistant's blocks); the once-only check read it as "already sent",
+    // so the notice never fired and the guard stopped silently.
+    it('escalates once when the last message is a block array, as in the loop', async () => {
+      shellExecuteMock.mockResolvedValue({ exitCode: 1, stdout: 'still broken', timedOut: false });
+      const hook = new RegressionGuardHook({ name: 'g', command: 'c', trigger: 'post-turn', maxAttempts: 1 });
+      const state = makeState();
+      await hook.afterToolResults(state, makeCtx([]));
+      state.messages.push({ role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }] });
+      const before = state.messages.length;
+      const result = await hook.afterToolResults(state, makeCtx([]));
+      expect(result).toMatchObject({ mutated: true });
+      expect(state.messages).toHaveLength(before + 1);
+      expect(JSON.stringify(state.messages.at(-1))).toContain('exceeded 1 failed attempts');
+      state.messages.push({ role: 'user', content: [{ type: 'tool_result', tool_use_id: 't2', content: 'ok' }] });
+      await hook.afterToolResults(state, makeCtx([]));
+      expect(state.messages.filter((m) => JSON.stringify(m).includes('exceeded 1 failed attempts'))).toHaveLength(1);
+    });
+
     it('resets the attempt counter after a successful run', async () => {
       const hook = new RegressionGuardHook({
         name: 'g',

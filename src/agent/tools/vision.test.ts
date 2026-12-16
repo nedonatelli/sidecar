@@ -619,7 +619,10 @@ describe('visualVerifyAllowedDomains forwarded to URL validator', () => {
         server.close();
       }
     },
-    60_000,
+    // Above the tool's own bounds (30 s page load, 30 s per relayed request)
+    // plus Chrome's launch: 11 s on a quiet Windows runner, past 60 s once on
+    // a busy one (Dec 3).
+    120_000,
   );
 
   // An allowed page that redirects somewhere blocked must not be captured:

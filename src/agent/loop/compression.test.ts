@@ -456,6 +456,26 @@ describe('maybeCompressPostTool', () => {
     expect(info.mock.calls[0][0]).toContain('Post-tool compression');
     expect(state.totalChars).toBeLessThan(300_000);
   });
+
+  it('keeps the measured token anchor, like pre-turn compression (#567)', () => {
+    const messages: ChatMessage[] = [];
+    const long = 'y'.repeat(5000);
+    for (let i = 0; i < 8; i++) messages.push({ role: 'user', content: [toolResultBlock(long)] });
+    const state = stubLoopState({
+      maxTokens: 100_000,
+      totalChars: 300_000,
+      lastActualInputTokens: 90_000,
+      charsAtLastMeasurement: 300_000,
+      messages,
+    });
+    maybeCompressPostTool(state);
+    expect(state.totalChars).toBeLessThan(300_000);
+    expect(state.lastActualInputTokens).toBe(90_000);
+    // The projection subtracts what was removed from the measured count,
+    // instead of re-estimating the whole history from characters.
+    expect(projectedPromptTokens(state)).toBeLessThan(90_000);
+    expect(projectedPromptTokens(state)).toBeGreaterThan(0);
+  });
 });
 
 describe('applyBudgetCompression', () => {

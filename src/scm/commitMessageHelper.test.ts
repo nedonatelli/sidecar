@@ -133,4 +133,40 @@ describe('suggestCommitMessage', () => {
 
     expect(repo.diff).toHaveBeenCalledWith(true);
   });
+
+  // #580: it always used repositories[0], so repo B's scm/title button wrote
+  // repo A's message into repo A.
+  it('uses the repository whose button was clicked', async () => {
+    const a = { ...makeRepo('diff a'), rootUri: { fsPath: '/w/a' } };
+    const b = { ...makeRepo('diff b'), rootUri: { fsPath: '/w/b' } };
+    vi.mocked(extensions.getExtension).mockReturnValue({
+      exports: { getAPI: () => ({ repositories: [a, b] }) },
+    } as never);
+
+    await suggestCommitMessage(() => makeClient(['feat: b']) as never, { rootUri: { fsPath: '/w/b' } as never });
+
+    expect(b.diff).toHaveBeenCalledWith(true);
+    expect(a.diff).not.toHaveBeenCalled();
+    expect(b.inputBox.value).toBe('feat: b');
+    expect(a.inputBox.value).toBe('');
+  });
+
+  it('leaves the input box alone when the stream fails, and says why', async () => {
+    const repo = makeRepo();
+    repo.inputBox.value = 'my draft';
+    vi.mocked(extensions.getExtension).mockReturnValue({
+      exports: { getAPI: () => ({ repositories: [repo] }) },
+    } as never);
+    const client = {
+      streamChat: vi.fn().mockImplementation(async function* () {
+        yield { type: 'text', text: 'feat: half' };
+        throw new Error('connection reset');
+      }),
+    };
+
+    await suggestCommitMessage(() => client as never);
+
+    expect(repo.inputBox.value).toBe('my draft');
+    expect(window.showErrorMessage).toHaveBeenCalledWith(expect.stringContaining('connection reset'));
+  });
 });

@@ -14,8 +14,27 @@ import { PinnedMemoryStore, type PinnedEntry } from '../agent/memory/pinnedMemor
 import { getWorkspaceRoot } from '../config/workspace.js';
 import * as path from 'path';
 import * as fs from 'fs/promises';
+import { isSensitiveFile, realWorkspaceRelative } from '../agent/tools/shared.js';
 
 const VIEW_ID = 'sidecar.pinnedMemory';
+
+/**
+ * Why `filePath` may not be pinned, or null when it may. A pin's content is
+ * saved in `.sidecar/pins.json`, which is committed with the project, and is
+ * added to every system prompt. So only workspace files can be pinned (judged
+ * on the file a link really reaches), and never a credential file.
+ */
+export function pinRefusal(root: string | undefined, filePath: string): string | null {
+  if (!root) return null;
+  const real = realWorkspaceRelative(root, filePath);
+  if (real === null) {
+    return `"${filePath}" is outside the workspace. Only workspace files can be pinned.`;
+  }
+  if (isSensitiveFile(filePath) || isSensitiveFile(real)) {
+    return `"${filePath}" looks like a credential file. It can't be pinned: pins are saved in .sidecar/pins.json and sent to the model.`;
+  }
+  return null;
+}
 
 class PinnedEntryItem implements TreeItem {
   readonly label: string;
@@ -75,6 +94,11 @@ export function registerPinnedMemoryView(context: ExtensionContext, store: Pinne
     if (!input) return;
 
     const absPath = root ? path.resolve(root, input) : input;
+    const refusal = pinRefusal(root, absPath);
+    if (refusal) {
+      void window.showErrorMessage(`SideCar: ${refusal}`);
+      return;
+    }
     let content: string;
     try {
       content = await fs.readFile(absPath, 'utf8');
@@ -119,6 +143,8 @@ export function registerPinnedMemoryView(context: ExtensionContext, store: Pinne
     for (const entry of store.getEntries()) {
       try {
         const absPath = root ? path.resolve(root, entry.path) : entry.path;
+        // pins.json is committed, so an entry may not have been made here.
+        if (pinRefusal(root, absPath.replace(/#selection$/, ''))) continue;
         const fresh = await fs.readFile(absPath, 'utf8');
         await store.updateContent(entry.id, fresh);
       } catch {
@@ -145,6 +171,11 @@ export function registerPinnedMemoryView(context: ExtensionContext, store: Pinne
     const root = getWorkspaceRoot();
     const absPath = editor.document.uri.fsPath;
     const relPath = root ? path.relative(root, absPath) : absPath;
+    const refusal = pinRefusal(root, absPath);
+    if (refusal) {
+      void window.showErrorMessage(`SideCar: ${refusal}`);
+      return;
+    }
     const content = editor.document.getText();
     const label = path.basename(absPath);
     await store.pin(relPath, content, { label });
@@ -161,6 +192,11 @@ export function registerPinnedMemoryView(context: ExtensionContext, store: Pinne
     }
     const editor = window.activeTextEditor;
     if (!editor) return;
+    const selectionRefusal = pinRefusal(getWorkspaceRoot(), editor.document.uri.fsPath);
+    if (selectionRefusal) {
+      void window.showErrorMessage(`SideCar: ${selectionRefusal}`);
+      return;
+    }
     const selection = editor.document.getText(editor.selection.isEmpty ? undefined : editor.selection);
     if (!selection?.trim()) {
       void window.showErrorMessage('SideCar: Select some text to pin.');

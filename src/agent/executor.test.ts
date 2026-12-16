@@ -1481,6 +1481,7 @@ describe('executeTool', () => {
     const mcpManager = {
       isServerConnected: (s: string) => s === 'srv',
       getServerToolNames: () => ['run_task'],
+      qualifiedToolName: (s: string, tool: string) => `mcp_${s}_${tool}`,
     };
     const input = { server: 'srv', tool: 'run_task', task: 'do it' };
 

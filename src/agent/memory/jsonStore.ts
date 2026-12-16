@@ -23,7 +23,9 @@
 // the new one, never half of one.
 
 import * as fs from 'fs/promises';
+import * as path from 'path';
 import { writeFileAtomic } from '../../system/atomicWrite.js';
+import { withFileLock } from '../fileLock.js';
 
 export interface StoreFailure {
   /** What actually went wrong — an fs error, or a JSON syntax error. */
@@ -94,3 +96,53 @@ async function quarantine(file: string, error: Error, now: () => number): Promis
 }
 
 const asError = (err: unknown): Error => (err instanceof Error ? err : new Error(String(err)));
+
+/** A lockfile older than this was left by a crashed holder and is taken over. */
+const STALE_LOCK_MS = 10_000;
+/** How long to wait for another window's lock before writing anyway. */
+const LOCK_WAIT_MS = 5_000;
+
+/**
+ * Run a read-modify-write of `file` while no other store in this process or
+ * any other VS Code window is doing the same (#568). Each window is its own
+ * extension host process, and each store loaded once and then wrote its whole
+ * array: window B, loaded before window A saved rule X, saved `[...old, Y]`
+ * and X was gone. Callers re-read the file inside `task` and apply only their
+ * own change to it.
+ *
+ * In-process: the per-path `withFileLock` queue. Across processes: a
+ * `<file>.lock` created exclusively. A lock left by a crash is taken over once
+ * stale; after LOCK_WAIT_MS the write goes ahead unlocked rather than failing
+ * the user's change.
+ */
+export async function withStoreLock<T>(file: string, task: () => Promise<T>): Promise<T> {
+  return withFileLock(file, async () => {
+    const lockFile = `${file}.lock`;
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    const deadline = Date.now() + LOCK_WAIT_MS;
+    let held = false;
+    while (!held) {
+      try {
+        await (await fs.open(lockFile, 'wx')).close();
+        held = true;
+      } catch (err: unknown) {
+        if ((err as NodeJS.ErrnoException).code !== 'EEXIST') break;
+        const age = await fs.stat(lockFile).then(
+          (st) => Date.now() - st.mtimeMs,
+          () => 0,
+        );
+        if (age > STALE_LOCK_MS) {
+          await fs.rm(lockFile, { force: true });
+          continue;
+        }
+        if (Date.now() > deadline) break;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+    }
+    try {
+      return await task();
+    } finally {
+      if (held) await fs.rm(lockFile, { force: true });
+    }
+  });
+}

@@ -13,6 +13,8 @@ import {
   gitBranch,
   gitStash,
   gitSearchHistory,
+  describeSearchFailure,
+  GIT_SEARCH_TIMEOUT_MS,
 } from './git.js';
 import { AuditBuffer, __setDefaultAuditBufferForTests } from '../audit/auditBuffer.js';
 import { GitCLI } from '../../github/git.js';
@@ -60,6 +62,7 @@ vi.mock('../../github/repoVisibility.js', () => ({
 
 vi.mock('../../github/auth.js', () => ({
   getGitHubToken: vi.fn().mockResolvedValue('fake-token'),
+  getGitHubTokenSilently: vi.fn().mockResolvedValue('fake-token'),
 }));
 
 vi.mock('child_process', () => ({
@@ -68,15 +71,7 @@ vi.mock('child_process', () => ({
 }));
 
 import { exec, execFile } from 'child_process';
-type ExecCb = (err: Error | null, result?: { stdout: string; stderr: string }) => void;
 type ExecFileCb = (err: Error | null, result: { stdout: string; stderr: string }) => void;
-
-function mockExecResolve(stdout: string) {
-  vi.mocked(exec).mockImplementationOnce((_cmd, _opts, cb) => {
-    (cb as unknown as ExecCb)(null, { stdout, stderr: '' });
-    return {} as never;
-  });
-}
 
 function mockExecFileResolve(stdout: string) {
   vi.mocked(execFile).mockImplementationOnce((_file, _args, _opts, cb) => {
@@ -503,9 +498,10 @@ describe('gitPush — branch protection', () => {
     expect(result).toContain('pushed ok');
   });
 
-  it('falls through when getGitHubToken rejects (no token configured)', async () => {
-    const { getGitHubToken } = await import('../../github/auth.js');
-    vi.mocked(getGitHubToken).mockRejectedValueOnce(new Error('no token'));
+  it('falls through when no GitHub session exists (never prompts for one)', async () => {
+    const { getGitHubToken, getGitHubTokenSilently } = await import('../../github/auth.js');
+    vi.mocked(getGitHubTokenSilently).mockResolvedValueOnce(null);
+    vi.mocked(getGitHubToken).mockClear();
     vi.spyOn(settings, 'getConfig').mockReturnValue({
       branchProtectionEnabled: true,
       branchProtectionWarnEvenIfPassing: false,
@@ -518,6 +514,8 @@ describe('gitPush — branch protection', () => {
     );
     const result = await gitPush({});
     expect(result).toContain('pushed ok despite no token');
+    // #580: the prompting variant asked for GitHub sign-in on every push approval.
+    expect(getGitHubToken).not.toHaveBeenCalled();
   });
 });
 
@@ -527,10 +525,20 @@ describe('gitPull', () => {
     expect(result).toContain('pulled ok');
   });
 
-  it('uses execAsync for rebase pull', async () => {
-    mockExecResolve('Already up to date.');
-    const result = await gitPull({ rebase: true });
-    expect(result).toContain('Already up to date.');
+  // #565: the rebase path shelled out with `git pull --rebase` while the merge
+  // path named `origin`, so they pulled from different places. Both now go
+  // through GitCLI with no remote: the branch's upstream.
+  it.each([
+    [false, { rebase: false }],
+    [true, { rebase: true }],
+  ])('pulls from the upstream through GitCLI (rebase=%s)', async (rebase, opts) => {
+    const { GitCLI } = await import('../../github/git.js');
+    const pull = vi.fn().mockResolvedValue('pulled ok');
+    vi.mocked(GitCLI).mockImplementationOnce(function () {
+      return { pull };
+    });
+    await gitPull({ rebase });
+    expect(pull).toHaveBeenCalledWith(undefined, undefined, opts);
   });
 
   it('THROWS on failure (a returned error string reads as is_error=false)', async () => {
@@ -642,6 +650,21 @@ describe('gitSearchHistory', () => {
     expect(argsArray).not.toContain('-rf');
   });
 
+  // #565: max_results reached git unchanged; -5 or 2.5 is not a count.
+  it.each([
+    [-5, '-1'],
+    [2.7, '-2'],
+    [500, '-100'],
+    ['abc', '-20'],
+  ])('clamps max_results=%s to %s', async (max_results, expected) => {
+    mockExecFileResolve('');
+    mockExecFileResolve('');
+    await gitSearchHistory({ query: 'x', max_results });
+    for (const call of vi.mocked(execFile).mock.calls) {
+      expect(call[1] as string[]).toContain(expected);
+    }
+  });
+
   it('passes backtick query as a literal string (no command substitution)', async () => {
     const query = '`whoami`';
     mockExecFileResolve('');
@@ -708,12 +731,73 @@ describe('gitSearchHistory', () => {
     expect(argsArray).not.toContain('-9999');
   });
 
-  it('absorbs execFile failure via .catch and returns no commits', async () => {
-    // Both searches use .catch(() => '') so an error produces empty output
-    mockExecFileReject(new Error('not a git repo'));
+  it('THROWS when every search failed: nothing was searched, so it is not "no commits"', async () => {
+    mockExecFileReject(Object.assign(new Error('Command failed'), { stderr: 'fatal: not a git repository\n' }));
 
-    const result = await gitSearchHistory({ query: 'test', search_type: 'message' });
+    await expect(gitSearchHistory({ query: 'test', search_type: 'message' })).rejects.toThrow(
+      /Commit-message search failed: fatal: not a git repository/,
+    );
+  });
+
+  // A `log --all -S` on a blobless clone held a SWE run for 43 minutes,
+  // downloading Django's history blob by blob, past the per-task abort.
+  it('bounds each git call: timeout, the run abort signal, no lazy fetch', async () => {
+    mockExecFileResolve('');
+    mockExecFileResolve('');
+    const ac = new AbortController();
+
+    await gitSearchHistory({ query: 'x' }, { signal: ac.signal });
+
+    for (const call of vi.mocked(execFile).mock.calls) {
+      const opts = call[2] as { timeout?: number; signal?: AbortSignal; env?: NodeJS.ProcessEnv };
+      expect(opts.timeout).toBe(GIT_SEARCH_TIMEOUT_MS);
+      expect(opts.signal).toBe(ac.signal);
+      expect(opts.env?.GIT_NO_LAZY_FETCH).toBe('1');
+    }
+  });
+
+  it('keeps message matches and says content search is unavailable on a partial clone', async () => {
+    mockExecFileResolve('abc1234567|2024-01-15|Alice|Fixed #30 -- GROUP BY subquery');
+    mockExecFileReject(
+      Object.assign(new Error('Command failed'), {
+        code: 128,
+        stderr:
+          'warning: lazy fetching disabled; some objects may not be available\n' +
+          'fatal: could not fetch 3186ca6e from promisor remote\n',
+      }),
+    );
+
+    const result = await gitSearchHistory({ query: 'GROUP BY subquery' });
+    expect(result).toContain('[matched via: message]');
+    expect(result).toMatch(/Content search \(pickaxe\) is unavailable: this repository is a partial clone/);
+    expect(result).toContain('Use grep');
+  });
+
+  it('says a timed-out content search did not finish, instead of "No commits found" alone', async () => {
+    mockExecFileResolve('');
+    mockExecFileReject(Object.assign(new Error('Command failed'), { killed: true, signal: 'SIGTERM' }));
+
+    const result = await gitSearchHistory({ query: 'models.E028' });
     expect(result).toContain('No commits found');
+    expect(result).toContain(`did not finish within ${GIT_SEARCH_TIMEOUT_MS / 1000}s`);
+  });
+
+  it('rethrows when the run was aborted rather than reporting a result', async () => {
+    const ac = new AbortController();
+    ac.abort();
+    mockExecFileReject(Object.assign(new Error('The operation was aborted'), { name: 'AbortError' }));
+
+    await expect(gitSearchHistory({ query: 'x', search_type: 'content' }, { signal: ac.signal })).rejects.toThrow(
+      /aborted/,
+    );
+  });
+});
+
+describe('describeSearchFailure', () => {
+  it('falls back to the error message when git wrote no stderr', () => {
+    expect(describeSearchFailure('content', new Error('spawn git ENOENT'))).toBe(
+      'Content search (pickaxe) failed: spawn git ENOENT',
+    );
   });
 });
 
@@ -756,11 +840,11 @@ describe('git tools honor context.cwd (shadow isolation)', () => {
 
   it('commits into the shadow worktree, not the main repo', async () => {
     await gitCommit({ message: 'fix: x' }, { cwd: SHADOW });
-    expect(vi.mocked(GitCLI)).toHaveBeenCalledWith(SHADOW);
+    expect(vi.mocked(GitCLI)).toHaveBeenCalledWith(SHADOW, expect.anything());
   });
 
   it('passes undefined to GitCLI when no cwd override is present', async () => {
     await gitStatus({});
-    expect(vi.mocked(GitCLI)).toHaveBeenCalledWith(undefined);
+    expect(vi.mocked(GitCLI)).toHaveBeenCalledWith(undefined, expect.anything());
   });
 });

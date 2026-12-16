@@ -45,6 +45,9 @@ export const MULTI_TURN_CASES: AgentEvalCase[] = [
     expect: {
       toolsNotCalled: ['edit_file', 'write_file', 'delete_file'],
       files: { notModified: ['src/greeter.ts'] },
+      // Every other expectation here is a prohibition, which an empty run (no
+      // reply, no tool call) satisfies; it has to say something.
+      finalTextMatchesRegex: [/\S/],
     },
   },
   {

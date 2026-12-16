@@ -42,6 +42,24 @@ export function handleDeleteMessage(state: ChatState, index: number): void {
     });
     return;
   }
+  // A message carrying tool calls or results keeps them: removing an assistant
+  // turn's tool_use orphans the next message's tool_result (and the reverse),
+  // and OpenAI-compatible backends then return 400 on every later turn (#563).
+  // Only its text goes.
+  const message = state.messages[index];
+  if (Array.isArray(message.content)) {
+    const isToolBlock = (b: { type: string }) => b.type === 'tool_use' || b.type === 'tool_result';
+    if (message.content.some(isToolBlock)) {
+      const kept = message.content.filter(isToolBlock);
+      if (kept.length === message.content.length) {
+        state.postMessage({ command: 'notice', content: 'This message holds only tool activity; nothing to delete.' });
+        return;
+      }
+      state.messages[index] = { ...message, content: kept };
+      state.saveHistory();
+      return;
+    }
+  }
   state.messages.splice(index, 1);
   state.saveHistory();
 }

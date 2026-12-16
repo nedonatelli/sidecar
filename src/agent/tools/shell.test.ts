@@ -39,6 +39,17 @@ vi.mock('vscode', () => ({
     joinPath: (base: { fsPath: string }, ...segs: string[]) => ({
       fsPath: base.fsPath + '/' + segs.join('/'),
     }),
+    file: (fsPath: string) => ({ fsPath }),
+  },
+  // Stringifies to its glob, so the findFiles stubs below can match on it.
+  RelativePattern: class {
+    constructor(
+      public base: { fsPath: string },
+      public pattern: string,
+    ) {}
+    toString() {
+      return this.pattern;
+    }
   },
 }));
 
@@ -189,6 +200,28 @@ describe('shell tool runtime resolution', () => {
       expect(out).toContain('There are no tests to run here');
     });
 
+    // #562: a shadow or fork runs the command in context.cwd, so the runner
+    // must be detected there too, not in the main tree.
+    it('detects the runner in context.cwd, not the workspace root', async () => {
+      const findFiles = workspace.findFiles as ReturnType<typeof vi.fn>;
+      findFiles.mockImplementation(async () => []);
+      (workspace.fs.stat as ReturnType<typeof vi.fn>).mockImplementation(async (uri: { fsPath: string }) => {
+        if (uri.fsPath === '/shadow/pytest.ini') return {};
+        throw new Error('not found');
+      });
+      const out = await runTests({}, { ...makeContext(new ShellSessionStub()), cwd: '/shadow' });
+      expect(out).not.toContain('Could not detect test runner');
+      expect(out).toContain('auto-detected');
+      (workspace.fs.stat as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('not found'));
+
+      findFiles.mockClear();
+      await runTests({}, { ...makeContext(new ShellSessionStub()), cwd: '/shadow' }).catch(() => undefined);
+      expect(findFiles.mock.calls.length).toBeGreaterThan(0);
+      for (const [pattern] of findFiles.mock.calls) {
+        expect((pattern as { base: { fsPath: string } }).base.fsPath).toBe('/shadow');
+      }
+    });
+
     it('names the interpreter for a Python-only workspace with no test files', async () => {
       (workspace.findFiles as ReturnType<typeof vi.fn>).mockImplementation(async (pattern: unknown) =>
         String(pattern) === '**/*.py' ? [{ fsPath: '/mock/src/tool.py' }] : [],
@@ -292,17 +325,43 @@ describe('shell tool runtime resolution', () => {
       expect(injected.execute.mock.calls[1][0]).toBe('python3 -m pytest "test_calc.py"');
     });
 
-    it('falls back to `python -m unittest` when pytest is NOT available', async () => {
+    it('falls back to `python3 -m unittest` when python3 runs but pytest is NOT available (#422)', async () => {
       (workspace.findFiles as ReturnType<typeof vi.fn>).mockResolvedValueOnce([{ fsPath: '/mock/test_calc.py' }]);
       const injected = new ShellSessionStub();
-      // Probe (pytest --version) reports pytest missing → exitCode 1; the run keeps default.
+      // Probe (pytest --version) reports pytest missing → exitCode 1: python3 exists,
+      // and a bare `python` may not (Debian/Ubuntu without python-is-python3).
       injected.execute = vi.fn(async (cmd: string) =>
         cmd.includes('pytest --version')
           ? { stdout: 'No module named pytest', exitCode: 1, timedOut: false }
           : { stdout: 'ok', exitCode: 0, timedOut: false },
       );
       await runTests({ file: 'test_calc.py' }, makeContext(injected));
+      expect(injected.execute.mock.calls[1][0]).toBe('python3 -m unittest "test_calc.py"');
+    });
+
+    it('falls back to `python -m unittest` when python3 itself is not found', async () => {
+      (workspace.findFiles as ReturnType<typeof vi.fn>).mockResolvedValueOnce([{ fsPath: '/mock/test_calc.py' }]);
+      const injected = new ShellSessionStub();
+      injected.execute = vi.fn(async (cmd: string) =>
+        cmd.includes('pytest --version')
+          ? { stdout: 'bash: python3: command not found', exitCode: 127, timedOut: false }
+          : { stdout: 'ok', exitCode: 0, timedOut: false },
+      );
+      await runTests({ file: 'test_calc.py' }, makeContext(injected));
       expect(injected.execute.mock.calls[1][0]).toBe('python -m unittest "test_calc.py"');
+    });
+
+    it('throws when the test run times out, so partial output is not read as a pass (#422)', async () => {
+      const injected = new ShellSessionStub();
+      // Terminal path: a timed-out run keeps exit code 0.
+      injected.execute = vi.fn(async () => ({
+        stdout: 'ok  \texample.com/pkg/a\t0.01s\n\n⚠️ Command timed out after 120s with no output',
+        exitCode: 0,
+        timedOut: true,
+      }));
+      await expect(runTests({ command: 'go test ./...' }, makeContext(injected))).rejects.toThrow(
+        /did not finish[\s\S]*neither a pass nor a fail/,
+      );
     });
 
     it('uses `unittest discover` (no file) when pytest is unavailable and no file is given', async () => {
@@ -314,7 +373,7 @@ describe('shell tool runtime resolution', () => {
           : { stdout: 'ok', exitCode: 0, timedOut: false },
       );
       await runTests({}, makeContext(injected));
-      expect(injected.execute.mock.calls[1][0]).toBe('python -m unittest discover');
+      expect(injected.execute.mock.calls[1][0]).toBe('python3 -m unittest discover');
     });
 
     it('still reports "could not detect" when no manifest and no Python test files exist', async () => {
@@ -330,7 +389,7 @@ describe('shell tool runtime resolution', () => {
     // the check that can run is the last step.
     it('in a TypeScript project with no tests, says the compiler check is the last step', async () => {
       (workspace.findFiles as ReturnType<typeof vi.fn>).mockImplementation(async (glob: string) =>
-        /\{ts,tsx\}/.test(glob) || glob === 'node_modules/typescript/package.json'
+        /\{ts,tsx\}/.test(String(glob)) || String(glob) === 'node_modules/typescript/package.json'
           ? [{ fsPath: '/mock/src/a.ts' }]
           : [],
       );
@@ -473,43 +532,6 @@ describe('shell tool runtime resolution', () => {
       const out = await runCommand({ command: 'npx eslint calculator.py' }, makeContext(injected));
       expect(out).toContain('ESLint only lints');
       expect(injected.execute).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('commandFilter', () => {
-    it('rejects commands that fail the filter', async () => {
-      const injected = new ShellSessionStub();
-      const ctx: ToolExecutorContext = {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        toolRuntime: { getShellSession: () => injected, symbolGraph: null, dispose: vi.fn() } as any,
-        commandFilter: (cmd) => cmd.startsWith('cat '), // Only allow cat
-      };
-      const result = await runCommand({ command: 'rm -rf /' }, ctx);
-      expect(result).toContain('Command rejected');
-      expect(injected.execute).not.toHaveBeenCalled();
-    });
-
-    it('allows commands that pass the filter', async () => {
-      const injected = new ShellSessionStub();
-      const ctx: ToolExecutorContext = {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        toolRuntime: { getShellSession: () => injected, symbolGraph: null, dispose: vi.fn() } as any,
-        commandFilter: (cmd) => cmd.startsWith('cat '),
-      };
-      await runCommand({ command: 'cat file.txt' }, ctx);
-      expect(injected.execute).toHaveBeenCalledTimes(1);
-    });
-
-    it('does not apply filter to background status checks', async () => {
-      const injected = new ShellSessionStub();
-      const ctx: ToolExecutorContext = {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        toolRuntime: { getShellSession: () => injected, symbolGraph: null, dispose: vi.fn() } as any,
-        commandFilter: () => false, // Reject everything
-      };
-      // command_id lookups should still work even with a restrictive filter
-      const result = await runCommand({ command_id: 'bg-1' }, ctx);
-      expect(result).toContain('Background command finished');
     });
   });
 });

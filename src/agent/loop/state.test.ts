@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { LOCAL_CONTEXT_CAP } from '../../config/constants.js';
 import { initLoopState, DEFAULT_MAX_ITERATIONS } from './state.js';
+import { getConfig } from '../../config/settings.js';
 import type { AgentOptions } from '../loop.js';
 import type { ChatMessage } from '../../ollama/types.js';
 import type { LoopState } from './state.js';
@@ -110,6 +111,12 @@ describe('initLoopState', () => {
       // they're changing behavior for the edge case.
       const state = initLoopState([], { maxIterations: 0 });
       expect(state.maxIterations).toBe(DEFAULT_MAX_ITERATIONS);
+    });
+
+    it('skipScratchCleanup turns scratch cleanup off even when the setting is on (#541)', () => {
+      const config = { ...getConfig(), scratchCleanupEnabled: true, agentMode: 'autonomous' } as AgentOptions['config'];
+      expect(initLoopState([], { config }).scratch?.enabled).toBe(true);
+      expect(initLoopState([], { config, skipScratchCleanup: true }).scratch?.enabled).toBe(false);
     });
   });
 

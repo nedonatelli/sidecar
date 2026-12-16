@@ -114,6 +114,8 @@ export class ChatState {
   notebookModeActive = false;
   notebookRequireCitations: 'strict' | 'advisory' | 'off' = 'strict';
   private pendingConfirms = new Map<string, (choice: string | undefined) => void>();
+  /** The card message each pending confirm or clarify posted, replayed to a rebuilt view (#563). */
+  private pendingCards = new Map<string, ExtensionMessage>();
   /** The buttons each pending confirm card offers; clarify cards have none. */
   private pendingConfirmActions = new Map<string, string[]>();
 
@@ -229,12 +231,29 @@ export class ChatState {
       content: serializeContent(m.content),
     }));
     this.context.workspaceState.update('sidecar.chatHistory', serializable);
+    // Beside the history, so the next autosave after a window reload updates
+    // this session instead of saving a duplicate (#563).
+    this.context.workspaceState.update('sidecar.chatSessionId', this.currentSessionId);
   }
 
   loadHistory(): ChatMessage[] {
     const messages = this.context.workspaceState.get<ChatMessage[]>('sidecar.chatHistory', []);
+    // Only restore an id while the conversation it belongs to is restored too.
+    if (messages.length > 0 && this.currentSessionId === null) {
+      this.currentSessionId = this.context.workspaceState.get<string | null>('sidecar.chatSessionId', null);
+    }
     // Filter out stale placeholder entries from pre-v0.11.0 history
     return messages.filter((m) => m.content !== '[message with images]');
+  }
+
+  /**
+   * Re-post what a running loop shows, for a chat view rebuilt mid-run: the
+   * busy state (so Stop works) and every open approval or question card. The
+   * run otherwise waited on an approval nobody could see (#563).
+   */
+  replayRunState(): void {
+    if (this.abortController) this.postMessage({ command: 'setLoading', isLoading: true });
+    for (const card of this.pendingCards.values()) this.postMessage(card);
   }
 
   abort(): void {
@@ -282,13 +301,15 @@ export class ChatState {
     return new Promise((resolve) => {
       this.pendingConfirms.set(id, resolve);
       this.pendingConfirmActions.set(id, actions);
-      this.postMessage({
+      const card: ExtensionMessage = {
         command: 'confirm',
         content: message,
         confirmId: id,
         confirmActions: actions,
         diffBlock: options?.diffBlock,
-      });
+      };
+      this.pendingCards.set(id, card);
+      this.postMessage(card);
     });
   }
 
@@ -297,6 +318,7 @@ export class ChatState {
     if (resolve) {
       this.pendingConfirms.delete(id);
       this.pendingConfirmActions.delete(id);
+      this.pendingCards.delete(id);
       resolve(choice);
     }
   }
@@ -312,6 +334,7 @@ export class ChatState {
     }
     this.pendingConfirms.clear();
     this.pendingConfirmActions.clear();
+    this.pendingCards.clear();
   }
 
   /**
@@ -337,13 +360,15 @@ export class ChatState {
     const id = `clarify_${++this.confirmCounter}`;
     return new Promise((resolve) => {
       this.pendingConfirms.set(id, resolve);
-      this.postMessage({
+      const card: ExtensionMessage = {
         command: 'clarify',
         content: question,
         clarifyId: id,
         clarifyOptions: options,
         clarifyAllowCustom: allowCustom,
-      });
+      };
+      this.pendingCards.set(id, card);
+      this.postMessage(card);
     });
   }
 
@@ -351,6 +376,7 @@ export class ChatState {
     const resolve = this.pendingConfirms.get(id);
     if (resolve) {
       this.pendingConfirms.delete(id);
+      this.pendingCards.delete(id);
       resolve(choice);
     }
   }
@@ -382,28 +408,28 @@ export class ChatState {
 
   /**
    * Trim in-memory history when it exceeds size bounds.
-   * Drops oldest message pairs (preserving user/assistant pairing)
-   * until both message count and character size are within limits.
+   * Drops the oldest messages until both message count and character size
+   * are within limits, then starts the history at a user turn. Never cuts
+   * into the newest turn: a single run longer than the limits is kept whole.
    */
   trimHistory(): void {
-    // Trim by message count
-    while (this.messages.length > MAX_HISTORY_MESSAGES) {
-      this.messages.shift();
+    if (this.messages.length === 0) return;
+    let lastStart = this.messages.length - 1;
+    while (lastStart >= 0 && !isTurnStart(this.messages[lastStart])) lastStart--;
+    // Trim by message count, then by total character size.
+    let cut = Math.max(0, this.messages.length - MAX_HISTORY_MESSAGES);
+    let totalChars = this.messages.slice(cut).reduce((sum, m) => sum + historyLength(m.content), 0);
+    while (totalChars > MAX_HISTORY_CHARS && this.messages.length - cut > 2) {
+      totalChars -= historyLength(this.messages[cut++].content);
     }
-
-    // Trim by total character size
-    let totalChars = this.messages.reduce((sum, m) => sum + historyLength(m.content), 0);
-    while (totalChars > MAX_HISTORY_CHARS && this.messages.length > 2) {
-      const removed = this.messages.shift()!;
-      totalChars -= historyLength(removed.content);
-    }
-
     // Start at a user turn. Cutting one message at a time could leave a
     // tool_result whose tool_use was dropped at the front; OpenAI-compatible
     // APIs reject that orphan with a 400 on every later turn.
-    while (this.messages.length > 1 && !isTurnStart(this.messages[0])) {
-      this.messages.shift();
-    }
+    while (cut < this.messages.length - 1 && !isTurnStart(this.messages[cut])) cut++;
+    // One prompt followed by 100+ tool rounds has no turn start after the cut:
+    // keep that run from its prompt instead of reducing it to its last message.
+    if (lastStart >= 0 && !isTurnStart(this.messages[cut])) cut = lastStart;
+    this.messages.splice(0, cut);
   }
 
   /** Monotonically increasing generation counter, bumped on each clearChat. */
@@ -427,8 +453,19 @@ export class ChatState {
     this.pendingFacetReview = null;
   }
 
-  clearChat(): void {
-    this.autoSave();
+  /**
+   * The session store deleted `id`. When it is the open conversation, clear it
+   * without saving: the next autosave used to save it again under a new id, so
+   * the deleted session came back (#563).
+   */
+  sessionDeleted(id: string): void {
+    if (id !== this.currentSessionId) return;
+    this.currentSessionId = null;
+    this.clearChat({ save: false });
+  }
+
+  clearChat(opts: { save?: boolean } = {}): void {
+    if (opts.save !== false) this.autoSave();
     // Abort any in-flight agent loop so its post-loop code doesn't
     // overwrite the cleared messages with old conversation history.
     this.abort();

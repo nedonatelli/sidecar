@@ -239,3 +239,72 @@ describe('SessionManager', () => {
     expect(child.branchPoint).toBeUndefined();
   });
 });
+
+// #563: every autosave rewrote one array holding every session. Each session
+// now has its own key; the old array is migrated once.
+describe('SessionManager storage per session', () => {
+  it('an update writes that session and the index, not the others', () => {
+    const memento = createMockMemento();
+    const manager = new SessionManager(memento);
+    const a = manager.save('a', [{ role: 'user', content: 'one' }]);
+    manager.save('b', [{ role: 'user', content: 'two' }]);
+    vi.mocked(memento.update).mockClear();
+
+    manager.update(a.id, [{ role: 'user', content: 'one, edited' }]);
+
+    const keys = vi.mocked(memento.update).mock.calls.map(([k]) => k);
+    expect(keys.sort()).toEqual([`sidecar.session.${a.id}`, 'sidecar.sessionIndex'].sort());
+    expect(manager.load(a.id)?.messages).toEqual([{ role: 'user', content: 'one, edited' }]);
+  });
+
+  it('migrates the old single array once, then removes it', () => {
+    const memento = createMockMemento();
+    const legacy = [
+      { id: 'old1', name: 'first', messages: [{ role: 'user', content: 'hi' }], createdAt: 1, updatedAt: 2 },
+      {
+        id: 'old2',
+        name: 'branch',
+        messages: [{ role: 'user', content: 'yo' }],
+        createdAt: 3,
+        updatedAt: 4,
+        parentId: 'old1',
+        branchPoint: 1,
+      },
+    ];
+    void memento.update('sidecar.sessions', legacy);
+
+    const manager = new SessionManager(memento);
+
+    expect(manager.list()).toEqual(legacy);
+    expect(memento.get('sidecar.sessions')).toBeUndefined();
+    expect(memento.get('sidecar.session.old1')).toEqual([{ role: 'user', content: 'hi' }]);
+    // A second manager (the Sessions view's) finds nothing left to migrate.
+    expect(new SessionManager(memento).list()).toEqual(legacy);
+  });
+
+  it('keeps an index a second window already migrated, adding only what it lacks', () => {
+    const memento = createMockMemento();
+    const manager = new SessionManager(memento);
+    const kept = manager.save('kept', [{ role: 'user', content: 'k' }]);
+    void memento.update('sidecar.sessions', [
+      { id: kept.id, name: 'stale copy', messages: [], createdAt: 0, updatedAt: 0 },
+      { id: 'late', name: 'late', messages: [{ role: 'user', content: 'l' }], createdAt: 5, updatedAt: 5 },
+    ]);
+
+    const again = new SessionManager(memento);
+
+    expect(again.list().map((s) => [s.id, s.name])).toEqual([
+      [kept.id, 'kept'],
+      ['late', 'late'],
+    ]);
+  });
+
+  it('delete removes the session key', () => {
+    const memento = createMockMemento();
+    const manager = new SessionManager(memento);
+    const s = manager.save('x', [{ role: 'user', content: 'x' }]);
+    manager.delete(s.id);
+    expect(memento.get(`sidecar.session.${s.id}`)).toBeUndefined();
+    expect(manager.list()).toEqual([]);
+  });
+});

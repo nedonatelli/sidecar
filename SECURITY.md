@@ -34,8 +34,8 @@ Only the latest released version on the VS Code Marketplace receives security pa
 
 | Version           | Supported |
 | ----------------- | --------- |
-| 0.135.x (current) | ✅        |
-| < 0.135           | ❌        |
+| 0.138.x (current) | ✅        |
+| < 0.138           | ❌        |
 
 ## Threat model — what SideCar defends
 

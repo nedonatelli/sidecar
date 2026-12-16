@@ -13,6 +13,7 @@ import { logger } from '../../system/logger.js';
 import { SideCarClient } from '../../ollama/client.js';
 import { getConfig } from '../../config/settings.js';
 import { lookupDraftModel } from '../../config/constants.js';
+import { isSensitiveFile } from '../../agent/tools/shared.js';
 import {
   PredictiveContext,
   MIN_PREFIX_LENGTH,
@@ -130,6 +131,11 @@ export class SideCarCompletionProvider implements InlineCompletionItemProvider {
     context: InlineCompletionContext,
     token: CancellationToken,
   ): Promise<InlineCompletionItem[]> {
+    // The provider is registered for every file, and each request sends the
+    // text around the cursor to the model. A credential file (.env, a key) is
+    // kept out of every other context path, so it gets no completions either.
+    if (isSensitiveFile(document.fileName)) return [];
+
     // True timer-based debounce: wait debounceMs of silence before hitting the
     // model. VS Code cancels the token on each cursor move / new keystroke, which
     // clears the timer — so only the final keystroke in a burst ever fires.

@@ -37,10 +37,18 @@ the lift.
   `scaffold-on`.
 
 > The zero-token **deterministic control** (cycle detection, burst cap,
-> write/rewrite-thrash defenses, syntax-gate detection) is not config-gated and
-> runs in **both** arms. The ablation isolates the _verification_ scaffolding —
-> the part that spends tokens — holding the free control flow constant. State
-> this with any reported number.
+> write/rewrite-thrash defenses, syntax-gate detection) is not an arm override,
+> so **both** arms share it. The ablation isolates the _verification_
+> scaffolding — the part that spends tokens — holding the free control flow
+> constant.
+>
+> Shared doesn't mean on. `SIDECAR_DISABLE_CYCLE_DETECTION=true` turns off
+> cycle detection **and the burst cap**, and `SIDECAR_DISABLE_CIRCUIT_BREAKER=true`
+> turns off the circuit breaker, in both arms. The SWE cell runners used for the
+> canaries set both, so those numbers describe a loop with none of the three.
+> Each run's `run.manifest.json` records them as `cycleDetectionDisabled`,
+> `burstCapDisabled` and `circuitBreakerDisabled`. State them with any reported
+> number (#365).
 
 ## Run protocol
 

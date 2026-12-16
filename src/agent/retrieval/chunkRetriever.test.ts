@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { ChunkRetriever } from './chunkRetriever.js';
+import { ChunkRetriever, CHUNK_RESYNC_INTERVAL_MS } from './chunkRetriever.js';
 
 vi.mock('vscode', async () => {
   const mock = await import('../../__mocks__/vscode.js');
@@ -148,14 +148,48 @@ describe('ChunkRetriever', () => {
       return Buffer.from(docReads++ === 0 ? 'Original content here.' : 'Updated content — now different, new hash.');
     }) as never);
 
+    let now = 1_000_000;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
     const retriever = new ChunkRetriever(ei as never);
     await retriever.retrieve('content', 5);
     const callsAfterFirst = ei.embed.mock.calls.length;
 
-    // Second retrieve: different content → re-embed (query + at least 1 chunk embed).
+    // Second retrieve after the re-sync interval: different content → re-embed
+    // (query + at least 1 chunk embed).
+    now += CHUNK_RESYNC_INTERVAL_MS;
     await retriever.retrieve('content', 5);
     const additionalCalls = ei.embed.mock.calls.length - callsAfterFirst;
     expect(additionalCalls).toBeGreaterThan(1);
+    clock.mockRestore();
+  });
+
+  // #559: every turn built a new retriever and re-synced, re-reading and
+  // re-embedding the whole prose corpus.
+  it('does not re-read the corpus on a query inside the re-sync interval', async () => {
+    const ei = makeEmbeddingIndex();
+    vi.spyOn(workspace, 'findFiles').mockResolvedValue([fakeUri('/mock-workspace/doc.md')]);
+    const read = vi.spyOn(workspace.fs, 'readFile').mockImplementation((async (uri: { fsPath: string }) => {
+      if (uri.fsPath.endsWith('.sidecarignore')) throw new Error('ENOENT');
+      return Buffer.from('Some prose content.');
+    }) as never);
+    const retriever = ChunkRetriever.for(ei as never);
+    await retriever.retrieve('prose', 5);
+    const reads = read.mock.calls.length;
+    await ChunkRetriever.for(ei as never).retrieve('prose', 5);
+    expect(read.mock.calls.length).toBe(reads);
+    expect(ChunkRetriever.for(ei as never)).toBe(retriever);
+  });
+
+  it('skips a prose file over 100 KB without reading it', async () => {
+    const ei = makeEmbeddingIndex();
+    vi.spyOn(workspace, 'findFiles').mockResolvedValue([fakeUri('/mock-workspace/logs/run.txt')]);
+    vi.spyOn(workspace.fs, 'stat').mockResolvedValue({ size: 200 * 1024 * 1024 } as never);
+    const read = vi.spyOn(workspace.fs, 'readFile').mockImplementation((async (uri: { fsPath: string }) => {
+      if (uri.fsPath.endsWith('.sidecarignore')) throw new Error('ENOENT');
+      return Buffer.from('huge');
+    }) as never);
+    await new ChunkRetriever(ei as never).retrieve('anything', 5);
+    expect(read.mock.calls.some(([u]) => (u as { fsPath: string }).fsPath.endsWith('run.txt'))).toBe(false);
   });
 
   it('skips unreadable files gracefully', async () => {

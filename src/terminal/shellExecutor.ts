@@ -75,7 +75,10 @@ export class CompositeShellExecutor implements IShellExecutor {
     if (this.opts.terminalEnabled) {
       let terminalResult: ShellResult | null = null;
       try {
-        terminalResult = await this.terminal.execute(command, options ?? {});
+        terminalResult = await this.terminal.execute(command, {
+          maxOutput: this.session.maxOutputSize,
+          ...options,
+        });
       } catch (err) {
         if (!this.opts.fallbackToChildProcess) throw err;
         // Fall through to session

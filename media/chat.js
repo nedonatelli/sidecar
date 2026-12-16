@@ -205,6 +205,15 @@
   // it, so the labels have to be safe already: 'strict' sanitizes them and
   // turns off click handlers. sanitizeSvg keeps only fragment links anyway.
   const MERMAID_SECURITY = 'strict';
+  // Mermaid 12 re-lays out and recolors flowcharts, state and class diagrams
+  // by default; these keep the look diagrams had under mermaid 11.
+  const MERMAID_CONFIG = {
+    startOnLoad: false,
+    theme: 'dark',
+    layout: 'dagre',
+    look: 'classic',
+    securityLevel: MERMAID_SECURITY,
+  };
 
   function loadMermaid() {
     if (mermaidReady) return mermaidReady;
@@ -213,7 +222,7 @@
       const unwrap = (m) => (m && m.default && typeof m.default.initialize === 'function' ? m.default : m);
       if (window.mermaid) {
         const m = unwrap(window.mermaid);
-        m.initialize({ startOnLoad: false, theme: 'dark', securityLevel: MERMAID_SECURITY });
+        m.initialize(MERMAID_CONFIG);
         resolve(m);
         return;
       }
@@ -231,7 +240,7 @@
         console.log('[SideCar] Mermaid loaded, initializing...');
         try {
           const m = unwrap(window.mermaid);
-          m.initialize({ startOnLoad: false, theme: 'dark', securityLevel: MERMAID_SECURITY });
+          m.initialize(MERMAID_CONFIG);
           console.log('[SideCar] Mermaid initialized successfully');
           resolve(m);
         } catch (initErr) {
@@ -1147,6 +1156,23 @@
 
   document.getElementById('compact-btn').addEventListener('click', () => {
     vscode.postMessage({ command: 'compactContext' });
+  });
+
+  // --- Thinking switch (header, Ollama only) ---
+  // Pressed = thinking on = `sidecar.ollama.disableThinking` false. The
+  // extension owns the value: it sends `thinkingState` at load, on a backend
+  // switch and whenever the setting changes (settings UI, another window).
+  const thinkingBtn = document.getElementById('thinking-btn');
+  function applyThinkingState(supported, enabled) {
+    thinkingBtn.classList.toggle('hidden', !supported);
+    thinkingBtn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+  }
+  thinkingBtn.addEventListener('click', () => {
+    const enabled = thinkingBtn.getAttribute('aria-pressed') !== 'true';
+    // Flip at once; the setting's change event confirms it, and a failed
+    // write sends the old state back.
+    applyThinkingState(true, enabled);
+    vscode.postMessage({ command: 'setThinking', thinkingEnabled: enabled });
   });
 
   // --- Settings menu (☰ menu button in the header) ---
@@ -4688,6 +4714,10 @@
         if (settingsMenu && !settingsMenu.classList.contains('hidden')) {
           renderBackendProfiles();
         }
+        break;
+
+      case 'thinkingState':
+        applyThinkingState(event.data.thinkingSupported === true, event.data.thinkingEnabled !== false);
         break;
 
       case 'indexingStatus':

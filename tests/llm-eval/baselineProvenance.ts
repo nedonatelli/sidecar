@@ -1,10 +1,52 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { describeScaffold, type ScaffoldDescriptor } from '../../src/agent/scaffoldVersion.js';
-import { hasProblematicThinking } from '../../src/config/modelAgentBehavior.js';
 import { DEFAULT_MAX_ITERATIONS } from '../../src/agent/loop/state.js';
 import { resolveModelCapability } from '../../src/ollama/modelCapability.js';
 import { resolveScaffoldingProfile, type ScaffoldingOverrides } from '../../src/agent/scaffoldingProfile.js';
+import { ollamaNumCtxOverride } from '../../src/ollama/ollamaBackend.js';
+
+/**
+ * The run-level switches that change what the model sees, outside the scaffold
+ * descriptor: the context window, and the eval harness's surface switches
+ * (agentHarness.ts). Two runs that differ in any of them are measuring
+ * different things, and their differences are not model regressions.
+ */
+export interface EvalSurface {
+  /** Explicit context window (`ollamaNumCtx` setting, then SIDECAR_OLLAMA_NUM_CTX); null = the model's default. */
+  numCtx: number | null;
+  /** SIDECAR_EVAL_SYSTEM_PROMPT: full | minimal | none. */
+  systemPrompt: string;
+  /** SIDECAR_EVAL_TOOL_TIER: full | read. */
+  toolTier: string;
+  /** SIDECAR_EVAL_RAG_ORIENTATION (+ SIDECAR_EVAL_RAG_TOPK): 'off', or the raw setting. */
+  ragOrientation: string;
+  /** SIDECAR_EVAL_INJECT_CONTEXT: characters of injected context, 0 = off. */
+  injectContext: number;
+}
+
+/** What a baseline recorded before EvalSurface existed was run under: no eval script set any of these. */
+export const DEFAULT_EVAL_SURFACE: EvalSurface = {
+  numCtx: null,
+  systemPrompt: 'full',
+  toolTier: 'full',
+  ragOrientation: 'off',
+  injectContext: 0,
+};
+
+/** Read the surface the current process runs with, by the same rules the harness and backend apply. */
+export function currentEvalSurface(runConfig: Record<string, unknown>): EvalSurface {
+  const env = process.env;
+  const rag = env.SIDECAR_EVAL_RAG_ORIENTATION;
+  const topK = env.SIDECAR_EVAL_RAG_TOPK;
+  return {
+    numCtx: ollamaNumCtxOverride(runConfig.ollamaNumCtx as number | null | undefined),
+    systemPrompt: env.SIDECAR_EVAL_SYSTEM_PROMPT || 'full',
+    toolTier: env.SIDECAR_EVAL_TOOL_TIER || 'full',
+    ragOrientation: !rag || rag === '0' ? 'off' : topK ? `${rag} topK=${topK}` : rag,
+    injectContext: Number(env.SIDECAR_EVAL_INJECT_CONTEXT ?? '0') || 0,
+  };
+}
 
 /**
  * The conditions a recorded baseline was measured under.
@@ -38,6 +80,8 @@ export interface BaselineProvenance {
    * resolved settings and any env override — is what this has to capture.
    */
   scaffold: ScaffoldDescriptor;
+  /** Context window and eval surface switches. Absent in older baselines, which ran under DEFAULT_EVAL_SURFACE. */
+  surface?: EvalSurface;
 }
 
 export type Comparability = { comparable: true } | { comparable: false; divergences: string[] };
@@ -57,17 +101,17 @@ function readExtensionVersion(): string {
  * snapshot built from the top layer would report every underlying flag at a
  * default the run never used.
  *
- * `thinkingEnabled` reads the same field the Ollama backend reads, plus the
- * per-model suppression the agent loop applies — describing what the run DID,
- * not what was requested.
+ * `thinkingEnabled` reads the same field the Ollama backend reads, so it
+ * describes what the run DID, not what was requested.
  */
 export function currentProvenance(model: string, runConfig: Record<string, unknown>): BaselineProvenance {
   return {
     model,
     extensionVersion: readExtensionVersion(),
-    thinkingEnabled: runConfig.ollamaDisableThinking !== true && !hasProblematicThinking(model),
+    thinkingEnabled: runConfig.ollamaDisableThinking !== true,
     maxIterations: harnessMaxIterations(model, runConfig),
     scaffold: describeScaffold(runConfig),
+    surface: currentEvalSurface(runConfig),
   };
 }
 
@@ -133,6 +177,11 @@ export function compareProvenance(
     divergences.push(
       `scaffold major version: recorded ${recorded.scaffold.version}, current ${current.scaffold.version}`,
     );
+  }
+  const was = recorded.surface ?? DEFAULT_EVAL_SURFACE;
+  const now = current.surface ?? DEFAULT_EVAL_SURFACE;
+  for (const k of Object.keys(DEFAULT_EVAL_SURFACE) as (keyof EvalSurface)[]) {
+    if (was[k] !== now[k]) divergences.push(`${k}: recorded ${String(was[k])}, current ${String(now[k])}`);
   }
   const drift = featureDrift(recorded.scaffold, current.scaffold);
   if (drift.length > 0) {

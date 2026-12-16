@@ -61,7 +61,8 @@ function armReport(arm: ArmName, tasks: SweTask[], predictions: SwePrediction[],
   const ids = tasks.map((t) => t.instance_id);
   const resolvedIds = ids.filter((id) => resolved.has(id));
   const mean = (xs: number[]): number => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
-  const meanDurationMs = mean(scored.map((p) => p.durationMs));
+  // The agent's time: setup (index build, venv) lands on one arm (#573).
+  const meanDurationMs = mean(scored.map((p) => p.durationMs - (p.setupMs ?? 0)));
   const meanTurns = mean(scored.map((p) => p.turns ?? 0));
   const meanScaffoldInterventions = mean(scored.map((p) => p.scaffoldInterventions ?? 0));
   // Cost (#261): only runs that carry a price. Older meta files and local
@@ -108,7 +109,14 @@ export function computeAblation(
       const b = offById.get(id);
       return (a !== undefined && isInfraFailure(a)) || (b !== undefined && isInfraFailure(b));
     });
-  const excluded = new Set(infraExcludedIds);
+  // A task with no row in one arm (a prepStop break, a killed run, a cell cut
+  // between its arms) was scored as unresolved there, so a task cut between its
+  // two arms counted as rescued or regressed (#573). Only tasks both arms ran
+  // are compared; the rest are reported.
+  const unpairedIds = tasks
+    .map((t) => t.instance_id)
+    .filter((id) => !infraExcludedIds.includes(id) && (!onById.has(id) || !offById.has(id)));
+  const excluded = new Set([...infraExcludedIds, ...unpairedIds]);
   const keptTasks = tasks.filter((t) => !excluded.has(t.instance_id));
 
   const on = armReport('scaffold-on', keptTasks, predictions, resolvedOn);
@@ -136,6 +144,7 @@ export function computeAblation(
     regressedIds,
     latencyDeltaMs: on.meanDurationMs - off.meanDurationMs,
     infraExcludedIds,
+    unpairedIds,
     significance: {
       rescued,
       regressed,

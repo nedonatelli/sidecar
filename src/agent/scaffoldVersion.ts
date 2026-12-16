@@ -80,6 +80,231 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **8.1.0** (2026-12) — run-status notes (#631), behind
+ *   `sidecar.scaffolding.runStatusNotes` (default OFF; descriptor feature
+ *   `runStatusNotes`). When on, the loop appends one line to a turn's last tool
+ *   result saying how many iterations (and, with `AgentOptions.deadlineAt`,
+ *   how much time) the run has left: when a quarter of the iterations remain,
+ *   at 10 left, at a quarter of the time and at 5 minutes, each once. Logged as
+ *   nudge `run-status`. The SWE driver sets `deadlineAt` from its per-task
+ *   timer, and `SIDECAR_SWE_RUN_STATUS=1|0` forces it on or off in every arm
+ *   (manifest `runStatus`). MINOR: a new mechanism behind a default-off flag;
+ *   runs with it off are comparable with 8.0.0.
+ * - **8.0.0** (2026-12) — budget enforcement is separate from cycle detection,
+ *   and a spent tool is withdrawn (#510). A tool refused 3 times for its spent
+ *   budget is taken out of the catalog (`LoopState.withdrawnTools`; text-form
+ *   calls to it are still parsed and refused), and the run stops only when a
+ *   turn of nothing but refused calls reaches a withdrawn tool's 4th refusal
+ *   (#268's stop came at the 3rd). That stop now runs with
+ *   SIDECAR_DISABLE_CYCLE_DETECTION set, as in every SWE cell, where before
+ *   nothing enforced a spent budget. MAJOR: SWE results with cycle detection
+ *   off are not comparable across it. Lite-300 (seed 11): the old stop
+ *   point is reached in 165/290 nemotron-3.5-lightning:30b runs, 56 qwen3.5:9b,
+ *   85 bonsai-2:4b; at most 10 resolved runs edited after it.
+ * - **7.0.63** (2026-12) — run endings (#561, #567): a Stop during a gate's
+ *   check ends the run aborted, not natural; a run that ends on a backend
+ *   error cleans up its scratch; sub-agents inherit the scratch-cleanup
+ *   options; a steer reaches the gates' and scratch cleanup's copy of the
+ *   request; `@no-plan` is read from the run's request, not the newest user
+ *   message; the failure bucket and suggestions count this run's calls only;
+ *   post-tool compression keeps the measured token anchor. PATCH. Canary:
+ *   post-tool compression fired in 227 of 5,069 recorded runs (109 of 303 on
+ *   gemma4:26b-a4b); the other triggers are rare or cannot fire in evals.
+ * - **7.0.62** (2026-12) — context window (#558): for Ollama the chat budget
+ *   is the num_ctx the request sends (OllamaBackend.contextWindow), on any
+ *   host, and `contextLimit` can only lower it; every OpenAI-wire provider
+ *   but api.openai.com and Gemini is asked for the model's window through its
+ *   own models URL, cached. PATCH. No eval: evals do not size their budget
+ *   through getModelContextLength or resolveContextBudget.
+ * - **7.0.61** (2026-12) — retrieval indexes (#559): the embedding and PKI
+ *   caches are restored only when the meta's hash matches its vector file;
+ *   files deleted while closed are dropped from the embedding index at
+ *   startup; one ChunkRetriever per embedding index, re-synced at most once a
+ *   minute, skipping prose files over 100 KB; PDF passages keep their text in
+ *   reference mode. PATCH. No eval: SWE runs build their index in memory with
+ *   their own cache and index no PDFs; the agent eval does not run the
+ *   prose-chunk retriever.
+ * - **7.0.60** (2026-12) — stores and parsers (#568): remembered
+ *   instructions and pins are changed by re-reading the file under a lock
+ *   shared across windows, and one durable store serves a window; a
+ *   cancelled turn's issue fetch is not cached, and a network failure is
+ *   kept 60 s instead of 5 min; conflict markers must be exactly seven
+ *   characters. PATCH. No eval: evals start with no remembered instructions,
+ *   pins or issue trackers, and do not parse conflicts.
+ * - **7.0.59** (2026-12) — shell output and encodings (#565, #567): the VS
+ *   Code terminal path caps captured output like ShellSession (shared
+ *   CappedOutput); background commands start in the foreground shell's
+ *   current directory; shell output is decoded as UTF-8 across reads;
+ *   UTF-16 files with a BOM are read and written as UTF-16; the thinking log
+ *   is appended once per turn. PATCH. No eval: SWE runs use ShellSession,
+ *   whose cap is unchanged, run no background commands, and rarely print a
+ *   character split across reads.
+ * - **7.0.58** (2026-12) — tool correctness (#562, #565): file paths refuse
+ *   only a segment that is a parent reference (`[...slug]` routes pass;
+ *   `.. ` and `...` segments are refused); run_tests detects the runner in
+ *   the run's own tree; git calls can be cancelled, push and pull time out
+ *   and never wait on a credential prompt, large diffs truncate instead of
+ *   failing, git_pull uses the upstream on both paths, git_log keeps one
+ *   clamp (1-200) and git_search_history clamps max_results to 1-100. PATCH.
+ *   No eval: SWE runs' paths have no `..` inside a name, their override and
+ *   mock root are one directory, and they do not pull or page git_log.
+ * - **7.0.57** (2026-12) — in a run with its own tree (fork, facet, arena,
+ *   shadow) audit mode no longer buffers writes, and the post-write security
+ *   scan reads the file as written there rather than the main tree's copy
+ *   (#560). PATCH. No eval: evals run in the main tree, where the scanned
+ *   content is the same file.
+ * - **7.0.56** (2026-12) — regression guards: the "giving up" notice fires
+ *   once the attempt budget is spent, and the built-in `no-new-todos` guard
+ *   reads added lines only (not the `+++` path header) and includes new files
+ *   (#580). PATCH. No eval: no eval configures a regression guard.
+ * - **7.0.55** (2026-12) — scratch cleanup keeps a created file that defines
+ *   tests when it sits below the root or, at the root, beside what it names
+ *   (`test_app.py` next to `app.py` or `app/`) (#541). PATCH. The broad rule's
+ *   canary kept 53 files vs 26 with resolve 13 = 13, but 31 of 32 were root
+ *   self-checks; this rule keeps none of the 129 recorded trigger files.
+ * - **7.0.54** (2026-12) — edit_file's Python column-0 re-indent (ML-41)
+ *   applies only when every search line is indented and the replacement
+ *   starts at column 0; a match inside a line's indentation counts as a line
+ *   start (#571). PATCH. Canary (81 trigger tasks, 8 models): triggered-edit
+ *   errors 65/123 vs 69/122 (NULL), resolve 12 = 12 with no discordant pairs.
+ * - **7.0.53** (2026-12) — read_file treats a repository's git config
+ *   (`.git/config`, `.git/modules/<name>/config`) as a credential file and
+ *   refuses it. PATCH. No recorded Lite-300 or canary run read it.
+ * - **7.0.52** (2026-12) — scratch cleanup is off in a shadow run, where a
+ *   moved file left the diff and was deleted with the worktree; the end-of-run
+ *   note says how to restore a moved file (#541). PATCH. SWE runs don't use
+ *   shadows, so evals are unaffected.
+ * - **7.0.51** (2026-11) — a shell search splits on `|`, `;` and `&&` only
+ *   outside quotes, so `grep -E "a|b"` spends grep's budget, not
+ *   run_command's; `2>file`, `&>file` and `>>file` count as writes (#425).
+ *   PATCH. 572 Lite-300 runs reclassify 2,902 calls; canary (134 budget-hit
+ *   tasks, 6 models): runs refused by run_command 69→55 (19-5 paired).
+ * - **7.0.50** (2026-11) — a thinking-only turn (no reply, no tool call) whose
+ *   thinking is long (1500+ chars) or holds a code fence is held back from the
+ *   reply while tools are offered, and the model is re-prompted to act, at
+ *   most twice per run (`thinking-only` nudge, #506). PATCH. Canary
+ *   (qwen3.8:27b, the 71 Lite-300 empty-patch tasks): empty 63→27 (36-0
+ *   paired), resolve 1→14 (13-0), timeouts 2→5, wall 818→720 task-min.
+ * - **7.0.49** (2026-11) — the completion gate waives findings it can't
+ *   usefully demand: edits only to scratch-named scripts, and test demands
+ *   once no command can run (`run_command`/`run_tests` spent or not offered);
+ *   waivers are logged as `completion_gate` action `waived` (#505). PATCH.
+ *   Canary (ministral seeds 11+22, gemma4:26b-a4b seed 11): resolve 1=1, 1=1,
+ *   4→3 (the one-task drop traced to volatile output plus one symmetric split
+ *   at a waiver); 26b exhausted 15→0, tool calls −23%, wall 240→181 min.
+ * - **7.0.48** (2026-11) — on Windows/Git Bash the MSYS process-group
+ *   cleanup skips members that started more than a second after a tracked
+ *   shell or background command exited, so a reused group id no longer gets
+ *   an unrelated group killed (#422). PATCH. No recorded run shows a reuse.
+ *   Not canaried.
+ * - **7.0.47** (2026-11) — tool failures that returned as ordinary results
+ *   throw (database, mutation_test, research_*, git_commit with nothing
+ *   staged, git_stash), and get_diagnostics refuses in a shadow or fork run
+ *   whose cwd is not the workspace root (#476). PATCH. None of these tools is
+ *   in the SWE catalog; SWE cwd is the root. Not canaried.
+ * - **7.0.46** (2026-11) — the completion gate gives no credit for a test
+ *   or lint call that never ran (collection crash, background, refused,
+ *   timed out, redirected, no runner); one predicate, `checkDidNotRun`
+ *   (#471, #473). PATCH. Canary 130 runs/arm: resolve 27 = 27, 127/130
+ *   patches identical, `incomplete` 1→11.
+ * - **7.0.45** (2026-11) — scratch cleanup counts a reference only from a
+ *   file that stays (a fixpoint), so a helper only another scratch file
+ *   imports is moved too; `scratchCleanupOnAbort` (set by the SWE harness)
+ *   cleans a timed-out run (#511). PATCH. Lite-300: 8 runs for the fixpoint,
+ *   7 gemma4:31b timeouts with 24 leaked files. Not canaried.
+ * - **7.0.44** (2026-11) — the tool-call re-ask covers Ollama's XML parser
+ *   errors (`XML syntax error…`, `expected element type <function> but have
+ *   <parameter>`) with an XML-specific nudge, and a rejected tool "name" that
+ *   is prose (apostrophes, any length) is recognized and quoted cut to 80
+ *   characters (#501). PATCH: widens two matchers of the existing re-ask.
+ *   Lite-300: 10 runs ended on these messages. Not canaried.
+ * - **7.0.43** (2026-11) — `git_search_history` is bounded: each `git log`
+ *   has a 45 s timeout, takes the run's abort signal and runs with
+ *   GIT_NO_LAZY_FETCH, so a partial clone reports content search unavailable
+ *   instead of downloading its history. A failed search says why; if every
+ *   search failed the tool errors instead of saying "No commits found".
+ *   PATCH. Not canaried: only qwen3-coder calls the tool (0 calls in ~16k
+ *   recorded runs of other models; 3 stalls in qwen's first 25 Lite tasks).
+ * - **7.0.42** (2026-11) — the system prompt names only the tools the session
+ *   offers (`offersTool`; SWE passes its exclusion list). PATCH. Bundle canary:
+ *   e4b `run_tests` calls 31->0; red-check gate 29 firings->0 (it arms only on
+ *   `run_tests`); resolve 13% in both arms.
+ * - **7.0.41** (2026-11) — Ollama's mid-stream "tool 'x' not found" re-asks
+ *   with a `tool-not-offered` nudge instead of ending the run (shares the
+ *   parse-retry limit). PATCH. ministral-3 seed 11: not-found deaths 4->1.
+ * - **7.0.40** (2026-11) — the SWE harness's wrappers resolve tools only from
+ *   the run's catalog (`offeredToolFinder`); hidden `run_tests` / `git_commit`
+ *   stay hidden. PATCH, harness-only. Bundle canary: e4b resolve 13% both arms.
+ * - **7.0.39** (2026-11) — identical tool calls in one response run once
+ *   (`executeToolUses`, fence writes exempt). PATCH. Did not fire in the
+ *   v0.137 bundle canary; e4b resolve 13% in both arms (150 pairs, 3/3).
+ * - **7.0.38** (2026-11) — a `path` carrying the line range or a closing
+ *   quote (`x.py\`,start_line:5`) is repaired before validation, and the
+ *   path-length cap goes 80 → 240 (#509). PATCH: one more deterministic
+ *   input repair. gemma4:31b Lite-300: 25 refused calls in 137 runs; 13
+ *   refusals of a real 103-char Sphinx path across five models. Not canaried.
+ * - **7.0.37** (2026-11) — `pattern` is read as `query` for tools that take a
+ *   `query` and declare no `pattern` (git_search_history; #504). PATCH: one
+ *   entry in the existing param-synonym table. qwen3-coder Lite-300: 8 of 17
+ *   git_search_history calls sent `pattern`, all bounced. Not canaried.
+ * - **7.0.36** (2026-11) — `spawn_agent` and `delegate_task` fail when their
+ *   sub-run did not finish (#475): the loop's termination, now on `onOutcome`'s
+ *   meta, decides, and anything but a natural finish returns an error result
+ *   with the reason and the partial output. PATCH: no mechanism added or
+ *   removed. SWE runs called spawn_agent once in Lite-300 and delegate_task
+ *   never, so SWE results are unaffected.
+ * - **7.0.34** (2026-11) — a run that ends on a thrown error gets
+ *   `termination: 'error'` and the message; its failure bucket is `infra`
+ *   (new), or `malformed-call` / `loop-stopped` when the backend refused the
+ *   model's own output (#271). Infra runs are not evidence for tier learning.
+ *   PATCH: no in-run behavior changes; classification and modelPerformance do.
+ * - **7.0.26** (2026-11) — a missed `edit_file` search that the run's own
+ *   earlier edit replaced says so and shows what that edit wrote
+ *   (`LoopState.appliedEdits`, cleared by `write_file`). PATCH. e4b SWE canary
+ *   (150 pairs): stale-anchor failures 173→40 (15 pairs lower, 5 higher,
+ *   p=0.041), failed edits 655→495 (p=0.34), runs with ≥10 stale failures
+ *   5→0; resolve 13% in both arms, every outcome null.
+ * - **7.0.25** (2026-11) — a failed `grep` is not a proven absence (#474).
+ *   Only exit 1 (or an empty exit 0) counts as absent and is recorded in
+ *   `zeroHitPatterns`; a failed or timed-out relaxed-identifier search or
+ *   literal retry says the answer is unknown and quotes grep's stderr, and
+ *   matches printed before a failure carry a partial-results note. PATCH. Not
+ *   canaried: these paths need grep itself to fail, and recorded runs show
+ *   no reply from them.
+ * - **7.0.24** (2026-11) — a timed-out `run_tests` is an error, not a result;
+ *   shell fixes (Part of #422). The model gets "did not finish, so this
+ *   output is partial" with `is_error`, and the completion gate doesn't count
+ *   the run; `exit code: -1` classifies as a fail. Also: terminal commands run
+ *   one at a time, an unknown terminal exit code is -1, the Git Bash stdin
+ *   guard applies on Windows, and the unittest fallback uses `python3` when
+ *   that's what was found. PATCH. e4b SWE canary (150 pairs): resolve 13% in
+ *   both arms, no discordant pairs; no `run_tests` timed out, so the error
+ *   path wasn't exercised there.
+ * - **7.0.23** (2026-11) — a commit SideCar couldn't check is held for
+ *   approval. The commit review returned "no concerns" when a git call inside
+ *   the repository failed or timed out, so the commit went ahead unchecked; it
+ *   now holds the commit, keeping whatever it found before the failure. PATCH.
+ *   SWE runs make no commits, so eval runs are unaffected.
+ * - **7.0.22** (2026-11) — scratch cleanup moves only scratch this run made,
+ *   by narrower name rules (#418). A file is moved only if this run's file
+ *   tools wrote it or one of its commands names it, never from a test
+ *   directory, and bare root scripts (`conftest.py`, `setup.py`) are kept.
+ *   PATCH. gemma4:31b SWE canary on the #387 tasks: patches carrying scratch
+ *   0/24 → 3/24 (the three test-directory files now kept), resolve 10 vs 11
+ *   (1 discordant pair, traced to volatile tool output).
+ * - **7.0.21** (2026-11) — a link whose target doesn't exist is judged by
+ *   that target. The workspace path check couldn't follow such a link, so it
+ *   judged it as a new file at the link's own path. PATCH. Eval tasks contain
+ *   no such links.
+ * - **7.0.20** (2026-11) — Ollama's `think: false` is sent where Ollama reads
+ *   it; the per-model thinking list is removed (#469). Chat requests put
+ *   `think` inside `options`, which Ollama doesn't read, so neither
+ *   `ollama.disableThinking` nor the problematic-thinking model list ever
+ *   turned thinking off. `think` is now a top-level field, sent only when the
+ *   user turns thinking off (setting or chat header switch), and the list is
+ *   gone. PATCH. The default eval models (gemma4:e4b, gemma4:31b, ministral-3)
+ *   send the same requests; the eval backend's one-shot `complete()` (prompt
+ *   eval, retrieval judge) now really runs thinking-off.
  * - **7.0.19** (2026-11) — image prompts run with their text; autonomy
  *   answers only approvals (#419). A prompt with images ran with empty text,
  *   so retrieval, skill matching and message framing saw nothing; it now runs
@@ -448,7 +673,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '7.0.19';
+export const SCAFFOLD_VERSION = '8.1.0';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */
@@ -461,6 +686,7 @@ export interface ScaffoldConfigLike {
   analyticBoundsGateEnabled?: boolean;
   keepBestRatchetEnabled?: boolean;
   scratchCleanupEnabled?: boolean;
+  runStatusNotesEnabled?: boolean;
   injectionGuardEnabled?: boolean;
   diagnosticsReactiveFixEnabled?: boolean;
 }
@@ -493,6 +719,7 @@ export function describeScaffold(cfg: ScaffoldConfigLike): ScaffoldDescriptor {
       analyticBoundsGate: cfg.analyticBoundsGateEnabled === true,
       keepBestRatchet: cfg.keepBestRatchetEnabled !== false,
       scratchCleanup: cfg.scratchCleanupEnabled !== false,
+      runStatusNotes: cfg.runStatusNotesEnabled === true,
       injectionGuard: cfg.injectionGuardEnabled !== false,
       diagnosticsReactiveFix: cfg.diagnosticsReactiveFixEnabled === true,
     },

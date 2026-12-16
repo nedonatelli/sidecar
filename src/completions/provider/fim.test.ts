@@ -90,12 +90,12 @@ function makeClient(
   } as unknown as SideCarClient;
 }
 
-function makeDocument(content = 'hello world ') {
+function makeDocument(content = 'hello world ', fileName = 'test.ts') {
   const lines = content.split('\n');
   return {
     getText: (_range?: unknown) => content,
     languageId: 'typescript',
-    fileName: 'test.ts',
+    fileName,
     lineCount: lines.length,
     lineAt: (n: number) => ({ range: { end: { line: n, character: lines[n]?.length ?? 0 } } }),
   };
@@ -137,6 +137,25 @@ describe('SideCarCompletionProvider', () => {
     vi.mocked(getConfig).mockReturnValue(baseConfig() as ReturnType<typeof getConfig>);
     vi.mocked(lookupDraftModel).mockReturnValue(undefined);
   });
+
+  // Every request sends the text around the cursor to the model; a credential
+  // file is kept out of every other context path.
+  it.each(['/repo/.env', 'C:\\repo\\.env.local', '/home/u/.ssh/id_rsa', '/repo/certs/server.key'])(
+    'sends nothing from %s',
+    async (fileName) => {
+      const client = makeClient();
+      const provider = new SideCarCompletionProvider(client, 64, 0);
+      const items = await provider.provideInlineCompletionItems(
+        makeDocument('API_KEY=sk-live-abcdef ', fileName) as never,
+        makePosition() as never,
+        makeContext() as never,
+        makeToken() as never,
+      );
+      expect(items).toEqual([]);
+      expect(client.completeFIM).not.toHaveBeenCalled();
+      expect(client.completeWithOverrides).not.toHaveBeenCalled();
+    },
+  );
 
   it('uses a direct FIM call when no draft is configured and no map entry exists', async () => {
     const client = makeClient();

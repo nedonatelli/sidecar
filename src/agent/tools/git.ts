@@ -1,9 +1,9 @@
-import { exec, execFile } from 'child_process';
+import { execFile } from 'child_process';
 import { promisify } from 'util';
 import type { ToolDefinition } from '../../ollama/types.js';
 import { GitCLI } from '../../github/git.js';
 import { GitHubAPI } from '../../github/api.js';
-import { getGitHubToken } from '../../github/auth.js';
+import { getGitHubTokenSilently } from '../../github/auth.js';
 import { fetchRepoVisibility } from '../../github/repoVisibility.js';
 import { canPushDirect, summarizeProtection, formatProtectionMarkdown } from '../../github/branchProtection.js';
 import { resolveRoot, formatToolError, type ToolExecutorContext, type RegisteredTool } from './shared.js';
@@ -13,7 +13,6 @@ import { getDefaultAuditBuffer } from '../audit/auditBuffer.js';
 import { shouldBufferCommits } from './auditHelper.js';
 import { getConfig } from '../../config/settings.js';
 
-const execAsync = promisify(exec);
 const execFileAsync = promisify(execFile);
 
 // Git tools: thin wrappers over GitCLI. Keeping the full family grouped
@@ -45,7 +44,7 @@ export const gitDiffDef: ToolDefinition = {
 
 export async function gitDiffTool(input: Record<string, unknown>, context?: ToolExecutorContext): Promise<string> {
   try {
-    const git = new GitCLI(context?.cwd);
+    const git = new GitCLI(context?.cwd, { signal: context?.signal });
     // Credential files are left out, as grep and read_file leave them out:
     // this tool needs no approval, and its output goes to the model.
     const result = await git.diff(input.ref1 as string | undefined, input.ref2 as string | undefined, {
@@ -80,7 +79,7 @@ export const gitStatusDef: ToolDefinition = {
 
 export async function gitStatus(_input?: Record<string, unknown>, context?: ToolExecutorContext): Promise<string> {
   try {
-    return await new GitCLI(context?.cwd).status();
+    return await new GitCLI(context?.cwd, { signal: context?.signal }).status();
   } catch (err) {
     throw new Error(`git status failed: ${formatToolError(err)}`);
   }
@@ -109,7 +108,7 @@ export const gitStageDef: ToolDefinition = {
 
 export async function gitStage(input: Record<string, unknown>, context?: ToolExecutorContext): Promise<string> {
   try {
-    return await new GitCLI(context?.cwd).stage(input.files as string[] | undefined);
+    return await new GitCLI(context?.cwd, { signal: context?.signal }).stage(input.files as string[] | undefined);
   } catch (err) {
     throw new Error(`git stage failed: ${formatToolError(err)}`);
   }
@@ -152,7 +151,7 @@ export async function gitCommit(input: Record<string, unknown>, context?: ToolEx
       return `Commit queued in audit buffer: ${message.split('\n')[0]} (executes on accept)`;
     }
 
-    return await new GitCLI(context?.cwd).commit(message, extraTrailers);
+    return await new GitCLI(context?.cwd, { signal: context?.signal }).commit(message, extraTrailers);
   } catch (err) {
     throw new Error(`git commit failed: ${formatToolError(err)}`);
   }
@@ -177,8 +176,10 @@ export const gitLogDef: ToolDefinition = {
 
 export async function gitLog(input: Record<string, unknown>, context?: ToolExecutorContext): Promise<string> {
   try {
-    const git = new GitCLI(context?.cwd);
-    const commits = await git.log(Math.min(Math.max(1, (input.count as number) || 10), 200));
+    const git = new GitCLI(context?.cwd, { signal: context?.signal });
+    // GitCLI.log is the one clamp (1-200, whole numbers): a second one here
+    // at 200 hid the inner 50, so count=100 silently returned 50 (#565).
+    const commits = await git.log(Number(input.count) || 10);
     if (commits.length === 0) return 'No commits found.';
     return commits.map((c) => `${c.hash} ${c.message} (${c.author}, ${c.date})`).join('\n');
   } catch (err) {
@@ -272,7 +273,7 @@ export async function describeShellGitPush(command: string, cwd?: string): Promi
     // Unresolvable names are reported below rather than blocking the prompt.
   }
   if (!url) return `Pushes to: ${remote || '(unknown remote)'}, which has no URL configured here`;
-  const token = await getGitHubToken().catch(() => null);
+  const token = await getGitHubTokenSilently();
   const visibility = await fetchRepoVisibility(url, token);
   const where = visibility ? ` (${visibility === 'public' ? 'PUBLIC' : visibility} repository)` : '';
   const lines = [`Pushes to: ${isUrl ? url : `${remote} → ${url}`}${where}`];
@@ -301,7 +302,7 @@ export async function describeGitPush(input: Record<string, unknown>, cwd?: stri
   } catch (err) {
     return `Push target could not be resolved: ${formatToolError(err)}`;
   }
-  const token = await getGitHubToken().catch(() => null);
+  const token = await getGitHubTokenSilently();
   const visibility = target.url ? await fetchRepoVisibility(target.url, token) : null;
   const where = visibility ? ` (${visibility === 'public' ? 'PUBLIC' : visibility} repository)` : '';
   const lines = [
@@ -326,7 +327,7 @@ export async function describeGitPush(input: Record<string, unknown>, cwd?: stri
 
 export async function gitPush(input: Record<string, unknown>, context?: ToolExecutorContext): Promise<string> {
   const config = getConfig();
-  const git = new GitCLI(context?.cwd);
+  const git = new GitCLI(context?.cwd, { signal: context?.signal });
   let target: PushTarget;
   try {
     target = await resolvePushTarget(git, input);
@@ -340,7 +341,7 @@ export async function gitPush(input: Record<string, unknown>, context?: ToolExec
     try {
       const parsed = target.url ? GitHubAPI.parseRepo(target.url) : null;
       if (parsed) {
-        const token = await getGitHubToken().catch(() => null);
+        const token = await getGitHubTokenSilently();
         if (token) {
           const api = new GitHubAPI(token);
           const protection = await api.getBranchProtection(parsed.owner, parsed.repo, target.branch).catch(() => null);
@@ -392,15 +393,10 @@ export const gitPullDef: ToolDefinition = {
 
 export async function gitPull(input: Record<string, unknown>, context?: ToolExecutorContext): Promise<string> {
   try {
-    // GitCLI.pull doesn't support --rebase flag yet, so handle it here
-    if (input.rebase) {
-      const { stdout, stderr } = await execAsync('git pull --rebase', {
-        cwd: resolveRoot(context),
-        timeout: 60_000,
-      });
-      return (stdout + '\n' + stderr).trim() || 'Pull complete.';
-    }
-    return await new GitCLI(context?.cwd).pull();
+    // No remote named: both paths pull from the branch's upstream (#565).
+    return await new GitCLI(context?.cwd, { signal: context?.signal }).pull(undefined, undefined, {
+      rebase: input.rebase === true,
+    });
   } catch (err) {
     throw new Error(`git pull failed: ${formatToolError(err)}`);
   }
@@ -434,7 +430,7 @@ export async function gitBranch(input: Record<string, unknown>, context?: ToolEx
   const name = input.name as string | undefined;
   try {
     if (action !== 'list') refuseSharedRefChange(context, `git branch ${action}`);
-    const git = new GitCLI(context?.cwd);
+    const git = new GitCLI(context?.cwd, { signal: context?.signal });
     switch (action) {
       case 'create': {
         if (!name) throw new Error('Error: branch name required for create.');
@@ -497,7 +493,7 @@ export async function gitStash(input: Record<string, unknown>, context?: ToolExe
   try {
     const stashAction = (input.action as string) || 'push';
     if (stashAction !== 'list') refuseSharedRefChange(context, `git stash ${stashAction}`);
-    return await new GitCLI(context?.cwd).stash((input.action as string) || 'push', {
+    return await new GitCLI(context?.cwd, { signal: context?.signal }).stash((input.action as string) || 'push', {
       message: input.message as string | undefined,
       index: input.index as number | undefined,
     });
@@ -546,24 +542,76 @@ export const gitSearchHistoryDef: ToolDefinition = {
   nondeterministicOutput: true,
 };
 
+/** Upper bound for one `git log` search; pickaxe over a large history can run for minutes. */
+export const GIT_SEARCH_TIMEOUT_MS = 45_000;
+
+/** One sentence saying why a search produced nothing, and what to use instead. */
+export function describeSearchFailure(kind: 'message' | 'content', err: unknown): string {
+  const e = err as { killed?: boolean; signal?: string | null; code?: number | string; stderr?: string };
+  const stderr = typeof e?.stderr === 'string' ? e.stderr : '';
+  const label = kind === 'content' ? 'Content search (pickaxe)' : 'Commit-message search';
+  if (/promisor remote|lazy fetching disabled/i.test(stderr)) {
+    return (
+      `${label} is unavailable: this repository is a partial clone whose history has no file contents, ` +
+      'so searching it would download them from the remote. Use grep to find the code as it is now.'
+    );
+  }
+  if (e?.killed || e?.signal === 'SIGTERM' || e?.code === 'ETIMEDOUT') {
+    return (
+      `${label} did not finish within ${GIT_SEARCH_TIMEOUT_MS / 1000}s. ` +
+      'Narrow it with `path`, or use grep to find the code as it is now.'
+    );
+  }
+  const detail = (stderr.trim().split('\n').pop() || formatToolError(err)).trim();
+  return `${label} failed: ${detail}`;
+}
+
 export async function gitSearchHistory(input: Record<string, unknown>, context?: ToolExecutorContext): Promise<string> {
   try {
     const query = (input.query as string | undefined)?.trim();
     if (!query) throw new Error('Error: query is required.');
 
     const searchType = (input.search_type as string | undefined) ?? 'both';
-    const maxResults = Math.min(Number(input.max_results) || 20, 100);
+    // A whole number from 1 to 100: a negative or fractional value reached
+    // git's --max-count unchanged (#565).
+    const maxResults = Math.min(Math.max(1, Math.floor(Number(input.max_results)) || 20), 100);
     const pathArg = (input.path as string | undefined)?.trim();
 
     const root = resolveRoot(context);
     const logFormat = '--pretty=format:%H|%as|%an|%s';
 
-    // Use execFile (not execAsync) so all arguments are passed as separate
+    // Use execFile (not a shell) so all arguments are passed as separate
     // array elements — never shell-interpolated. This prevents command
     // injection via LLM-controlled `query` or `path` values.
+    //
+    // Bounded three ways, because an unbounded `log -S` once held a run for
+    // 43 minutes: a timeout, the run's abort signal, and GIT_NO_LAZY_FETCH so a
+    // partial clone fails at once instead of downloading the repository's
+    // history one missing blob at a time.
     const runGit = async (args: string[]): Promise<string> => {
-      const { stdout } = await execFileAsync('git', ['-C', root, ...args], { maxBuffer: 2 * 1024 * 1024 });
+      const { stdout } = await execFileAsync('git', ['-C', root, ...args], {
+        maxBuffer: 2 * 1024 * 1024,
+        timeout: GIT_SEARCH_TIMEOUT_MS,
+        signal: context?.signal,
+        windowsHide: true,
+        env: { ...process.env, GIT_NO_LAZY_FETCH: '1' },
+      });
       return stdout.trim();
+    };
+
+    // A failed search is not a proven absence: say why it produced nothing.
+    const notes: string[] = [];
+    let searchesOk = 0;
+    const attempt = async (kind: 'message' | 'content', args: string[]): Promise<string> => {
+      try {
+        const out = await runGit(args);
+        searchesOk++;
+        return out;
+      } catch (err) {
+        if (context?.signal?.aborted) throw err;
+        notes.push(describeSearchFailure(kind, err));
+        return '';
+      }
     };
 
     const parseCommits = (raw: string): Array<{ hash: string; date: string; author: string; subject: string }> => {
@@ -583,7 +631,7 @@ export async function gitSearchHistory(input: Record<string, unknown>, context?:
     const results: Array<{ hash: string; date: string; author: string; subject: string; via: string }> = [];
 
     if (searchType === 'message' || searchType === 'both') {
-      const raw = await runGit([
+      const raw = await attempt('message', [
         'log',
         '--all',
         `-${maxResults}`,
@@ -591,7 +639,7 @@ export async function gitSearchHistory(input: Record<string, unknown>, context?:
         `--grep=${query}`,
         '--regexp-ignore-case',
         ...pathArgs,
-      ]).catch(() => '');
+      ]);
       for (const c of parseCommits(raw)) {
         if (!seen.has(c.hash)) {
           seen.add(c.hash);
@@ -601,7 +649,7 @@ export async function gitSearchHistory(input: Record<string, unknown>, context?:
     }
 
     if (searchType === 'content' || searchType === 'both') {
-      const raw = await runGit(['log', '--all', `-${maxResults}`, logFormat, '-S', query, ...pathArgs]).catch(() => '');
+      const raw = await attempt('content', ['log', '--all', `-${maxResults}`, logFormat, '-S', query, ...pathArgs]);
       for (const c of parseCommits(raw)) {
         if (!seen.has(c.hash)) {
           seen.add(c.hash);
@@ -610,14 +658,18 @@ export async function gitSearchHistory(input: Record<string, unknown>, context?:
       }
     }
 
+    // Every search failed: nothing was searched, so this is an error, not "no commits".
+    if (searchesOk === 0) throw new Error(notes.join(' '));
+
+    const noteText = notes.length ? `\n\nNote: ${notes.join(' ')}` : '';
     if (results.length === 0) {
-      return `No commits found matching "${query}"${pathArg ? ` in ${pathArg}` : ''}.`;
+      return `No commits found matching "${query}"${pathArg ? ` in ${pathArg}` : ''}.${noteText}`;
     }
 
     const lines = results.map(
       (c) => `${c.hash.slice(0, 9)}  ${c.date}  ${c.author}\n  ${c.subject}\n  [matched via: ${c.via}]`,
     );
-    return `Found ${results.length} commit${results.length === 1 ? '' : 's'} matching "${query}":\n\n${lines.join('\n\n')}`;
+    return `Found ${results.length} commit${results.length === 1 ? '' : 's'} matching "${query}":\n\n${lines.join('\n\n')}${noteText}`;
   } catch (err) {
     throw new Error(`git_search_history failed: ${formatToolError(err)}`);
   }

@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { targetToPlatformDir, planPrune, checkPackagePlatforms, GPU_PROVIDER_RE } from './onnxPlatforms.mjs';
+import {
+  targetToPlatformDir,
+  planPrune,
+  checkPackagePlatforms,
+  duplicateDylibs,
+  GPU_PROVIDER_RE,
+} from './onnxPlatforms.mjs';
 
 // The v0.124.0 linux-x64 .vsix was 307 MB against ~103 MB for the other three
 // targets: onnxruntime-node's default install downloads a 301 MB CUDA provider
@@ -29,9 +35,17 @@ describe('planPrune', () => {
   });
 });
 
+describe('duplicateDylibs', () => {
+  it('drops the versioned copy only when the linked name is present (onnxruntime-node 1.30 darwin/arm64)', () => {
+    const darwin = ['libonnxruntime.1.30.0.dylib', 'libonnxruntime.1.dylib', 'onnxruntime_binding.node'];
+    expect(duplicateDylibs(darwin)).toEqual(['libonnxruntime.1.30.0.dylib']);
+    expect(duplicateDylibs(['libonnxruntime.1.24.3.dylib', 'onnxruntime_binding.node'])).toEqual([]);
+    expect(duplicateDylibs(['libonnxruntime.so.1', 'onnxruntime_binding.node'])).toEqual([]);
+  });
+});
+
 describe('checkPackagePlatforms', () => {
-  const bin = (d, f) =>
-    `extension/node_modules/@huggingface/transformers/node_modules/onnxruntime-node/bin/napi-v6/${d}/${f}`;
+  const bin = (d, f) => `extension/node_modules/onnxruntime-node/bin/napi-v6/${d}/${f}`;
 
   it('fails the shipped v0.124.0 shape: other platforms present', () => {
     const files = ALL.map((d) => bin(d, 'onnxruntime_binding.node'));

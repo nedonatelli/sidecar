@@ -51,6 +51,12 @@ export interface SwePrediction {
   /** Wall-clock for the agent run, for the latency side of the ablation. */
   durationMs: number;
   /**
+   * The part of durationMs spent before the agent started: clone reset, venv
+   * build, RAG index, cold start. It fell on whichever arm ran a repo's first
+   * task, so latency comparisons subtract it. Absent in older runs.
+   */
+  setupMs?: number;
+  /**
    * F1 failure-taxonomy bucket the loop classified this run into (null =
    * natural completion). Diagnostic only — never reaches the official
    * predictions JSONL (toPredictionsJsonl projects instance_id/model_patch
@@ -160,6 +166,15 @@ export interface SwePrediction {
   decisionCounts?: Record<string, number>;
   /** The backend the client resolved to for this task -- recorded, never assumed. */
   provider?: string;
+  /**
+   * The environment the model's commands ran in (#472). `venv`: the task's own
+   * environment, with its dependencies installed. `isolated-host`: no task
+   * environment; a throwaway venv over the host Python, so installs stay in
+   * this task. `none`: the host Python itself. Split results by it: a task
+   * without `venv` cannot reproduce or verify its fix. Undefined on meta files
+   * written before this field existed.
+   */
+  taskEnv?: 'venv' | 'isolated-host' | 'none';
   /**
    * The run's token usage, summed over every model request (#261). Anthropic
    * reports the three input kinds separately: `input` is uncached input only.
@@ -276,6 +291,12 @@ export interface AblationReport {
    * the surviving tasks only.
    */
   infraExcludedIds: string[];
+  /**
+   * Tasks dropped because one arm has no prediction for them (a stopped or
+   * killed run). Counting the missing row as unresolved scored a task cut
+   * between its arms as rescued or regressed.
+   */
+  unpairedIds: string[];
   /** Uncertainty + significance on the paired lift. */
   significance: AblationSignificance;
 }

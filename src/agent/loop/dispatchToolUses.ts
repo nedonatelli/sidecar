@@ -1,4 +1,4 @@
-import type { ToolUseContentBlock, ToolResultContentBlock, ChatMessage } from '../../ollama/types.js';
+import type { ToolUseContentBlock, ToolResultContentBlock } from '../../ollama/types.js';
 import type { SideCarClient } from '../../ollama/client.js';
 import type { AgentCallbacks, AgentOptions } from '../loop.js';
 import type { LoopState } from './state.js';
@@ -7,6 +7,7 @@ import { shouldRunPlannerPass, requestEditPlan } from '../editPlanner.js';
 import { executeMultiFilePlan } from './multiFileEdit.js';
 import { executeToolUses } from './executeToolUses.js';
 import { recordNudge } from './nudge.js';
+import { lastUserMessageText } from './actionReprompt.js';
 
 // ---------------------------------------------------------------------------
 // Dispatch orchestration for a turn's tool_uses .
@@ -51,7 +52,9 @@ export async function dispatchPendingToolUses(
       enabled: config.multiFileEditsEnabled,
       planningPass: config.multiFileEditsPlanningPass,
       minFilesForPlan: config.multiFileEditsMinFilesForPlan,
-      userPromptText: latestUserPromptText(state.messages),
+      // The user's request, not the newest user message: after any loop
+      // nudge the newest one is the nudge, and `@no-plan` was missed (#567).
+      userPromptText: state.userRequestText ?? lastUserMessageText(state.messages),
     })
   ) {
     state.logger?.info(`Multi-file edit: planner pass triggered for ${pendingToolUses.length} pending writes`);
@@ -119,26 +122,4 @@ function isPureWriteBatch(pendingToolUses: readonly ToolUseContentBlock[]): bool
     if (!FILE_WRITE_TOOLS.has(tu.name)) return false;
   }
   return true;
-}
-
-/**
- * Pull the most-recent user message's text for the `@no-plan` sentinel
- * scan. Only plain-string content counts — content-block arrays (images,
- * tool_results) don't carry a user-prompt string. Returns empty string
- * when no user message is found, which conservatively leaves the
- * planner pass eligible (no sentinel present = don't suppress).
- */
-function latestUserPromptText(messages: readonly ChatMessage[]): string {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const msg = messages[i];
-    if (msg.role !== 'user') continue;
-    if (typeof msg.content === 'string') return msg.content;
-    // Content-block array — scan text blocks.
-    if (Array.isArray(msg.content)) {
-      for (const block of msg.content) {
-        if (block.type === 'text' && typeof block.text === 'string') return block.text;
-      }
-    }
-  }
-  return '';
 }

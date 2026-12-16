@@ -8,3 +8,7 @@ logs/
 scratchpad/
 memory/
 history-index/
+plans/active.json
+history.db
+shadows/
+scheduled-patches/

@@ -331,7 +331,7 @@ describe('runFacetDispatchCommand — dispatch', () => {
       createClient: () => stubClient(),
       config: makeConfig(),
       dispatch: dispatch as unknown as typeof import('./facetDispatcher.js').dispatchFacets,
-      review: review as unknown as typeof import('./facetReview.js').reviewFacetBatch,
+      review: review as never,
       reviewDeps: {
         ui: {
           showQuickPick: async () => undefined,
@@ -367,7 +367,7 @@ describe('runFacetDispatchCommand — dispatch', () => {
       createClient: () => stubClient(),
       config: makeConfig(),
       dispatch: dispatch as unknown as typeof import('./facetDispatcher.js').dispatchFacets,
-      review: review as unknown as typeof import('./facetReview.js').reviewFacetBatch,
+      review: review as never,
     });
 
     expect(review).not.toHaveBeenCalled();

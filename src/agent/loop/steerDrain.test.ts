@@ -53,6 +53,21 @@ describe('drainSteerQueueAtBoundary — drain happy path', () => {
     expect(q.size()).toBe(0);
   });
 
+  it("appends the steer to the gates' and scratch cleanup's copy of the request (#561)", async () => {
+    const state = stubLoopState({
+      userRequestText: 'fix the bug',
+      gateState: { currentUserRequest: 'fix the bug' } as never,
+      scratch: { userText: 'fix the bug' } as never,
+    });
+    const q = new SteerQueue();
+    q.enqueue('keep reproduce_issue.py, it is our regression script', 'nudge');
+    await drainSteerQueueAtBoundary(state, q, new AbortController().signal, stubCallbacks(), { coalesceWindowMs: 0 });
+    for (const text of [state.userRequestText, state.gateState.currentUserRequest, state.scratch!.userText]) {
+      expect(text).toMatch(/^fix the bug\n/);
+      expect(text).toContain('keep reproduce_issue.py');
+    }
+  });
+
   it('emits a breadcrumb with the count', async () => {
     const state = stubLoopState();
     const cb = stubCallbacks();

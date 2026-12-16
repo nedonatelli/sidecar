@@ -1,3 +1,4 @@
+import { replaceConversation } from './replaceConversation.js';
 import {
   workspace,
   window,
@@ -33,7 +34,9 @@ import {
   buildUiSettingsMessage,
   buildAgentModeMessage,
   buildActiveFileMessage,
+  buildThinkingStateMessage,
   UI_CONFIG_KEYS,
+  THINKING_CONFIG_KEYS,
 } from './chatViewLifecycle.js';
 import { handleUndoChanges, handleExportChat } from './handlers/chatHandlers.js';
 import { handleLoadSession, handleBranchSession } from './handlers/sessionHandlers.js';
@@ -161,6 +164,7 @@ export class ChatViewProvider implements WebviewViewProvider {
         if (e.affectsConfiguration('sidecar.baseUrl') || e.affectsConfiguration('sidecar.provider')) {
           this.pushActiveBackendProfile();
         }
+        if (THINKING_CONFIG_KEYS.some((k) => e.affectsConfiguration(k))) this.pushThinkingState();
         if (e.affectsConfiguration('sidecar.contextProviders')) {
           const cfg = getConfig();
           const root = workspace.workspaceFolders?.[0]?.uri.fsPath ?? '';
@@ -213,6 +217,7 @@ export class ChatViewProvider implements WebviewViewProvider {
   private pushInitialState(): void {
     if (this.state.messages.length === 0) this.state.messages = this.state.loadHistory();
     if (this.state.messages.length > 0) this.postMessage({ command: 'init', messages: this.state.messages });
+    this.state.replayRunState();
     if (this.lastIndexingStatus?.phase === 'indexing') {
       this.postMessage({
         command: 'indexingStatus',
@@ -230,6 +235,12 @@ export class ChatViewProvider implements WebviewViewProvider {
       }),
     );
     this.pushUiSettings();
+    this.pushThinkingState();
+  }
+
+  /** The header's Thinking switch: shown for Ollama, set from `ollama.disableThinking`. */
+  private pushThinkingState(): void {
+    this.postMessage(buildThinkingStateMessage(getConfig()));
   }
 
   public clearChat(): void {
@@ -287,6 +298,7 @@ export class ChatViewProvider implements WebviewViewProvider {
     this.state.client.updateConnection(cfg.baseUrl, cfg.apiKey);
     void loadModels(this.state);
     this.pushActiveBackendProfile();
+    this.pushThinkingState();
     void refreshOpenRouterCostsIfActive(cfg.baseUrl, cfg.apiKey);
   }
 
@@ -302,9 +314,10 @@ export class ChatViewProvider implements WebviewViewProvider {
   }
 
   public async resumeFromCheckpoint(checkpoint: PlanCheckpoint): Promise<void> {
-    this._state.messages = [...checkpoint.messages];
+    // The full teardown, as Load session does: this used to set the messages
+    // and nothing else, so a pending plan or a running loop survived (#563).
+    replaceConversation(this._state, [...checkpoint.messages], null);
     this.state.pendingResumePlan = checkpoint.plan ?? null;
-    this.postMessage({ command: 'init', messages: checkpoint.messages });
     if (this.webviewView) this.webviewView.show(true);
     const resumePrompt = '(Resuming previous task. Continue where you left off.)';
     this.postMessage({ command: 'addUserMessage', content: resumePrompt });

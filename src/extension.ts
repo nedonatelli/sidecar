@@ -13,8 +13,8 @@ import { registerAgentCommands } from './commands/agentCommands.js';
 import { runSkillPickerCommand } from './commands/skillPicker.js';
 import { runSkillPublishCommand } from './commands/skillPublish.js';
 import { registerStatusBar } from './ui/statusBar.js';
-import { registerSidecarParticipant } from './chat/sidecarParticipant.js';
 import { registerLmTools } from './chat/lmTools.js';
+import { registerDelegateTool } from './chat/delegateTool.js';
 import { dispose as disposeDiagnostics } from './agent/sidecarDiagnostics.js';
 import { setGrammarsPath } from './parsing/registry.js';
 import { configureDuckDbEngine } from './db/duckdbEngine.js';
@@ -34,7 +34,7 @@ import { initExecutiveFunctionSetup } from './activation/executiveFunctionSetup.
 import { initResearchSetup } from './activation/researchSetup.js';
 import { initMcpServer } from './activation/mcpServerSetup.js';
 import { createSdkApi } from './sdk/api.js';
-import { loadRepoPolicy, setActivePolicy } from './agent/policy/policyLoader.js';
+import { combinePolicies, loadRepoPolicy, setActivePolicy } from './agent/policy/policyLoader.js';
 import { registerHandoffCommands } from './commands/handoffCommands.js';
 import { initAuditDecorations } from './activation/auditDecorationsSetup.js';
 import { initAgentModDecoration } from './activation/agentModDecorationSetup.js';
@@ -71,13 +71,25 @@ export function activate(context: ExtensionContext) {
     configuredPath: () => getConfig().databaseDuckDbPath || undefined,
   });
 
-  // Load repo-level policy from .sidecar/policy.json (restrictions-only, non-fatal).
-  const workspaceRoot = workspace.workspaceFolders?.[0]?.uri.fsPath;
-  if (workspaceRoot) {
-    loadRepoPolicy(workspaceRoot)
-      .then((policy) => setActivePolicy(policy))
+  // Repo-level policy from .sidecar/policy.json in every workspace root
+  // (restrictions-only, non-fatal). Reloaded when a policy file changes or a
+  // root is added or removed: it used to be read once at activation, so a
+  // policy pulled mid-session was not enforced until a window reload (#580).
+  const reloadPolicy = (): void => {
+    const roots = workspace.workspaceFolders ?? [];
+    Promise.all(roots.map((folder) => loadRepoPolicy(folder.uri.fsPath)))
+      .then((policies) => setActivePolicy(combinePolicies(policies)))
       .catch(() => {});
-  }
+  };
+  reloadPolicy();
+  const policyWatcher = workspace.createFileSystemWatcher('**/.sidecar/policy.json');
+  context.subscriptions.push(
+    policyWatcher,
+    policyWatcher.onDidChange(reloadPolicy),
+    policyWatcher.onDidCreate(reloadPolicy),
+    policyWatcher.onDidDelete(reloadPolicy),
+    workspace.onDidChangeWorkspaceFolders(reloadPolicy),
+  );
 
   // Read config once upfront for status bar display
   const config = getConfig();
@@ -149,8 +161,8 @@ export function activate(context: ExtensionContext) {
   });
   registerHandoffCommands(context, { getChatProvider: () => chatProvider });
   registerBackendCommands(context, () => chatProvider!.client);
-  registerSidecarParticipant(context, () => chatProvider!.client, mcpManager);
   registerLmTools(context);
+  registerDelegateTool(context, () => chatProvider!.client, mcpManager);
   registerArenaCommands(context, createClient, sidecarDir, mcpManager);
   registerDepsFeature(context);
   initExecutiveFunctionSetup(context, sidecarDir, () => chatProvider);

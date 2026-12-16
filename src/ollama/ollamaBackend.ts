@@ -14,7 +14,6 @@ import {
   type TextToolCallState,
 } from './streamUtils.js';
 import { getConfig, ollamaApiRoot } from '../config/settings.js';
-import { hasProblematicThinking } from '../config/modelAgentBehavior.js';
 import {
   TOOL_FAILURE_THRESHOLD,
   MODEL_PROBE_BATCH_SIZE,
@@ -587,12 +586,6 @@ export class OllamaBackend implements ApiBackend {
     if (seed !== null && Number.isFinite(seed)) options.seed = seed;
     const numGpu = envNumGpu();
     if (numGpu !== null) options.num_gpu = numGpu;
-    // Thinking: ON by default for models that support it. Disabled when the
-    // user opts out, OR when the model is on the known-problematic list —
-    // thinking tokens make those models stall, time out, or stop emitting tool
-    // calls. That list was previously honored ONLY by the eval harness, so we
-    // protected our own tests from a failure mode we then shipped to users.
-    if (ollamaDisableThinking || hasProblematicThinking(model)) options.think = false;
     // The pruner was wired into the Anthropic, Bedrock and OpenAI backends but
     // never into this one, so the local path -- SideCar's default, and the one
     // every benchmark run uses -- had no tool-result cap and no dedup at all.
@@ -613,6 +606,12 @@ export class OllamaBackend implements ApiBackend {
       messages: toOllamaMessages(pruned.messages, pruned.systemPrompt),
       stream: true,
       options,
+      // Thinking: ON by default for every model that supports it; off only
+      // when the user opts out (`sidecar.ollama.disableThinking`, or the chat
+      // header switch). `think` is a TOP-LEVEL /api/chat field -- Ollama
+      // ignores option keys it doesn't recognise, so `options.think` never
+      // turned anything off (#469).
+      ...(ollamaDisableThinking ? { think: false } : {}),
       // Keep the model warm between requests — every request refreshes the
       // TTL, so an active session never pays the 10-60s cold-reload penalty
       // (Ollama's default unload is only 5 min idle). BOUNDED, never -1:
@@ -660,9 +659,12 @@ export class OllamaBackend implements ApiBackend {
       // tools are sent. Yield a synthetic warning instead of crashing the loop
       // so the model can see the error and recover without the loop throwing.
       if (response.status === 500) {
-        const toolNotFoundMatch = errorText.match(/"tool '([^']+)' not found"/);
+        // Inside the JSON error body: the name may hold an apostrophe or run
+        // long when the model wrote prose in the name slot (#501).
+        const toolNotFoundMatch = errorText.match(/"tool '((?:[^"\\]|\\.)+)' not found"/);
         if (toolNotFoundMatch) {
-          const toolName = toolNotFoundMatch[1];
+          const raw = toolNotFoundMatch[1];
+          const toolName = raw.length > 80 ? `${raw.slice(0, 80)}…` : raw;
           yield {
             type: 'text',
             text: `\n\n⚠️ Tool '${toolName}' is not available in the current mode. Do not call it — use a different approach.`,
@@ -884,11 +886,22 @@ export class OllamaBackend implements ApiBackend {
     return numCtx;
   }
 
+  /**
+   * The context window this backend sends as `num_ctx` for `model`: the
+   * pinned override, else the probed window floored at 32K and capped per
+   * model. The loop's budget reads this, so the budget and the request cannot
+   * disagree (#558). The budget used to be computed separately, with no cap
+   * for a remote server, and budgeted 262K against a 131K request.
+   */
+  contextWindow(model: string, ollamaNumCtx: number | null | undefined): Promise<number> {
+    return this.resolveNumCtx(model, ollamaNumCtx);
+  }
+
   async complete(
     model: string,
     systemPrompt: string,
     messages: ChatMessage[],
-    maxTokens: number = 256,
+    _maxTokens: number = 256,
     signal?: AbortSignal,
     responseFormat?: ResponseFormat,
   ): Promise<string> {
@@ -906,13 +919,14 @@ export class OllamaBackend implements ApiBackend {
     // repair call) or from the override; no extra probe round-trip here.
     const completeNumCtx = await this.resolveNumCtx(model, completeCfg.ollamaNumCtx, false);
     const completeNumGpu = envNumGpu();
-    // The caller's cap was ignored, so commit messages, conflict resolution,
-    // vision and tool-call repair ran unbounded (#421).
-    body.options = {
-      num_predict: maxTokens,
-      ...(completeNumCtx !== null ? { num_ctx: completeNumCtx } : {}),
-      ...(completeNumGpu !== null ? { num_gpu: completeNumGpu } : {}),
-    };
+    // `_maxTokens` is still not sent: on a thinking model num_predict covers the
+    // thinking too, so a 256-token cap can leave no answer (#421).
+    if (completeNumCtx !== null || completeNumGpu !== null) {
+      body.options = {
+        ...(completeNumCtx !== null ? { num_ctx: completeNumCtx } : {}),
+        ...(completeNumGpu !== null ? { num_gpu: completeNumGpu } : {}),
+      };
+    }
     // The user's thinking switch, which these calls skipped. `think` is a
     // top-level /api/chat field, not a model option.
     if (completeCfg.ollamaDisableThinking) body.think = false;

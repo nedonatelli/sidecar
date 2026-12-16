@@ -95,8 +95,14 @@ export function buildBuiltInGuard(id: BuiltInGuardId, workspaceRoot: string): Re
     case 'no-new-todos': {
       // Exit 0 = no new TODOs (clean); exit 1 = new TODOs found (fail).
       // `test -z` exits 0 when the variable is empty, 1 when non-empty.
+      // Added lines only: `^+` alone also matched the `+++ b/<path>` header, so
+      // any edit to TODO.md or docs/HACKING.md failed every completion attempt.
+      // New files too: `git diff` doesn't list untracked files, so a new file
+      // full of TODOs passed (#580). -I skips binary files.
       const cmd =
-        'result=$(git diff -U0 2>/dev/null | grep "^+" | grep -E "TODO|FIXME|HACK|XXX" | head -5); test -z "$result"';
+        'result=$({ git diff -U0 2>/dev/null | grep "^+" | grep -v "^+++ " | grep -E "TODO|FIXME|HACK|XXX"; ' +
+        'git ls-files --others --exclude-standard -z 2>/dev/null | xargs -0 grep -I -l -E "TODO|FIXME|HACK|XXX" 2>/dev/null; } | head -5); ' +
+        'test -z "$result"';
       return { name: 'no-new-todos', command: cmd, trigger: 'pre-completion', blocking: true, timeoutMs: 10_000 };
     }
   }

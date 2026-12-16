@@ -15,23 +15,82 @@ import type { AgentCallbacks } from '../loop.js';
 // ---------------------------------------------------------------------------
 
 /**
- * Files touched by a unified diff. Uses the `diff --git a/<p> b/<p>` header so
- * renames surface both names; dedupes before returning. Non-git patches (raw
- * `--- / +++`) fall back to the `+++` lines. Returned paths are repo-relative
- * with `a/` / `b/` prefixes stripped.
+ * A path as git writes it in a diff: bare, or C-quoted ("…") when it holds a
+ * quote, a backslash, a control character or non-ASCII bytes (octal escapes of
+ * the UTF-8 bytes).
+ */
+function unquoteGitPath(raw: string): string {
+  if (!raw.startsWith('"') || !raw.endsWith('"') || raw.length < 2) return raw;
+  const bytes: number[] = [];
+  const body = raw.slice(1, -1);
+  const simple: Record<string, number> = { n: 10, t: 9, r: 13, b: 8, f: 12, a: 7, v: 11, '"': 34, '\\': 92 };
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i];
+    if (c !== '\\') {
+      bytes.push(...Buffer.from(c, 'utf-8'));
+      continue;
+    }
+    const next = body[i + 1];
+    if (/[0-7]/.test(next ?? '')) {
+      bytes.push(parseInt(body.slice(i + 1, i + 4), 8));
+      i += 3;
+    } else if (next !== undefined && next in simple) {
+      bytes.push(simple[next]);
+      i += 1;
+    } else {
+      bytes.push(92);
+    }
+  }
+  return Buffer.from(bytes).toString('utf-8');
+}
+
+/** The path on a `---`/`+++` line, quoted or bare; a trailing tab and timestamp are dropped. */
+function markerPath(rest: string): string | null {
+  const raw = rest.startsWith('"') ? rest.slice(0, rest.indexOf('"', rest.lastIndexOf('"')) + 1) : rest.split('\t')[0];
+  const path = unquoteGitPath(raw.trimEnd());
+  if (path === '/dev/null') return null;
+  return path.replace(/^[ab]\//, '');
+}
+
+/**
+ * The two names in `diff --git a/<p> b/<q>`. Paths may contain spaces, so the
+ * line can only be split unambiguously when both halves are quoted or both
+ * names are the same (no rename); a rename spells its names out on the
+ * `rename from` / `rename to` lines, which are read separately.
+ */
+function gitHeaderPaths(rest: string): string[] {
+  if (rest.startsWith('"')) {
+    const m = /^("(?:[^"\\]|\\.)*") ("(?:[^"\\]|\\.)*"|\S.*)$/.exec(rest);
+    if (m) return [m[1], m[2]].map((q) => unquoteGitPath(q).replace(/^[ab]\//, ''));
+  }
+  if (rest.startsWith('a/') && (rest.length - 5) % 2 === 0) {
+    const name = rest.slice(2, 2 + (rest.length - 5) / 2);
+    if (rest === `a/${name} b/${name}`) return [name];
+  }
+  const simple = /^a\/(\S+) b\/(\S+)$/.exec(rest);
+  return simple ? [simple[1], simple[2]] : [];
+}
+
+/**
+ * Files touched by a unified diff, repo-relative with `a/` / `b/` stripped and
+ * deduped. A git diff is read from its `diff --git` headers, `---`/`+++`
+ * lines and `rename`/`copy` lines, so renames surface both names and paths
+ * with spaces or git's quoting survive: an `\S+` header pattern dropped them,
+ * so Fork/Facets file lists and overlap warnings missed those files (#580).
+ * A non-git patch falls back to its `+++` lines.
  */
 export function filesTouchedByDiff(diff: string): string[] {
   const touched = new Set<string>();
-  const gitHeaderRe = /^diff --git a\/(\S+) b\/(\S+)$/gm;
-  let match: RegExpExecArray | null;
-  while ((match = gitHeaderRe.exec(diff)) !== null) {
-    touched.add(match[1]);
-    touched.add(match[2]);
-  }
-  if (touched.size === 0) {
-    const fallbackRe = /^\+\+\+ (?:b\/)?(\S+)$/gm;
-    while ((match = fallbackRe.exec(diff)) !== null) {
-      if (match[1] !== '/dev/null') touched.add(match[1]);
+  const lines = diff.split(/\r?\n/);
+  const isGit = lines.some((l) => l.startsWith('diff --git '));
+  for (const line of lines) {
+    if (isGit && line.startsWith('diff --git ')) {
+      for (const p of gitHeaderPaths(line.slice('diff --git '.length))) touched.add(p);
+    } else if (isGit && /^(rename|copy) (from|to) /.test(line)) {
+      touched.add(unquoteGitPath(line.replace(/^(rename|copy) (from|to) /, '')));
+    } else if (line.startsWith('+++ ') || (isGit && line.startsWith('--- '))) {
+      const p = markerPath(line.slice(4));
+      if (p) touched.add(p);
     }
   }
   return [...touched];

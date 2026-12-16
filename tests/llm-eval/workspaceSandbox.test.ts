@@ -47,6 +47,17 @@ describe('sandbox findFiles glob support', () => {
     expect(names(await find('**/{test_*,*_test}.py'))).toEqual(['calc_test.py', 'test_calc.py']);
   });
 
+  // #562: run_tests passes a RelativePattern rooted at a shadow or fork's
+  // directory. String() of one is "[object Object]", which matched nothing.
+  it('searches under a RelativePattern base', async () => {
+    sandbox = await installSandbox({ 'top.py': '', 'sub/inner_test.py': '', 'sub/lib.py': '' }, 'glob-relative');
+    const base = vscode.Uri.file(path.join(sandbox.root, 'sub'));
+    const found = (await vscode.workspace.findFiles(new vscode.RelativePattern(base, '**/*.py'))) as unknown as {
+      fsPath: string;
+    }[];
+    expect(names(found)).toEqual(['inner_test.py', 'lib.py']);
+  });
+
   it('does not throw on an alternation branch starting with a wildcard', async () => {
     // The precise defect: a leading `*` spliced in raw is "nothing to repeat".
     sandbox = await installSandbox({ 'a_test.py': '' }, 'glob-leading-star');

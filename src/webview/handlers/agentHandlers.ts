@@ -122,9 +122,14 @@ export async function handleBatch(state: ChatState, text: string): Promise<void>
       state.postMessage({ command: 'error', content: `Batch error: ${msg}` });
     }
   } finally {
-    state.postMessage({ command: 'done' });
-    state.postMessage({ command: 'setLoading', isLoading: false });
-    state.abortController = null;
+    // Only if no newer run has taken over: a chat message sent while the batch
+    // ran installed its own controller, and clearing it here left that run
+    // with no working Stop or New chat (#563).
+    if (state.abortController === abortController) {
+      state.postMessage({ command: 'done' });
+      state.postMessage({ command: 'setLoading', isLoading: false });
+      state.abortController = null;
+    }
   }
 }
 
@@ -482,6 +487,11 @@ export async function handleCompactContext(state: ChatState): Promise<void> {
     content: 'Compacting conversation context...',
   });
 
+  // The summarizer can take 15 s. A New chat, a loaded session or a new turn
+  // in that time must not get this conversation's summary spliced in (#563).
+  const generationAtStart = state.chatGeneration;
+  const messagesAtStart = state.messages;
+  const lengthAtStart = state.messages.length;
   try {
     const { ConversationSummarizer } = await import('../../agent/conversationSummarizer.js');
     const summarizer = new ConversationSummarizer(state.client);
@@ -492,7 +502,16 @@ export async function handleCompactContext(state: ChatState): Promise<void> {
       summaryTimeoutMs: 15000,
     });
 
-    if (result.freedChars > 0) {
+    if (
+      state.chatGeneration !== generationAtStart ||
+      state.messages !== messagesAtStart ||
+      state.messages.length !== lengthAtStart
+    ) {
+      state.postMessage({
+        command: 'assistantMessage',
+        content: 'Compaction discarded: the conversation changed while it was being summarized.',
+      });
+    } else if (result.freedChars > 0) {
       state.messages.splice(0, state.messages.length, ...result.messages);
       state.saveHistory();
       const tokensFreed = charsToTokens(result.freedChars);

@@ -5,7 +5,9 @@ import tsPlugin from '@typescript-eslint/eslint-plugin';
 
 export default [
   // Byte-domain test corpus: data files whose exact bytes are the fixture.
-  { ignores: ['**/__corpus__/**'] },
+  // Vendored bundles (media/mermaid.min.js): not ours to lint, and the 5.7 MB
+  // minified mermaid exhausts eslint's heap.
+  { ignores: ['**/__corpus__/**', 'media/*.min.js'] },
   {
     files: ['src/**/*.ts', 'tests/**/*.ts', 'bench/**/*.ts'],
     languageOptions: {

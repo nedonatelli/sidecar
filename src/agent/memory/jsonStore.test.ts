@@ -3,7 +3,7 @@ import * as fs from 'fs/promises';
 import * as fsSync from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { readJsonStore, writeJsonStoreAtomic } from './jsonStore.js';
+import { readJsonStore, writeJsonStoreAtomic, withStoreLock } from './jsonStore.js';
 
 // Adverse-I/O tests. The whole suite had none, which is why a store that could
 // not be read looked exactly like a store that was empty — and the next write
@@ -134,5 +134,39 @@ describe('writeJsonStoreAtomic', () => {
     await fs.chmod(dir, 0o700);
     if (!blocked) return; // root
     expect(blocked).toBe(true);
+  });
+});
+
+// #568: the cross-window half of the store lock is a `<file>.lock` file.
+describe('withStoreLock', () => {
+  it('waits for a lock another window holds, then runs', async () => {
+    fsSync.writeFileSync(`${file}.lock`, '');
+    let ran = false;
+    const p = withStoreLock(file, async () => {
+      ran = true;
+    });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(ran).toBe(false);
+    fsSync.rmSync(`${file}.lock`);
+    await p;
+    expect(ran).toBe(true);
+    expect(fsSync.existsSync(`${file}.lock`)).toBe(false);
+  });
+
+  it('takes over a lock left by a crashed window', async () => {
+    fsSync.writeFileSync(`${file}.lock`, '');
+    const old = new Date(Date.now() - 60_000);
+    fsSync.utimesSync(`${file}.lock`, old, old);
+    await expect(withStoreLock(file, async () => 'ran')).resolves.toBe('ran');
+    expect(fsSync.existsSync(`${file}.lock`)).toBe(false);
+  });
+
+  it('releases the lock when the task throws', async () => {
+    await expect(
+      withStoreLock(file, async () => {
+        throw new Error('boom');
+      }),
+    ).rejects.toThrow('boom');
+    expect(fsSync.existsSync(`${file}.lock`)).toBe(false);
   });
 });

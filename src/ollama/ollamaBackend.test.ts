@@ -376,7 +376,6 @@ describe('OllamaBackend', () => {
         mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ message: { content: 'ok' } }) });
         await backend.complete('gemma4:31b', '', [{ role: 'user', content: 'hi' }]);
         expect(JSON.parse(mockFetch.mock.calls.at(-1)![1].body).options).toEqual({
-          num_predict: 256,
           num_ctx: 131_072,
           num_gpu: 57,
         });
@@ -591,7 +590,7 @@ describe('OllamaBackend', () => {
     it('sends the chat context window with complete() once it is known', async () => {
       mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ message: { content: 'ok' } }) });
       await backend.complete('m', 'sys', [{ role: 'user', content: 'hi' }], 256);
-      expect(JSON.parse(mockFetch.mock.calls[0][1].body).options).toEqual({ num_predict: 256, num_ctx: 65_536 });
+      expect(JSON.parse(mockFetch.mock.calls[0][1].body).options).toEqual({ num_ctx: 65_536 });
     });
   });
 
@@ -790,6 +789,29 @@ describe('OllamaBackend', () => {
       expect(events[0].type).toBe('text');
       expect((events[0] as { type: 'text'; text: string }).text).toContain("'run_command'");
       expect((events[0] as { type: 'text'; text: string }).text).toContain('not available');
+    });
+
+    // #501: prose in the name slot carries apostrophes and runs long.
+    it('handles a tool-not-found 500 whose name is prose with an apostrophe, quoting it cut short', async () => {
+      const prose =
+        "Let's look at the template files to understand how the `app_list` context is used:[TOOL_CALLS]read_file";
+      mockFetch.mockResolvedValue({
+        ok: false,
+        status: 500,
+        statusText: 'Internal Server Error',
+        headers: new Headers(),
+        text: async () => JSON.stringify({ error: `tool '${prose}' not found` }),
+      });
+
+      const events: StreamEvent[] = [];
+      for await (const event of backend.streamChat('test', '', [{ role: 'user', content: 'hi' }])) {
+        events.push(event);
+      }
+
+      expect(events).toHaveLength(1);
+      const text = (events[0] as { type: 'text'; text: string }).text;
+      expect(text).toContain(`'${prose.slice(0, 80)}…'`);
+      expect(text).toContain('not available');
     });
 
     it('converts tool_result messages to role:tool', async () => {
@@ -1106,8 +1128,8 @@ describe('runtime tool failure tracking', () => {
 });
 
 describe('thinking mode', () => {
-  /** Run one streamChat and return the `options` object we sent to Ollama. */
-  async function capturedOptions(model: string, config: Record<string, unknown>): Promise<Record<string, unknown>> {
+  /** Run one streamChat and return the request body we sent to Ollama. */
+  async function capturedBody(model: string, config: Record<string, unknown>): Promise<Record<string, unknown>> {
     const settings = await import('../config/settings.js');
     vi.spyOn(settings, 'getConfig').mockReturnValue({
       agentTemperature: 0,
@@ -1124,26 +1146,29 @@ describe('thinking mode', () => {
     for await (const _ of b.streamChat(model, '', [{ role: 'user', content: 'hi' }])) {
       // drain
     }
-    const body = JSON.parse(mockFetch.mock.calls.at(-1)![1].body as string);
-    return body.options as Record<string, unknown>;
+    return JSON.parse(mockFetch.mock.calls.at(-1)![1].body as string) as Record<string, unknown>;
   }
 
-  it('leaves thinking ON by default for models that support it', async () => {
-    const options = await capturedOptions('qwen3.5:latest', { ollamaDisableThinking: false });
-    expect(options.think).toBeUndefined(); // unset → Ollama uses the model default
+  // Includes qwen3:8b and glm-4.7-flash: they were on a per-model suppression
+  // list that has been removed, so they follow the setting like any other model.
+  const MODELS = ['qwen3.5:latest', 'gemma4:e4b', 'qwen3:8b', 'glm-4.7-flash:latest'];
+
+  it('leaves thinking ON by default: no think field at all, for any model', async () => {
+    for (const model of MODELS) {
+      const body = await capturedBody(model, { ollamaDisableThinking: false });
+      // Unset → Ollama uses the model default (thinking on where supported).
+      expect({ model, hasThink: 'think' in body }).toEqual({ model, hasThink: false });
+      expect({ model, optThink: 'think' in (body.options as object) }).toEqual({ model, optThink: false });
+    }
   });
 
-  it('disables thinking when the user opts out', async () => {
-    const options = await capturedOptions('qwen3.5:latest', { ollamaDisableThinking: true });
-    expect(options.think).toBe(false);
-  });
-
-  it('disables thinking for known-problematic models even without an opt-out', async () => {
-    // These stall / stop emitting tool calls with thinking on. The list was
-    // honored ONLY by the eval harness — production shipped the failure mode.
-    for (const model of ['qwen3:8b', 'qwen3:14b', 'qwen3:32b', 'glm-4.7-flash:latest']) {
-      const options = await capturedOptions(model, { ollamaDisableThinking: false });
-      expect({ model, think: options.think }).toEqual({ model, think: false });
+  it('sends think:false at the TOP LEVEL, never inside options, when the user opts out (#469)', async () => {
+    // Ollama reads `think` beside model/messages/options and ignores option
+    // keys it doesn't recognise, so `options.think` never turned thinking off.
+    for (const model of MODELS) {
+      const body = await capturedBody(model, { ollamaDisableThinking: true });
+      expect({ model, think: body.think }).toEqual({ model, think: false });
+      expect({ model, optThink: 'think' in (body.options as object) }).toEqual({ model, optThink: false });
     }
   });
 });
@@ -1185,11 +1210,6 @@ describe('complete() and completeFIM() request options (#421)', () => {
     await new OllamaBackend('http://localhost:11434').complete(model, '', [{ role: 'user', content: 'hi' }], maxTokens);
     return JSON.parse(mockFetch.mock.calls.at(-1)![1].body as string);
   }
-
-  it("sends the caller's maxTokens as num_predict", async () => {
-    const body = await completeBody('gemma4:e4b', 512);
-    expect((body.options as Record<string, unknown>).num_predict).toBe(512);
-  });
 
   it('sends no think field while thinking is left on, whatever the model', async () => {
     await withConfig({ ollamaDisableThinking: false });

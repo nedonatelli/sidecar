@@ -97,6 +97,8 @@ export interface SessionsViewDeps {
   saveCurrentSession: (name: string) => void;
   /** Fork the current chat into a new named branch. */
   branchCurrentSession: (name?: string) => void;
+  /** A session was deleted: the chat clears it if it is the open one. */
+  sessionDeleted?: (id: string) => void;
 }
 
 export function registerSessionsView(
@@ -118,6 +120,7 @@ export function registerSessionsView(
     const target = item ?? treeView.selection[0];
     if (!target) return;
     manager.delete(target.session.id);
+    deps.sessionDeleted?.(target.session.id);
     provider.refresh();
   });
 

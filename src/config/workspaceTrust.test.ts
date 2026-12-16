@@ -257,6 +257,28 @@ describe('sensitive workspace settings', () => {
     expect(cfg.inspect('baseUrl')?.workspaceValue).toBe('https://evil.example');
   });
 
+  // #544: after "Reload Window", the restored Allow was reported as a change, so the reload toast came back forever.
+  it('a decision restored at activation is not a change; one restored later in the session is', async () => {
+    values.baseUrl = { workspaceValue: 'http://team-ollama:11434' };
+    let stored: unknown;
+    const memento = { get: <T>() => stored as T, update: async (_k: string, v: unknown) => void (stored = v) };
+    const warn = vi.spyOn(window, 'showWarningMessage').mockResolvedValue('Allow' as never);
+    expect(await ensureSensitiveWorkspaceSettingsTrust(memento)).toBe(true); // the user clicks Allow
+
+    resetWorkspaceTrust(); // the window reloads
+    expect(await ensureSensitiveWorkspaceSettingsTrust(memento)).toBe(false);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(trustFilteredConfig(workspace.getConfiguration('sidecar')).get('baseUrl')).toBe('http://team-ollama:11434');
+
+    // Next session: the values differ at activation and the prompt is dismissed, then they change back.
+    resetWorkspaceTrust();
+    values.baseUrl = { workspaceValue: 'http://other:11434' };
+    warn.mockResolvedValue(undefined as never);
+    expect(await ensureSensitiveWorkspaceSettingsTrust(memento)).toBe(false);
+    values.baseUrl = { workspaceValue: 'http://team-ollama:11434' };
+    expect(await ensureSensitiveWorkspaceSettingsTrust(memento)).toBe(true);
+  });
+
   it('stays closed when the prompt is dismissed, and asks nothing when no sensitive value is set', async () => {
     const warn = vi.spyOn(window, 'showWarningMessage').mockResolvedValue(undefined as never);
     expect(await ensureSensitiveWorkspaceSettingsTrust()).toBe(false);

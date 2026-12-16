@@ -24,9 +24,35 @@ export function mergePermLevel(user: ToolPermLevel | undefined, policy: ToolPerm
 }
 
 let activePolicy: RepoPolicy | null = null;
+const policyListeners = new Set<() => void>();
 
 export function setActivePolicy(policy: RepoPolicy | null): void {
   activePolicy = policy;
+  for (const listener of policyListeners) listener();
+}
+
+/** Called after every setActivePolicy, so the status bar's shield follows a reload. */
+export function onActivePolicyChange(listener: () => void): { dispose(): void } {
+  policyListeners.add(listener);
+  return { dispose: () => policyListeners.delete(listener) };
+}
+
+/**
+ * One policy for a multi-root workspace: each tool at the strictest level any
+ * root's policy sets. Only the first root's file used to be read (#580). Null
+ * when no root has a policy.
+ */
+export function combinePolicies(policies: readonly (RepoPolicy | null)[]): RepoPolicy | null {
+  const present = policies.filter((p): p is RepoPolicy => p !== null);
+  if (present.length === 0) return null;
+  const toolPermissions: Record<string, ToolPermLevel> = {};
+  for (const policy of present) {
+    for (const [tool, level] of Object.entries(policy.toolPermissions ?? {})) {
+      const current = toolPermissions[tool];
+      if (current === undefined || PERM_ORDER[level] > PERM_ORDER[current]) toolPermissions[tool] = level;
+    }
+  }
+  return { version: 1, toolPermissions };
 }
 
 export function getActivePolicy(): RepoPolicy | null {

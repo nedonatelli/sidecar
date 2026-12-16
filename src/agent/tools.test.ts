@@ -130,6 +130,7 @@ vi.mock('../github/auth.js', () => ({
 // Mock agent/securityScanner
 vi.mock('./securityScanner.js', () => ({
   scanFile: vi.fn(() => Promise.resolve([])),
+  scanContent: vi.fn(() => []),
   formatIssues: vi.fn(() => ''),
   redactSecrets: vi.fn((s: string) => s),
 }));

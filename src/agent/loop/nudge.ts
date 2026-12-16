@@ -36,11 +36,14 @@ export const NUDGE_SOURCES = [
   'syntax',
   // the loop's own turn handling (loop.ts)
   'tool-call-parse',
+  'tool-not-offered',
   'degenerate-output',
   'output-limit',
   'empty-response',
+  'thinking-only',
   'cycle-nudge',
   'final-answer',
+  'run-status',
   // the multi-file edit planner's turn (editPlanner.ts, recorded by dispatchToolUses)
   'edit-plan',
   'edit-plan-revise',

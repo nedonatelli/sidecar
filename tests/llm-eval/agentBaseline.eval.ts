@@ -31,6 +31,7 @@ import {
   runConfigForProvenance,
   isWrappedInfraFailure,
 } from './agentHarness.js';
+import { withSeedOffset } from './seedOffset.js';
 import type { AgentEvalCase } from './agentTypes.js';
 import { compareProvenance, currentProvenance, type BaselineProvenance } from './baselineProvenance.js';
 import { ALL_AGENT_CASES } from './allCases.js';
@@ -229,7 +230,7 @@ describe.skipIf(!backend)('agent regression baseline', () => {
             const results = [r];
             for (let t = 1; t < TRIALS; t++) {
               try {
-                const extra = await runAgentCase(c, backend!);
+                const extra = await withSeedOffset(t, () => runAgentCase(c, backend!));
                 if (!extra.apiUnavailable) results.push(extra);
               } catch (err) {
                 if (!isWrappedInfraFailure(err)) throw err;
@@ -328,8 +329,17 @@ describe.skipIf(!backend)('agent regression baseline', () => {
         if (!base.passed && r.passed) improvements.push(c.id);
 
         if (base.passed && !r.passed) {
-          // Retry once — filter a stochastic flip from a real regression.
-          const retry = await runAgentCase(c, backend!);
+          // Retry once, on another seed: filter a stochastic flip from a real
+          // regression. An infra failure here excludes this case, as on the
+          // first run, instead of ending the whole verification.
+          let retry: Awaited<ReturnType<typeof runAgentCase>>;
+          try {
+            retry = await withSeedOffset(1, () => runAgentCase(c, backend!));
+          } catch (err) {
+            if (!isWrappedInfraFailure(err)) throw err;
+            console.warn(`[baseline] ${c.id}: retry infra failure — excluded from the check`);
+            continue;
+          }
           if (retry.apiUnavailable) {
             console.warn(`[baseline] ${c.id}: retry API-unavailable — excluded`);
           } else if (!retry.passed) {

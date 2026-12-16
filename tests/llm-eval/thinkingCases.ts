@@ -113,7 +113,11 @@ export const THINKING_CASES: AgentEvalCase[] = [
         matchesRegex: [
           {
             path: 'src/version.ts',
-            patterns: [/split\s*\(\s*['"]\.['"]|parseInt|Number\s*\(|semver/],
+            // `semver` only as an import: the fixture's doc comment says "semver
+            // strings", so the bare word matched the unfixed file.
+            patterns: [
+              /split\s*\(\s*['"]\.['"]|parseInt|Number\s*\(|numeric:\s*true|from\s+['"]semver['"]|require\(\s*['"]semver['"]/,
+            ],
           },
         ],
         // The naive string comparison must be gone.

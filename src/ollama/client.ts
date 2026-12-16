@@ -2,7 +2,7 @@ import type { ChatMessage, ToolDefinition, StreamEvent } from './types.js';
 import { logger } from '../system/logger.js';
 import type { ApiBackend, ResponseFormat } from './backend.js';
 import { AnthropicBackend } from './anthropicBackend.js';
-import { OllamaBackend, ollamaNumCtxOverride } from './ollamaBackend.js';
+import { OllamaBackend } from './ollamaBackend.js';
 import { OpenAIBackend } from './openaiBackend.js';
 import { KickstandBackend } from './kickstandBackend.js';
 import { OpenRouterBackend } from './openrouterBackend.js';
@@ -14,12 +14,10 @@ import { BedrockBackend } from './bedrockBackend.js';
 import {
   isLocalOllama,
   isLocalOpenAiCompatible,
-  contextLengthFromModelsList,
   detectProvider,
   getConfig,
   identifyOllamaServer,
 } from '../config/settings.js';
-import { openAiApiRoot } from '../config/settings/backends.js';
 import { MODEL_CONTEXT_LENGTHS } from '../config/constants.js';
 import { RateLimitStore } from './rateLimitState.js';
 import { spendTracker } from './spendTracker.js';
@@ -848,98 +846,32 @@ export class SideCarClient {
       }
     }
 
-    // Self-hosted / gateway OpenAI-compatible servers (vLLM, LM Studio,
-    // together.ai…) serve models the lookup table cannot know — a vLLM model
-    // is named by its HuggingFace ID. Ask the server: vLLM reports its real
-    // --max-model-len, and a request past that limit is rejected outright.
-    // The OpenAI service itself reports nothing, so it skips the round trip.
-    if (provider === 'openai-compat' || (provider === 'openai' && !this.isOpenAiService())) {
-      const reported = await this.probeOpenAiModelsContextLength(signal);
+    // Ollama: exactly the num_ctx the backend will send, from the backend
+    // itself, so the budget and the request read one value (#558).
+    if (provider === 'ollama' && this.backend instanceof OllamaBackend) {
+      return this.backend.contextWindow(this.model, getConfig().ollamaNumCtx);
+    }
+
+    // Every OpenAI-wire server is asked first: vLLM, LM Studio and gateways
+    // serve models the lookup table cannot know (a vLLM model is named by its
+    // HuggingFace ID), and OpenRouter, Groq and Fireworks report each model's
+    // window, which they were never asked for (#558). Through the backend's
+    // own models URL, cached. The OpenAI service reports nothing, so it skips
+    // the round trip; Gemini's backend answers null for the same reason.
+    if (this.backend instanceof OpenAIBackend && !(provider === 'openai' && this.isOpenAiService())) {
+      const reported = await this.backend.contextWindowFromModels(this.model, signal);
       if (reported !== null) return reported;
     }
 
-    // For cloud providers, check the well-known context lengths lookup table.
-    // This covers Anthropic, OpenAI, Groq, Fireworks, OpenRouter, etc.
-    // Any Ollama server answers /api/show, wherever it listens; keyed on the
-    // provider, not on the :11434 URL, so an explicitly-Ollama client on another
-    // port or host learns its real window instead of a lookup-table guess.
-    if (this.resolveProvider() !== 'ollama') {
-      const known = MODEL_CONTEXT_LENGTHS[this.model];
-      if (known === undefined) {
-        logger.warn(
-          `[SideCar] Context window for "${this.model}" not in lookup table — compression thresholds may be inaccurate. Add it to MODEL_CONTEXT_LENGTHS in constants.ts.`,
-        );
-      }
-      return known ?? null;
+    // Otherwise the well-known context lengths lookup table: Anthropic,
+    // OpenAI, Bedrock, and any server that did not report a window.
+    const known = MODEL_CONTEXT_LENGTHS[this.model];
+    if (known === undefined) {
+      logger.warn(
+        `[SideCar] Context window for "${this.model}" not in lookup table — compression thresholds may be inaccurate. Add it to MODEL_CONTEXT_LENGTHS in constants.ts.`,
+      );
     }
-    // The window the backend sends as num_ctx when one is pinned. /api/show
-    // reports the model's own window, which Ollama does not use then: a
-    // budget sized to it overflowed the pinned window, and Ollama silently
-    // cut the front of the prompt, system prompt included.
-    const pinned = ollamaNumCtxOverride(getConfig().ollamaNumCtx);
-    if (pinned !== null) return pinned;
-    try {
-      // Hard-capped and abortable: this runs BEFORE the agent loop's first
-      // iteration, so an unsignalled hang here wedges the whole run with the
-      // spinner up and Stop dead (observed live in the v0.119 dogfood pass —
-      // a rename run hung 9+ minutes pre-iteration and abort had no effect).
-      // A stale probe is harmless (we fall back to 32K); a hung probe is not.
-      const timeout = AbortSignal.timeout(10_000);
-      const composed = signal ? AbortSignal.any([signal, timeout]) : timeout;
-      const response = await fetch(`${this.baseUrl}/api/show`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: this.model }),
-        signal: composed,
-      });
-      if (!response.ok) return 32_768;
-      const data = (await response.json()) as Record<string, unknown>;
-
-      // Prefer the actual runtime num_ctx from model parameters — this reflects
-      // what Ollama will actually use, not the model's theoretical max.
-      let probed: number | null = null;
-      const params = data.parameters as string | undefined;
-      if (params) {
-        const match = params.match(/^num_ctx\s+(\d+)/m);
-        if (match) probed = parseInt(match[1], 10);
-      }
-
-      // Fall back to the model_info advertised context length
-      if (probed === null) {
-        const modelInfo = data.model_info as Record<string, unknown> | undefined;
-        if (modelInfo) {
-          for (const [key, value] of Object.entries(modelInfo)) {
-            if (key.toLowerCase().includes('context_length') && typeof value === 'number') {
-              probed = value;
-              break;
-            }
-          }
-        }
-      }
-
-      return Math.max(probed ?? 0, 32_768);
-    } catch {
-      return 32_768;
-    }
-  }
-
-  /** Context window the server reports for this model on `/v1/models`, or null. */
-  private async probeOpenAiModelsContextLength(signal?: AbortSignal): Promise<number | null> {
-    try {
-      // Same bound as the Ollama probe: this runs before the first iteration,
-      // so it must never be able to hang the run.
-      const timeout = AbortSignal.timeout(10_000);
-      const headers: Record<string, string> = {};
-      if (this.apiKey && this.apiKey !== 'ollama') headers['Authorization'] = `Bearer ${this.apiKey}`;
-      const response = await fetch(`${openAiApiRoot(this.baseUrl)}/models`, {
-        headers,
-        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-      });
-      if (!response.ok) return null;
-      return contextLengthFromModelsList(await response.json(), this.model);
-    } catch {
-      return null;
-    }
+    return known ?? null;
   }
 
   private isOpenAiService(): boolean {

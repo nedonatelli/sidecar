@@ -210,6 +210,8 @@ export interface SideCarConfig {
   keepBestRatchetEnabled: boolean;
   /** Move scratch files the run created (reproduce_issue.py, ...) to .sidecar/scratchpad/ at the end (#387). */
   scratchCleanupEnabled: boolean;
+  /** Tell the model how many iterations and how much time its run has left, at a few thresholds (#631). */
+  runStatusNotesEnabled: boolean;
   planExternalizedEnabled: boolean;
   /** Chars of user messages preserved verbatim through compaction so standing instructions survive (0 disables). */
   summarizerVerbatimUserChars: number;
@@ -303,12 +305,10 @@ export interface SideCarConfig {
   /* Shadow Workspaces */
   shadowWorkspaceMode: 'off' | 'opt-in' | 'always';
   shadowWorkspaceAutoCleanup: boolean;
-  shadowWorkspaceGateCommand: string;
   /** Sweep orphan shadow worktrees left behind by a prior VS Code crash at activation.
    *  Default `true`. Disable when doing crash-recovery forensics on your own shadows. */
   shadowWorkspaceSweepOnActivation: boolean;
   /* Audit Mode */
-  auditAutoApproveReads: boolean;
   auditBufferGitCommits: boolean;
   /* Project Knowledge Index */
   projectKnowledgeEnabled: boolean;
@@ -680,6 +680,7 @@ function readConfig(): SideCarConfig {
     scaffoldingOverrides: cfg.get<ScaffoldingOverrides>('scaffolding.overrides', {}),
     keepBestRatchetEnabled: cfg.get<boolean>('scaffolding.keepBest', true),
     scratchCleanupEnabled: cfg.get<boolean>('scaffolding.scratchCleanup', true),
+    runStatusNotesEnabled: cfg.get<boolean>('scaffolding.runStatusNotes', false),
     planExternalizedEnabled: cfg.get<boolean>('plan.externalized', false),
     summarizerVerbatimUserChars: cfg.get<number>('compaction.verbatimUserChars', 0),
     durableInstructionsEnabled: cfg.get<boolean>('compaction.durableInstructions', true),
@@ -748,10 +749,8 @@ function readConfig(): SideCarConfig {
     /* Shadow Workspaces */
     shadowWorkspaceMode: cfg.get<'off' | 'opt-in' | 'always'>('shadowWorkspace.mode', 'off'),
     shadowWorkspaceAutoCleanup: cfg.get<boolean>('shadowWorkspace.autoCleanup', true),
-    shadowWorkspaceGateCommand: cfg.get<string>('shadowWorkspace.gateCommand', 'npm run check'),
     shadowWorkspaceSweepOnActivation: cfg.get<boolean>('shadowWorkspace.sweepStaleOnActivation', true),
     /* Audit Mode */
-    auditAutoApproveReads: cfg.get<boolean>('audit.autoApproveReads', true),
     auditBufferGitCommits: cfg.get<boolean>('audit.bufferGitCommits', true),
     /* Project Knowledge Index */
     projectKnowledgeEnabled: cfg.get<boolean>('projectKnowledge.enabled', true),

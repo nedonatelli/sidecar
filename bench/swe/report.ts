@@ -157,6 +157,13 @@ export function formatAblationReport(report: AblationReport, env: SweEnvelope): 
     );
     lines.push('');
   }
+  if (report.unpairedIds.length) {
+    lines.push(
+      `> ℹ️ **${report.unpairedIds.length} task(s) excluded: no prediction in one arm** (a stopped or killed ` +
+        `run). Rates above compare only tasks both arms ran. Excluded: ${report.unpairedIds.join(', ')}.`,
+    );
+    lines.push('');
+  }
   const timeouts = timeoutNotes([report.on, report.off], env.maxIterations);
   if (timeouts.length) {
     lines.push(...timeouts);

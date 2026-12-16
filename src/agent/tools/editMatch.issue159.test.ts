@@ -167,6 +167,36 @@ describe('ML-41: an exact match whose Python replacement starts at column 0', ()
   it('only for Python: elsewhere column 0 can be the intent', () => {
     expect(apply('items:\n  - a\n', '  - a', '- a')).toBe('items:\n- a\n');
   });
+
+  // A search that itself reaches column 0 -- the end of one function into the
+  // next `def` -- has column-0 lines on purpose. Indenting the whole replacement
+  // nested the new and the next definitions inside the previous one, and the
+  // syntax check then refused a correct edit (193 of 193 such Lite-300 calls).
+  it('leaves a replacement alone when the search reaches column 0 itself', async () => {
+    const file = 'def f():\n    return x\n\n\ndef g():\n    pass\n';
+    const { written } = await run(file, {
+      path: 'm.py',
+      search: '    return x\n\n\ndef g():',
+      replace: '    return x\n\n\ndef h():\n    return 1\n\n\ndef g():',
+    });
+    expect(written).toBe('def f():\n    return x\n\n\ndef h():\n    return 1\n\n\ndef g():\n    pass\n');
+  });
+});
+
+describe('a search with less indentation than its line', () => {
+  it('re-bases a column-0 replacement onto the full line indentation, inside a loop', () => {
+    const file = 'def f(xs):\n    for i in xs:\n        return i\n';
+    const m = findEditMatch(file, '    return i', 'return i + 1', { rebaseColumnZero: true })!;
+    expect(file.slice(0, m.start) + m.replacement + file.slice(m.end)).toBe(
+      'def f(xs):\n    for i in xs:\n        return i + 1\n',
+    );
+  });
+
+  it('does not double the indentation when the replacement carries it', () => {
+    const file = 'def f():\n    x = 1\n    return x\n';
+    const m = findEditMatch(file, 'x = 1', '    x = 2')!;
+    expect(file.slice(0, m.start) + m.replacement + file.slice(m.end)).toBe('def f():\n    x = 2\n    return x\n');
+  });
 });
 
 describe('ML-25, ML-26, ML-27: span edges', () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { classifyFailure, isInfraFailure } from './failureClassification.js';
+import { classifyFailure, isInfraFailure, reasonAfterThrow } from './failureClassification.js';
 
 describe('classifyFailure', () => {
   it('classifies a fetch failure as infra', () => {
@@ -125,5 +125,22 @@ describe('a per-task timeout is a harness-timeout, not a capability failure (#30
   });
   it('only the recorded timeout reason, not any text mentioning a timeout', () => {
     expect(classifyFailure(new Error('model returned: per-task timeout after 5ms?')).kind).toBe('capability');
+  });
+});
+
+// #573 item 5: the abort the per-task timer causes classifies as infra, which
+// would drop a timed-out task from both arms. The timer's reason is kept.
+describe('reasonAfterThrow', () => {
+  const abort = Object.assign(new Error('This operation was aborted'), { name: 'AbortError' });
+
+  it('keeps the per-task timeout reason over the abort it caused', () => {
+    expect(reasonAfterThrow('per-task timeout after 2400000ms', abort)).toEqual({
+      reason: 'per-task timeout after 2400000ms',
+      kind: 'harness-timeout',
+    });
+  });
+
+  it('classifies the throw when no timeout was recorded', () => {
+    expect(reasonAfterThrow(undefined, new Error('fetch failed'))).toEqual({ reason: 'fetch failed', kind: 'infra' });
   });
 });

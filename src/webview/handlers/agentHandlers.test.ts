@@ -6,6 +6,7 @@ import {
   handleSearchMemories,
   handleGetSkillsForMenu,
   handleToggleVerbose,
+  handleSetThinking,
 } from './infoHandlers.js';
 import { window, workspace, ConfigurationTarget } from 'vscode';
 
@@ -1169,6 +1170,46 @@ describe('handleToggleVerbose', () => {
   });
 });
 
+describe('handleSetThinking (header Thinking switch)', () => {
+  let update: ReturnType<typeof vi.fn>;
+  let inspected: Record<string, unknown> | undefined;
+  beforeEach(() => {
+    update = vi.fn().mockResolvedValue(undefined);
+    inspected = undefined;
+    vi.spyOn(workspace, 'getConfiguration').mockReturnValue({
+      get: (_key: string, def?: unknown) => def,
+      update,
+      has: () => false,
+      inspect: () => inspected,
+    } as unknown as ReturnType<typeof workspace.getConfiguration>);
+  });
+
+  it('switch on writes disableThinking false; switch off writes true', async () => {
+    await handleSetThinking({ postMessage: vi.fn() } as never, true);
+    expect(update).toHaveBeenLastCalledWith('ollama.disableThinking', false, ConfigurationTarget.Global);
+    await handleSetThinking({ postMessage: vi.fn() } as never, false);
+    expect(update).toHaveBeenLastCalledWith('ollama.disableThinking', true, ConfigurationTarget.Global);
+  });
+
+  it('writes the scope that already holds the value, like /verbose (#419)', async () => {
+    inspected = { workspaceValue: true };
+    await handleSetThinking({ postMessage: vi.fn() } as never, true);
+    expect(update).toHaveBeenCalledWith('ollama.disableThinking', false, ConfigurationTarget.Workspace);
+    inspected = { workspaceFolderValue: true };
+    await handleSetThinking({ postMessage: vi.fn() } as never, true);
+    expect(update).toHaveBeenLastCalledWith('ollama.disableThinking', false, ConfigurationTarget.WorkspaceFolder);
+  });
+
+  it('a failed write sends the switch back to the stored state and reports it', async () => {
+    update.mockRejectedValueOnce(new Error('read-only settings'));
+    const state = { postMessage: vi.fn() };
+    await handleSetThinking(state as never, false);
+    const sent = state.postMessage.mock.calls.map((c: unknown[]) => c[0] as { command: string });
+    expect(sent.map((m) => m.command)).toEqual(['thinkingState', 'error']);
+    expect(sent[0]).toMatchObject({ thinkingEnabled: true });
+  });
+});
+
 describe('handleCompactContext', () => {
   it('posts "already minimal" when fewer than 4 messages', async () => {
     const state = {
@@ -1319,6 +1360,50 @@ describe('handleInit', () => {
     expect(state.postMessage).toHaveBeenCalledWith(expect.objectContaining({ command: 'done' }));
     expect(state.postMessage).toHaveBeenCalledWith(
       expect.objectContaining({ command: 'assistantMessage', content: expect.stringContaining('SIDECAR.md') }),
+    );
+  });
+});
+
+// #563: two races in the chat state.
+describe('chat-state races (#563)', () => {
+  it("/batch's cleanup leaves a newer run's controller and spinner alone", async () => {
+    const { parseBatchInput, runBatch } = await import('../../agent/batch.js');
+    // Earlier tests leave one-shot mocks queued; this one needs its own.
+    vi.mocked(parseBatchInput).mockReset();
+    vi.mocked(runBatch).mockReset();
+    vi.mocked(parseBatchInput).mockReturnValue({ mode: 'sequential', tasks: [{ id: 0, prompt: 't' }] } as never);
+    const mod = await import('./agentHandlers.js');
+    const state = {
+      client: { updateConnection: vi.fn(), updateModel: vi.fn(), updateSystemPrompt: vi.fn() },
+      postMessage: vi.fn(),
+      abortController: null as AbortController | null,
+    };
+    const newer = new AbortController();
+    vi.mocked(runBatch).mockImplementation((async () => {
+      state.abortController = newer; // a chat message started its own run mid-batch
+      return [];
+    }) as never);
+    await mod.handleBatch(state as never, '- t');
+    expect(state.abortController).toBe(newer);
+    expect(state.postMessage).not.toHaveBeenCalledWith({ command: 'setLoading', isLoading: false });
+  });
+
+  it('/compact drops its summary when the conversation changed while it ran', async () => {
+    const messages = Array.from({ length: 6 }, (_, i) => ({ role: i % 2 === 0 ? 'user' : 'assistant', content: 'm' }));
+    const state = { messages, chatGeneration: 0, client: {}, saveHistory: vi.fn(), postMessage: vi.fn() };
+    mockSummarize.mockImplementationOnce(async () => {
+      state.chatGeneration++; // New chat during the summary
+      return {
+        messages: [{ role: 'user', content: 'summary' }],
+        freedChars: 900,
+        metadata: { turnsSummarized: 3, turnsCount: 5 },
+      };
+    });
+    await handleCompactContext(state as never);
+    expect(state.messages).toHaveLength(6);
+    expect(state.saveHistory).not.toHaveBeenCalled();
+    expect(state.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ content: expect.stringContaining('Compaction discarded') }),
     );
   });
 });

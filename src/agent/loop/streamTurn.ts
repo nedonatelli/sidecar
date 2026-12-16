@@ -78,6 +78,42 @@ export interface TurnResult {
   fenceWrite?: { path: string; content: string };
   /** The code a text-only turn printed for its one target file (textParsing printedCodeTarget), for the same check. */
   printedCode?: { path: string; code: string };
+  /**
+   * Set when the turn was thinking only and that thinking was held back from
+   * the reply (see {@link shouldHoldBackThinking}): its length in characters.
+   * `fullText` is empty, and the loop re-prompts the model to act (#506).
+   */
+  heldBackThinkingChars?: number;
+}
+
+/** How many thinking-only turns in a run are re-prompted before the thinking is accepted as the reply (#506). */
+export const MAX_THINKING_ONLY_REPROMPTS = 2;
+
+/**
+ * Thinking this long is work in progress, not a short answer. The answer the
+ * fallback below was written for was one sentence; the traces that ended
+ * Lite-300 runs with nothing on disk were 3-17k characters (#506).
+ */
+export const THINKING_ONLY_WORK_CHARS = 1500;
+
+/**
+ * Whether a thinking-only turn's thinking should be held back from the reply,
+ * and the model re-prompted to act, instead of being promoted to the reply.
+ *
+ * Promoting it is right for a short answer that arrived on the thinking
+ * channel. It is wrong for reasoning about an edit the model never made: that
+ * trace -- often looping over the same unchanged code block -- went into the
+ * history as the model's reply, fired the code-not-applied re-prompt on every
+ * turn, and once those were spent ended the run 'natural' with nothing on disk
+ * (Lite-300 qwen3.8:27b: 40 of 44 empty patches; #506).
+ *
+ * Held back only while tools are offered (with none, the thinking is the only
+ * answer there can be) and only for the first MAX_THINKING_ONLY_REPROMPTS such
+ * turns, so a model that answers only in thinking still gets its answer out.
+ */
+export function shouldHoldBackThinking(thinking: string, toolsOffered: boolean, repromptsUsed: number): boolean {
+  if (!toolsOffered || repromptsUsed >= MAX_THINKING_ONLY_REPROMPTS) return false;
+  return thinking.length >= THINKING_ONLY_WORK_CHARS || thinking.includes('```');
 }
 
 /**
@@ -147,9 +183,30 @@ async function buildEpisodicAddon(client: SideCarClient, state: LoopState): Prom
  * model passed. One catalog, consumed twice, cannot drift.
  */
 export function resolveIterationTools(state: LoopState): ToolDefinition[] {
-  if (state.approvalMode !== 'plan') return state.tools;
-  if (state.scaffoldingProfile?.planModeAskUser === false) return [];
-  return state.tools.filter((t) => t.name === 'ask_user');
+  const offered =
+    state.approvalMode !== 'plan'
+      ? state.tools
+      : state.scaffoldingProfile?.planModeAskUser === false
+        ? []
+        : state.tools.filter((t) => t.name === 'ask_user');
+  // A tool withdrawn for its spent budget (#510) is no longer offered.
+  const withdrawn = state.withdrawnTools;
+  return withdrawn && withdrawn.size > 0 ? offered.filter((t) => !withdrawn.has(t.name)) : offered;
+}
+
+/**
+ * The tools a text-form call is parsed against: this iteration's catalog plus
+ * any tool withdrawn for its budget (#510). A text-form call to a withdrawn
+ * tool is still recognized as a call, so dispatch refuses it and the refusal
+ * is counted, as it is for a native call; read as prose it would slip past the
+ * budget stop. Plan mode is not widened: there a call parsed from text is
+ * exactly what resolveIterationTools exists to prevent.
+ */
+export function resolveTextCallTools(state: LoopState): ToolDefinition[] {
+  const offered = resolveIterationTools(state);
+  const withdrawn = state.withdrawnTools;
+  if (state.approvalMode === 'plan' || !withdrawn || withdrawn.size === 0) return offered;
+  return [...offered, ...state.tools.filter((t) => withdrawn.has(t.name))];
 }
 
 function abortedPromise(signal: AbortSignal): Promise<undefined> {
@@ -294,10 +351,6 @@ export async function streamOneTurn(
           state.totalChars += event.thinking.length;
           callbacks.onCharsConsumed?.(event.thinking.length);
           fullThinkingParts.push(event.thinking);
-          const thinkingMode = state.config.thinkingMode;
-          thinkingStore.append(state.runId, event.thinking, thinkingMode).catch((err: unknown) => {
-            logger.warn('[SideCar] Thinking store append failed:', err instanceof Error ? err.message : err);
-          });
           callbacks.onThinking?.(event.thinking);
           break;
         case 'warning':
@@ -333,7 +386,9 @@ export async function streamOneTurn(
           logApiCall(
             {
               runId: state.runId,
-              model: state.config.model,
+              // The model the request went to (#497): a router, a model pin or
+              // the editor split can move the client off config.model.
+              model: client.getModel(),
               inputTokens: event.usage.inputTokens,
               outputTokens: event.usage.outputTokens,
               stopReason,
@@ -366,6 +421,14 @@ export async function streamOneTurn(
     }
   } finally {
     if (timeoutId !== undefined) clearTimeout(timeoutId);
+    // The turn's thinking goes to the log once, as one entry, including a turn
+    // that failed or was stopped. It was appended per streamed delta: three
+    // file operations and a timestamp header for every token (#567).
+    if (fullThinkingParts.length > 0) {
+      thinkingStore.append(state.runId, fullThinkingParts.join(''), state.config.thinkingMode).catch((err: unknown) => {
+        logger.warn('[SideCar] Thinking store append failed:', err instanceof Error ? err.message : err);
+      });
+    }
     // Ensure the timeout controller is always aborted so the fetch
     // connection is released even on normal completion or re-throw.
     if (!timeoutController.signal.aborted) timeoutController.abort();
@@ -389,6 +452,9 @@ export async function streamOneTurn(
   // thinking, the thinking IS the response, so surface it as text — otherwise
   // the user is left with a blank answer. Fires onText so finalText/observers
   // see it. Never fires when the model produced real text or a tool call.
+  // Long or code-bearing thinking in a run with tools is held back instead,
+  // and the loop re-prompts the model to act (shouldHoldBackThinking, #506).
+  let heldBackThinkingChars: number | undefined;
   if (
     terminated === 'none' &&
     fullTextParts.length === 0 &&
@@ -396,7 +462,9 @@ export async function streamOneTurn(
     fullThinkingParts.length > 0
   ) {
     const promoted = fullThinkingParts.join('').trim();
-    if (promoted) {
+    if (promoted && shouldHoldBackThinking(promoted, iterTools.length > 0, state.thinkingOnlyReprompts)) {
+      heldBackThinkingChars = promoted.length;
+    } else if (promoted) {
       fullTextParts.push(promoted);
       callbacks.onText(promoted);
     }
@@ -407,6 +475,7 @@ export async function streamOneTurn(
     pendingToolUses,
     stopReason,
     terminated,
+    ...(heldBackThinkingChars !== undefined ? { heldBackThinkingChars } : {}),
   };
 }
 
@@ -450,7 +519,7 @@ export function resolveTurnContent(turn: TurnResult, state: LoopState, callbacks
     // set — otherwise a text-form call to a tool that plan mode has removed is
     // still parsed and recorded as a call. See resolveIterationTools.
     const iterationTools = resolveIterationTools(state);
-    const { calls: textCalls, cleanedText } = parseTextToolCallsCleaned(rawText, iterationTools, {
+    const { calls: textCalls, cleanedText } = parseTextToolCallsCleaned(rawText, resolveTextCallTools(state), {
       callExpressions: state.config.codeAsTextRecoveryEnabled === true,
       echoSource: toolOutputText(state.messages),
     });

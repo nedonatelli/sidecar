@@ -235,6 +235,7 @@ export class Diagnostic {
 }
 
 export const env = {
+  machineId: 'test-machine-id',
   clipboard: { writeText: async () => {} },
   openExternal: vi.fn().mockResolvedValue(true),
 };
@@ -396,13 +397,6 @@ export class Location {
     public range: Range,
   ) {}
 }
-
-export const chat = {
-  createChatParticipant: (_id: string, _handler: unknown) => ({
-    iconPath: undefined as unknown,
-    dispose: () => {},
-  }),
-};
 
 export enum TestRunProfileKind {
   Run = 1,

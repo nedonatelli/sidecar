@@ -40,6 +40,17 @@ export const CHUNK_RETRIEVER_EXCLUDE = '{**/node_modules/**,**/.git/**,**/.sidec
  * it needs the shared limit and `indexScanTruncated`, not a bigger number here.
  */
 const MAX_FILES_PER_PATTERN = 200;
+/**
+ * Prose files larger than this are skipped, the workspace index's own limit.
+ * Every file was read in full: a 200 MB `logs/run.txt` was read on every turn
+ * (#559).
+ */
+const MAX_PROSE_FILE_BYTES = 100 * 1024;
+/**
+ * A finished sync is reused for this long. Each sync re-lists, re-reads and
+ * re-hashes up to 800 files; it ran again on every turn (#559).
+ */
+export const CHUNK_RESYNC_INTERVAL_MS = 60_000;
 
 /**
  * Retriever that chunks prose documents (markdown, plain text, RST) and
@@ -66,11 +77,30 @@ export class ChunkRetriever implements Retriever {
 
   constructor(private embeddingIndex: EmbeddingIndex | null) {}
 
+  private static shared = new WeakMap<EmbeddingIndex, ChunkRetriever>();
+
+  /**
+   * The retriever for `embeddingIndex`, kept across turns. A new one per turn
+   * started with no hashes and no chunks, so every turn re-read AND re-embedded
+   * the whole prose corpus, and the syncs, which outlive the turn's budget
+   * race, piled up on the embedder (#559).
+   */
+  static for(embeddingIndex: EmbeddingIndex | null): ChunkRetriever {
+    if (!embeddingIndex) return new ChunkRetriever(null);
+    let r = ChunkRetriever.shared.get(embeddingIndex);
+    if (!r) {
+      r = new ChunkRetriever(embeddingIndex);
+      ChunkRetriever.shared.set(embeddingIndex, r);
+    }
+    return r;
+  }
+
   isReady(): boolean {
     return this.embeddingIndex?.isReady() ?? false;
   }
 
   private syncPromise: Promise<void> | null = null;
+  private lastSyncAt = -Infinity;
 
   async retrieve(query: string, k: number): Promise<RetrievalHit[]> {
     if (!this.isReady()) return [];
@@ -80,12 +110,15 @@ export class ChunkRetriever implements Retriever {
     // 158s on this repo; the store is in-memory and reloads wipe it). The
     // first query searches whatever embedded within the budget; DocRetriever's
     // keyword fallback covers prose during the fill window.
-    this.syncPromise ??= this.syncIndex()
-      .catch(() => undefined)
-      .finally(() => {
-        this.syncPromise = null;
-      });
-    await Promise.race([this.syncPromise, sleepMs(RETRIEVER_SYNC_BUDGET_MS)]);
+    if (!this.syncPromise && Date.now() - this.lastSyncAt >= CHUNK_RESYNC_INTERVAL_MS) {
+      this.syncPromise = this.syncIndex()
+        .catch(() => undefined)
+        .finally(() => {
+          this.syncPromise = null;
+          this.lastSyncAt = Date.now();
+        });
+    }
+    if (this.syncPromise) await Promise.race([this.syncPromise, sleepMs(RETRIEVER_SYNC_BUDGET_MS)]);
     if (this.store.size() === 0) return [];
 
     const queryVec = await this.embeddingIndex!.embed(query);
@@ -164,6 +197,7 @@ async function discoverFiles(): Promise<Array<{ filePath: string; content: strin
       seen.add(uri.fsPath);
       if (!mayInclude(uri.fsPath)) continue;
       try {
+        if ((await workspace.fs.stat(uri)).size > MAX_PROSE_FILE_BYTES) continue;
         const bytes = await workspace.fs.readFile(uri);
         results.push({ filePath: uri.fsPath, content: Buffer.from(bytes).toString('utf-8') });
       } catch {

@@ -51,13 +51,23 @@ export function resolveTaskTool(
  */
 export function delegatedMcpToolName(
   input: Record<string, unknown>,
-  mcpManager: Pick<MCPManager, 'isServerConnected' | 'getServerToolNames'> | undefined,
+  mcpManager: Pick<MCPManager, 'isServerConnected' | 'getServerToolNames' | 'qualifiedToolName'> | undefined,
 ): string | null {
   const server = typeof input.server === 'string' ? input.server.trim() : '';
   if (!server || !mcpManager?.isServerConnected(server)) return null;
   const explicitTool = typeof input.tool === 'string' ? input.tool.trim() || undefined : undefined;
   const resolved = resolveTaskTool(server, mcpManager.getServerToolNames(server), explicitTool);
-  return 'error' in resolved ? null : `mcp_${server}_${resolved.toolName}`;
+  return 'error' in resolved ? null : catalogName(mcpManager, server, resolved.toolName);
+}
+
+/**
+ * The name the catalog, and so the user's `toolPermissions`, knows this tool
+ * by. `mcp_<server>_<tool>` built from the raw names differs from it whenever
+ * a name holds a character outside `[A-Za-z0-9_-]`, is long enough to be
+ * truncated, or collided with another server's tool.
+ */
+function catalogName(mcpManager: Pick<MCPManager, 'qualifiedToolName'>, server: string, tool: string): string {
+  return mcpManager.qualifiedToolName(server, tool) ?? `mcp_${server}_${tool}`;
 }
 
 export async function delegateToMcp(input: Record<string, unknown>, context?: ToolExecutorContext): Promise<string> {
@@ -98,8 +108,9 @@ export async function delegateToMcp(input: Record<string, unknown>, context?: To
 
   // A deny the user set on the target MCP tool must hold when it is reached
   // this way too; the executor only ever sees the name `delegate_to_mcp`.
-  if (cfg.toolPermissions?.[`mcp_${server}_${resolved.toolName}`] === 'deny') {
-    throw new Error(`Tool "mcp_${server}_${resolved.toolName}" is denied by sidecar.toolPermissions.`);
+  const qualified = catalogName(mcpManager, server, resolved.toolName);
+  if (cfg.toolPermissions?.[qualified] === 'deny') {
+    throw new Error(`Tool "${qualified}" is denied by sidecar.toolPermissions.`);
   }
 
   // Redact secrets before the payload leaves for a third-party MCP server.

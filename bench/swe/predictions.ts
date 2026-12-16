@@ -15,19 +15,19 @@ import type { ArmName, OfficialPrediction, SwePrediction } from './types.js';
  * the resolved reports are clearly attributable.
  */
 export function toPredictionsJsonl(predictions: SwePrediction[], modelName: string, arm: ArmName): string {
-  return (
-    predictions
-      .filter((p) => p.arm === arm)
-      .map((p) => {
-        const line: OfficialPrediction = {
-          instance_id: p.instance_id,
-          model_name_or_path: `${modelName}__${arm}`,
-          model_patch: p.model_patch,
-        };
-        return JSON.stringify(line);
-      })
-      .join('\n') + '\n'
-  );
+  // No rows is an empty file: a lone "\n" became a blank line once shard files
+  // were concatenated, and the scorer rejects the whole file on it.
+  return predictions
+    .filter((p) => p.arm === arm)
+    .map((p) => {
+      const line: OfficialPrediction = {
+        instance_id: p.instance_id,
+        model_name_or_path: `${modelName}__${arm}`,
+        model_patch: p.model_patch,
+      };
+      return JSON.stringify(line) + '\n';
+    })
+    .join('');
 }
 
 /**

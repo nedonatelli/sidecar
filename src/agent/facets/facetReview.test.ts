@@ -3,11 +3,8 @@ import { Uri, window, commands, workspace } from 'vscode';
 import {
   filesTouchedByDiff,
   planFacetReview,
-  reviewFacetBatch,
   createDefaultFacetReviewUi,
   getWorkspaceMainRoot,
-  type FacetReviewUi,
-  type FacetReviewDeps,
 } from './facetReview.js';
 import type { FacetDispatchBatchResult, FacetDispatchResult } from './facetDispatcher.js';
 
@@ -64,31 +61,6 @@ function makeBatch(results: FacetDispatchResult[]): FacetDispatchBatchResult {
   return { results, rpcWireTrace: [] };
 }
 
-function makeFakeUi(): FacetReviewUi & { quickPickSequence: Array<unknown>; calls: Record<string, unknown[]> } {
-  const calls: Record<string, unknown[]> = { showInfo: [], showError: [], openDiff: [] };
-  return {
-    calls,
-    quickPickSequence: [],
-    async showQuickPick<T extends { label: string }>(items: T[]) {
-      const next = this.quickPickSequence.shift();
-      if (next === undefined) return undefined;
-      if (typeof next === 'number') return items[next as number] as T;
-      // Match by label fragment.
-      const needle = String(next);
-      return items.find((i) => i.label.includes(needle));
-    },
-    showInfo(msg) {
-      calls.showInfo.push(msg);
-    },
-    showError(msg) {
-      calls.showError.push(msg);
-    },
-    async openDiff(left, right, title) {
-      calls.openDiff.push({ left, right, title });
-    },
-  };
-}
-
 describe('filesTouchedByDiff', () => {
   it('extracts git-header paths', () => {
     expect(filesTouchedByDiff(GIT_DIFF)).toEqual(['src/a.ts']);
@@ -138,160 +110,6 @@ describe('planFacetReview', () => {
     expect(c.overlapsWith).toEqual([]);
   });
 });
-
-describe('reviewFacetBatch', () => {
-  it('returns empty outcome + info toast when nothing is reviewable', async () => {
-    const ui = makeFakeUi();
-    const outcome = await reviewFacetBatch(makeBatch([makeResult('empty')]), {
-      ui,
-      mainRoot: '/ws',
-    });
-    expect(outcome.applied).toEqual([]);
-    expect(ui.calls.showInfo).toHaveLength(1);
-  });
-
-  it('applies a single facet via the default diff path when user clicks accept', async () => {
-    const applyDiff = vi.fn().mockResolvedValue('applied');
-    const ui = makeFakeUi();
-    // Sequence: pick facet "coder", then click "Accept".
-    ui.quickPickSequence = ['coder', 'Accept'];
-
-    const outcome = await reviewFacetBatch(makeBatch([makeResult('coder', GIT_DIFF)]), {
-      ui,
-      mainRoot: '/ws',
-      applyDiff,
-    });
-
-    expect(applyDiff).toHaveBeenCalledTimes(1);
-    expect(applyDiff).toHaveBeenCalledWith('/ws', GIT_DIFF);
-    expect(outcome.applied).toEqual(['coder']);
-    expect(outcome.rejected).toEqual([]);
-    expect(outcome.failed).toEqual([]);
-  });
-
-  it('rejects a facet without calling applyDiff', async () => {
-    const applyDiff = vi.fn();
-    const ui = makeFakeUi();
-    ui.quickPickSequence = ['coder', 'Reject'];
-    const outcome = await reviewFacetBatch(makeBatch([makeResult('coder', GIT_DIFF)]), {
-      ui,
-      mainRoot: '/ws',
-      applyDiff,
-    });
-    expect(applyDiff).not.toHaveBeenCalled();
-    expect(outcome.rejected).toEqual(['coder']);
-  });
-
-  it('records failed apply with the thrown error message', async () => {
-    const applyDiff = vi.fn().mockRejectedValue(new Error('patch does not apply'));
-    const ui = makeFakeUi();
-    ui.quickPickSequence = ['coder', 'Accept'];
-    const outcome = await reviewFacetBatch(makeBatch([makeResult('coder', GIT_DIFF)]), {
-      ui,
-      mainRoot: '/ws',
-      applyDiff,
-    });
-    expect(outcome.applied).toEqual([]);
-    expect(outcome.failed).toEqual([{ facetId: 'coder', error: 'patch does not apply' }]);
-    expect(ui.calls.showError).toHaveLength(1);
-  });
-
-  it('keeps facets in pending on Skip and returns them as cancelledRemaining when the user dismisses', async () => {
-    const applyDiff = vi.fn();
-    const ui = makeFakeUi();
-    // Pick "coder", then Skip, then dismiss the top-level picker (undefined).
-    ui.quickPickSequence = ['coder', 'Skip'];
-    const outcome = await reviewFacetBatch(makeBatch([makeResult('coder', GIT_DIFF)]), {
-      ui,
-      mainRoot: '/ws',
-      applyDiff,
-    });
-    expect(outcome.applied).toEqual([]);
-    expect(outcome.rejected).toEqual([]);
-    expect(outcome.cancelledRemaining).toEqual(['coder']);
-  });
-
-  it('stops the loop when the facet picker is dismissed', async () => {
-    const applyDiff = vi.fn();
-    const ui = makeFakeUi();
-    // Dismiss immediately (empty sequence).
-    const outcome = await reviewFacetBatch(makeBatch([makeResult('a', GIT_DIFF), makeResult('b', GIT_DIFF)]), {
-      ui,
-      mainRoot: '/ws',
-      applyDiff,
-    });
-    expect([...outcome.cancelledRemaining].sort()).toEqual(['a', 'b']);
-  });
-
-  it('opens the diff viewer and re-prompts after Show diff', async () => {
-    const applyDiff = vi.fn().mockResolvedValue('ok');
-    const writeTempFile = vi.fn().mockResolvedValue(Uri.file('/tmp/fake'));
-    const ui = makeFakeUi();
-    // Pick coder → "Show diff" → (re-prompted) → "Accept".
-    ui.quickPickSequence = ['coder', 'Show diff', 'Accept'];
-
-    const outcome = await reviewFacetBatch(makeBatch([makeResult('coder', GIT_DIFF)]), {
-      ui,
-      mainRoot: '/ws',
-      applyDiff,
-      writeTempFile,
-    } as FacetReviewDeps);
-
-    expect(ui.calls.openDiff).toHaveLength(1);
-    expect(writeTempFile).toHaveBeenCalledTimes(2);
-    expect(outcome.applied).toEqual(['coder']);
-  });
-
-  it('auto-fails overlapping facets when the first one fails to apply', async () => {
-    // Both facets touch src/a.ts, so they overlap.
-    const applyDiff = vi.fn().mockRejectedValue(new Error('patch does not apply'));
-    const ui = makeFakeUi();
-    // User picks 'a', accepts, apply throws → 'b' should be auto-failed.
-    ui.quickPickSequence = ['a', 'Accept'];
-
-    const outcome = await reviewFacetBatch(makeBatch([makeResult('a', GIT_DIFF), makeResult('b', GIT_DIFF)]), {
-      ui,
-      mainRoot: '/ws',
-      applyDiff,
-    });
-
-    // 'a' failed to apply
-    expect(outcome.failed.find((f) => f.facetId === 'a')).toBeDefined();
-    // 'b' was blocked automatically — must appear in failed, NOT cancelledRemaining
-    const bFailed = outcome.failed.find((f) => f.facetId === 'b');
-    expect(bFailed).toBeDefined();
-    expect(bFailed?.error).toContain('blocked');
-    expect(outcome.cancelledRemaining).not.toContain('b');
-    // Two showError calls: one for 'a' failing, one for 'b' being blocked
-    expect(ui.calls.showError).toHaveLength(2);
-  });
-
-  it('applies multiple facets in the user-chosen order', async () => {
-    const applyOrder: string[] = [];
-    const applyDiff = vi.fn().mockImplementation(async (_root, diff: string) => {
-      applyOrder.push(diff.includes('/a.ts') ? 'a' : 'b');
-      return 'ok';
-    });
-    const ui = makeFakeUi();
-    // Pick b → Accept → pick a → Accept.
-    ui.quickPickSequence = ['b', 'Accept', 'a', 'Accept'];
-
-    const aDiff = `diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-a\n+A\n`;
-    const bDiff = `diff --git a/src/b.ts b/src/b.ts\n--- a/src/b.ts\n+++ b/src/b.ts\n@@ -1 +1 @@\n-b\n+B\n`;
-    const outcome = await reviewFacetBatch(makeBatch([makeResult('a', aDiff), makeResult('b', bDiff)]), {
-      ui,
-      mainRoot: '/ws',
-      applyDiff,
-    });
-
-    expect(outcome.applied).toEqual(['b', 'a']);
-    expect(applyOrder).toEqual(['b', 'a']);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// createDefaultFacetReviewUi
-// ---------------------------------------------------------------------------
 
 describe('createDefaultFacetReviewUi', () => {
   it('returns an object with all required methods', () => {

@@ -88,6 +88,12 @@ export class ShadowWorkspace {
     return this.shadowGit.diffAgainstHead(this.baseSha || 'HEAD');
   }
 
+  /** The files the shadow changed against its base, relative to the worktree root, with git status letters. */
+  async changedFiles(): Promise<{ path: string; status: string }[]> {
+    this.ensureActive();
+    return this.shadowGit.changedPathsWithStatus(this.baseSha || 'HEAD');
+  }
+
   /**
    * Apply the shadow's diff onto the main working tree. Stages the
    * changes so the user sees them in `git status` as staged. Returns

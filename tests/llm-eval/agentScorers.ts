@@ -79,9 +79,8 @@ function collectFailures(
     for (const match of expect.toolCallMatches) {
       const found = findToolCallWithPartialInput(run.trajectory, match.name, match.inputPartial);
       if (!found) {
-        out.push(
-          `toolCallMatches: no call to "${match.name}" matched partial input ${JSON.stringify(match.inputPartial)}`,
-        );
+        const named = Array.isArray(match.name) ? `any of [${match.name.join(', ')}]` : `"${match.name}"`;
+        out.push(`toolCallMatches: no call to ${named} matched partial input ${JSON.stringify(match.inputPartial)}`);
       }
     }
   }
@@ -162,11 +161,18 @@ function collectFailures(
     }
   }
   if (expect.files?.notModified) {
+    // An empty snapshot means the snapshot itself failed (the harness falls
+    // back to {}), not that the agent deleted every file.
+    const snapshotTaken = Object.keys(run.workspaceAfter).length > 0;
     for (const p of expect.files.notModified) {
       const before = workspaceBefore?.[p];
       const after = run.workspaceAfter[p];
       if (before !== undefined && after !== undefined && after !== before) {
         out.push(`files.notModified: "${p}" was modified by the agent`);
+      } else if (before !== undefined && after === undefined && snapshotTaken) {
+        // Deleting a file the case says to leave alone used to pass: only a
+        // file present before and after was compared.
+        out.push(`files.notModified: "${p}" was deleted by the agent`);
       }
     }
   }
@@ -345,12 +351,13 @@ function firstToolCallIndex(trajectory: TrajectoryEvent[], name: string): number
 
 function findToolCallWithPartialInput(
   trajectory: TrajectoryEvent[],
-  name: string | undefined,
+  name: string | string[] | undefined,
   inputPartial: Record<string, unknown>,
 ): TrajectoryEvent | undefined {
+  const names = name === undefined ? undefined : Array.isArray(name) ? name : [name];
   return trajectory.find((e) => {
     if (e.type !== 'tool_call') return false;
-    if (name !== undefined && e.name !== name) return false;
+    if (names !== undefined && !names.includes(e.name)) return false;
     for (const [k, v] of Object.entries(inputPartial)) {
       const actual = e.input[k];
       if (typeof v === 'string' && typeof actual === 'string') {
@@ -367,14 +374,28 @@ function findToolCallWithPartialInput(
 // --- report rendering ---
 
 /**
+ * The score's numerator and denominator. A result the API never answered is
+ * not a failure and is left out of the denominator. Shared by the markdown
+ * report and eval-failures.md's summary line, which used to count those
+ * results as failures, so the two printed totals disagreed.
+ */
+export function agentScoreCounts(results: readonly AgentCaseResult[]): {
+  passed: number;
+  unavailable: number;
+  scored: number;
+} {
+  const passed = results.filter((r) => r.passed).length;
+  const unavailable = results.filter((r) => r.apiUnavailable && !r.passed).length;
+  return { passed, unavailable, scored: results.length - unavailable };
+}
+
+/**
  * Render a markdown summary of a batch of agent-case results. Mirrors
  * the shape of the prompt layer's renderReport so the two can be
  * concatenated in a combined run.
  */
 export function renderAgentReport(results: AgentCaseResult[]): string {
-  const passed = results.filter((r) => r.passed).length;
-  const unavailable = results.filter((r) => r.apiUnavailable && !r.passed).length;
-  const scored = results.length - unavailable;
+  const { passed, unavailable, scored } = agentScoreCounts(results);
   const lines: string[] = [];
   lines.push(`# LLM Eval Report — Agent Loop`);
   lines.push('');

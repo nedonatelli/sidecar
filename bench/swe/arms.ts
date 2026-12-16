@@ -11,10 +11,14 @@
 // token-spending verification layer (completion gate, auto-fix,
 // impact/numerical gates, regression guards, adaptive intensity). The
 // zero-token DETERMINISTIC control (cycle detection, burst cap, write/rewrite-
-// thrash defenses, the syntax gate's detection) is not config-gated and runs in
-// BOTH arms. That's intentional: the ablation measures what the verification
-// scaffolding adds, holding the free control flow constant. Document this in any
-// reported number.
+// thrash defenses, the syntax gate's detection) is not an arm override, so both
+// arms share it: the ablation measures what the verification scaffolding adds,
+// holding the free control flow constant. "Shared" is not "on" (#365):
+// SIDECAR_DISABLE_CYCLE_DETECTION=true turns off cycle detection and the burst
+// cap, and SIDECAR_DISABLE_CIRCUIT_BREAKER=true the circuit breaker, in both
+// arms. The SWE cell runners set both. Each run's manifest records them
+// (cycleDetectionDisabled, burstCapDisabled, circuitBreakerDisabled); state
+// them with any reported number.
 // ---------------------------------------------------------------------------
 
 import type { ArmName } from './types.js';

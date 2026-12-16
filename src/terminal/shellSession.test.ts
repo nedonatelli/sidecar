@@ -436,7 +436,8 @@ describeWindows("ShellSession on Windows — output is the command's, and only t
     // its interpreter, which is not what this pins.
     const dotSlash = await session.execute('./runtests.py 2>&1 || true');
     expect(dotSlash.stdout).not.toMatch(/is not recognized/);
-  }, 60_000);
+    // 6 s on a quiet Windows runner; past 60 s once on a busy one (Dec 3).
+  }, 120_000);
 
   it('keeps later commands clean too, and preserves exit codes', async () => {
     session = new ShellSession(os.tmpdir());
@@ -489,6 +490,32 @@ describe('ShellSession lifecycle (#114)', () => {
     // Still the same, live replacement -- not forgotten (and later orphaned).
     expect((session as unknown as { proc: { pid: number } | null }).proc?.pid).toBe(replacement!.pid);
     expect(session.isAlive).toBe(true);
+  }, 30_000);
+
+  // #422: the abort listener was attached only once a command had the shell.
+  it('Stop reaches a command still queued behind another (#422)', async () => {
+    session = new ShellSession(os.tmpdir());
+    const first = session.execute(sleepCmd(3), { timeout: 20_000 });
+    const controller = new AbortController();
+    const queued = session.execute('echo queued', { signal: controller.signal });
+    setTimeout(() => controller.abort(), 100);
+    const started = Date.now();
+    const result = await queued;
+    expect(Date.now() - started).toBeLessThan(2_000); // not after `first` finished
+    expect(result.timedOut).toBe(true);
+    expect(result.stdout).toContain('aborted');
+    expect(result.stdout).not.toContain('queued');
+    await first;
+  }, 30_000);
+
+  it('dispose settles a command still queued behind another (#422)', async () => {
+    session = new ShellSession(os.tmpdir());
+    const first = session.execute(sleepCmd(5), { timeout: 20_000 });
+    const queued = session.execute('echo queued');
+    await new Promise((r) => setTimeout(r, 100));
+    session.dispose();
+    await expect(queued).rejects.toThrow('disposed before the command ran');
+    await first;
   }, 30_000);
 });
 
@@ -652,3 +679,81 @@ describe.skipIf(!isWindows || !/bash\.exe$/i.test(resolveWindowsShell()))(
     );
   },
 );
+
+// Real shells on every platform: bash here, Git Bash or cmd.exe on Windows.
+describe('ShellSession on every platform (#565)', () => {
+  let session: ShellSession | undefined;
+  let dir: string;
+
+  afterEach(() => {
+    session?.dispose();
+    session = undefined;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const node = (script: string): string => `node -e "${script}"`;
+  // A background command runs through `cmd /C` on Windows, where Node's quoting
+  // breaks double quotes; a script path with no spaces needs none.
+  const printCwd = (): string => {
+    const script = path.join(dir, 'cwd.js').replace(/\\/g, '/');
+    fs.writeFileSync(script, 'console.log(process.cwd())\n');
+    return `node ${script}`;
+  };
+
+  // .native expands Windows 8.3 short names (CI's temp dir is C:\Users\RUNNER~1\...),
+  // which the JS realpath does not; case-folded because Windows paths are
+  // case-insensitive.
+  const samePath = (a: string, b: string): boolean => {
+    const norm = (p: string) => {
+      const r = fs.realpathSync.native(p);
+      return isWindows ? r.toLowerCase() : r;
+    };
+    return norm(a) === norm(b);
+  };
+
+  async function waitForBackground(s: ShellSession, id: string): Promise<string> {
+    for (let i = 0; i < 100; i++) {
+      const st = s.checkBackground(id);
+      if (st?.done) return st.output;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    throw new Error('background command did not finish');
+  }
+
+  it('starts a background command where an earlier cd left the session', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-bgcwd-'));
+    fs.mkdirSync(path.join(dir, 'frontend'));
+    session = new ShellSession(dir);
+    await session.execute('cd frontend');
+    const out = await waitForBackground(session, session.executeBackground(printCwd()));
+    expect(samePath(out.trim(), path.join(dir, 'frontend'))).toBe(true);
+  }, 30_000);
+
+  it('starts a background command in the session directory before any cd', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-bgcwd-'));
+    session = new ShellSession(dir);
+    const out = await waitForBackground(session, session.executeBackground(printCwd()));
+    expect(samePath(out.trim(), dir)).toBe(true);
+  }, 30_000);
+
+  it('keeps the exit code of a failed command while recording the directory', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-rc-'));
+    session = new ShellSession(dir);
+    const r = await session.execute(node('process.exit(3)'));
+    expect(r.exitCode).toBe(3);
+  }, 30_000);
+
+  it('decodes a character split across two reads', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-utf8-'));
+    session = new ShellSession(dir);
+    // The euro sign is E2 82 AC; the reads are 200 ms apart, so the shell
+    // delivers them as separate chunks.
+    const r = await session.execute(
+      node(
+        'process.stdout.write(Buffer.from([0xe2,0x82]));setTimeout(()=>process.stdout.write(Buffer.from([0xac,0x0a])),200)',
+      ),
+    );
+    expect(r.stdout).toContain('€');
+    expect(r.stdout).not.toContain('�');
+  }, 30_000);
+});
