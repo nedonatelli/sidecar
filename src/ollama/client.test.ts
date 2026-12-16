@@ -1377,3 +1377,25 @@ describe('SideCarClient', () => {
     });
   });
 });
+
+describe('side calls and the circuit breaker (#564)', () => {
+  it('failed one-shot calls do not block the next agent request', async () => {
+    mockFetch.mockReset();
+    const client = new SideCarClient('claude-x', 'https://api.anthropic.com', 'sk-test');
+    const ok = {
+      ok: true,
+      json: async () => ({
+        content: [{ type: 'text', text: 'hello' }],
+        stop_reason: 'end_turn',
+        usage: { input_tokens: 1, output_tokens: 1 },
+      }),
+    };
+    mockFetch.mockRejectedValue(new Error('boom'));
+    for (let i = 0; i < 6; i++) {
+      await expect(client.completeWithOverrides('', [{ role: 'user', content: 'x' }])).rejects.toThrow('boom');
+    }
+    mockFetch.mockReset();
+    mockFetch.mockResolvedValue(ok);
+    await expect(client.complete([{ role: 'user', content: 'hi' }])).resolves.toBe('hello');
+  });
+});

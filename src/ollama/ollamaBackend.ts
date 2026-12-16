@@ -529,7 +529,13 @@ export class OllamaBackend implements ApiBackend {
     const numPredict =
       envPredict !== undefined && envPredict !== '' && Number.isFinite(Number(envPredict)) && Number(envPredict) > 0
         ? Number(envPredict)
-        : fitOutputBudget(maxOutputTokens, numCtx, estimateRequestTokens(systemPrompt, messages, 0));
+        : fitOutputBudget(
+            maxOutputTokens,
+            numCtx,
+            // The tool catalog is part of the prompt: left out, a nearly full
+            // window got an output cap that ran past num_ctx (#558).
+            estimateRequestTokens(systemPrompt, messages, 0, supportsTools(model) ? tools : undefined),
+          );
     const options: Record<string, unknown> = {
       temperature: agentTemperature,
       num_ctx: numCtx,
@@ -685,6 +691,8 @@ export class OllamaBackend implements ApiBackend {
           // don't use Ollama's native tool_calls field (e.g. qwen3-coder).
           let emittedToolCallThisChunk = false;
           if (chunk.message?.content) {
+            // A text-form call being collected yields nothing until it closes.
+            if (textToolState.inBody) yield { type: 'keepalive' };
             for (const ev of parseThinkTags(chunk.message.content, thinkState)) {
               if (ev.type === 'text') {
                 for (const sub of parseTextToolCallsStream(ev.text, textToolState)) {

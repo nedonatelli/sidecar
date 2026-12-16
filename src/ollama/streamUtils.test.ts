@@ -459,3 +459,50 @@ describe('abortableRead', () => {
     ac.abort();
   });
 });
+
+describe('parseTextToolCallsStream: bodies split across chunks (#564)', () => {
+  const tools = [READ_FILE_TOOL, WRITE_FILE_TOOL];
+  const run = (text: string, size: number): StreamEvent[] => {
+    const state = createTextToolCallState(tools);
+    const events: StreamEvent[] = [];
+    for (let i = 0; i < text.length; i += size) {
+      events.push(...parseTextToolCallsStream(text.slice(i, i + size), state));
+    }
+    events.push(...flushTextToolCallsStream(state));
+    return events;
+  };
+  const summary = (events: StreamEvent[]) => ({
+    calls: events.flatMap((e) => (e.type === 'tool_use' ? [[e.toolUse.name, e.toolUse.input]] : [])),
+    text: events.map((e) => (e.type === 'text' ? e.text : '')).join(''),
+  });
+
+  it.each([
+    [
+      'JSON with braces, quotes and tags in a string',
+      '<tool_call>\n{"name":"write_file","arguments":{"path":"a","content":"}{ \\"x\\\\\\" </tool_call> {"}}\n</tool_call>after',
+    ],
+    [
+      'a missing close tag before the next call',
+      '<tool_call>{"name":"read_file","arguments":{"path":"a"}}<tool_call>{"name":"read_file","arguments":{"path":"b"}}</tool_call>',
+    ],
+    [
+      'a non-JSON body',
+      'x<tool_call>not json</tool_call>y<tool_call>{"name":"read_file","arguments":{"path":"a"}}</tool_call>',
+    ],
+    [
+      'the function form, twice',
+      '<function=read_file><parameter=path>a</parameter></function>mid<function=read_file><parameter=path>b</parameter></function>',
+    ],
+  ])('gives the same result at every chunk size: %s', (_label, text) => {
+    const whole = summary(run(text, text.length));
+    expect(whole.calls.length).toBeGreaterThan(0);
+    for (const size of [1, 2, 3, 7, 11]) expect(summary(run(text, size))).toEqual(whole);
+  });
+
+  it('does not rescan the body on every chunk', () => {
+    const state = createTextToolCallState(tools);
+    void [...parseTextToolCallsStream('<tool_call>{"name":"write_file","arguments":{"content":"', state)];
+    void [...parseTextToolCallsStream('x'.repeat(1000), state)];
+    expect(state.scan.pos).toBe(state.buffer.length);
+  });
+});
