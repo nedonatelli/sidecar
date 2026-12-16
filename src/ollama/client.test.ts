@@ -1390,9 +1390,10 @@ describe('side calls and the circuit breaker (#564)', () => {
         usage: { input_tokens: 1, output_tokens: 1 },
       }),
     };
-    mockFetch.mockRejectedValue(new Error('boom'));
+    // A 400 is not retried, so the test doesn't sit through retry delays.
+    mockFetch.mockImplementation(async () => new Response('boom', { status: 400 }));
     for (let i = 0; i < 6; i++) {
-      await expect(client.completeWithOverrides('', [{ role: 'user', content: 'x' }])).rejects.toThrow('boom');
+      await expect(client.completeWithOverrides('', [{ role: 'user', content: 'x' }])).rejects.toThrow('400');
     }
     mockFetch.mockReset();
     mockFetch.mockResolvedValue(ok);
