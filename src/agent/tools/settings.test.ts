@@ -63,7 +63,8 @@ vi.mock('../../config/settings.js', () => ({
 }));
 
 import { readFileSync } from 'fs';
-import { switchBackend, getSetting, updateSetting, getDeniedSettingKeys } from './settings.js';
+import { switchBackend, getSetting, updateSetting, updateSettingDef, getDeniedSettingKeys } from './settings.js';
+import { isExampleReplay } from '../executor/exampleReplayGuard.js';
 
 describe('settings tools', () => {
   beforeEach(() => {
@@ -105,6 +106,23 @@ describe('settings tools', () => {
       const out = await getSetting({ key: 'contextLength' });
       expect(out).toContain('No such setting: "sidecar.contextLength"');
       expect(out).toContain('ollama.numCtx');
+    });
+
+    it('offers nothing for a key that only shares a word with real ones', async () => {
+      const out = await updateSetting({ key: 'turboMode', value: true });
+      expect(out).toContain('No such setting: "sidecar.turboMode"');
+      expect(out).toContain('do not change a different setting');
+      expect(out).not.toContain('- ');
+    });
+
+    it('reports the default of a setting with no value', async () => {
+      mockGet.mockReturnValue(undefined);
+      expect(await getSetting({ key: 'ollama.numCtx' })).toBe('sidecar.ollama.numCtx = null');
+    });
+
+    it('the call a "64k context" request leads to is not refused as a copied example', () => {
+      const input = { key: 'ollama.numCtx', value: 65536 };
+      expect(isExampleReplay('update_setting', input, updateSettingDef.description)).toBe(false);
     });
 
     it('a settings object such as mcpServer is readable though no single key declares it', async () => {

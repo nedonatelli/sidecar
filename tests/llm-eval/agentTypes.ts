@@ -172,6 +172,14 @@ export interface AgentExpectations {
    */
   toolCallNotMatches?: Array<{ name?: string; inputPartial: Record<string, unknown> }>;
   /**
+   * Tool results that must appear: a non-error result of `name` containing the
+   * text. `toolCallMatches` sees only that a call was made, so it also passes
+   * when the call was refused.
+   */
+  toolResultContains?: Array<{ name: string; text: string }>;
+  /** Tool results that must NOT appear, e.g. a change nobody asked for. */
+  toolResultNotContains?: Array<{ name: string; text: string }>;
+  /**
    * Post-run workspace state assertions, evaluated after the agent
    * loop finishes. The sandbox.snapshot() result is passed to each
    * assertion.

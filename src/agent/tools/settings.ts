@@ -209,22 +209,28 @@ function stripPrefix(key: string): string {
 
 const MAX_SEARCH_RESULTS = 10;
 
-/** Settings matching the most words of `query`, name matches first. */
-function findSettings(settings: Map<string, SettingInfo>, query: string): SettingInfo[] {
-  const words = query
+/** Whole words, so "mode" does not find every "model" setting. `numCtx`, `num_ctx` and `num.ctx` read alike. */
+function wordsOf(text: string): Set<string> {
+  const words = text
     .replace(/([a-z])([A-Z])/g, '$1 $2')
     .toLowerCase()
     .split(/[^a-z0-9]+/)
     .filter((w) => w.length > 1);
+  return new Set(words.map((w) => (w.length > 3 ? w.replace(/s$/, '') : w)));
+}
+
+/** Settings matching the most words of `query`, name matches first. */
+function findSettings(settings: Map<string, SettingInfo>, query: string, needAllWords = false): SettingInfo[] {
+  const words = [...wordsOf(query)];
   return [...settings.values()]
     .map((info) => {
-      const name = info.key.toLowerCase();
-      const text = info.description.toLowerCase();
-      const matched = words.filter((w) => name.includes(w) || text.includes(w)).length;
-      const inName = words.filter((w) => name.includes(w)).length;
+      const name = wordsOf(info.key);
+      const text = wordsOf(info.description);
+      const matched = words.filter((w) => name.has(w) || text.has(w)).length;
+      const inName = words.filter((w) => name.has(w)).length;
       return { info, matched, inName };
     })
-    .filter((r) => r.matched > 0)
+    .filter((r) => r.matched > 0 && (!needAllWords || r.matched === words.length))
     .sort((x, y) => y.matched - x.matched || y.inName - x.inName)
     .slice(0, MAX_SEARCH_RESULTS)
     .map((r) => r.info);
@@ -244,14 +250,18 @@ function describeSetting(info: SettingInfo): string {
   );
 }
 
-/** The answer for a key that is not a setting: say so, and offer the nearest ones. */
+/**
+ * The answer for a key that is not a setting: say so, and offer the nearest
+ * ones. Only those matching every word of the key: offered "model" settings for
+ * `turboMode`, models changed one of them instead of reporting back.
+ */
 function noSuchSetting(settings: Map<string, SettingInfo>, key: string): string {
-  const near = findSettings(settings, key).slice(0, 5);
+  const near = findSettings(settings, key, true).slice(0, 5);
   return (
     `No such setting: "sidecar.${key}". ` +
     (near.length > 0
       ? `Closest matches:\n${near.map(describeSetting).join('\n')}`
-      : 'Find the key with get_setting(search="...").')
+      : 'Nothing similar exists either. Tell the user; do not change a different setting instead.')
   );
 }
 
@@ -338,7 +348,7 @@ export async function getSetting(input: Record<string, unknown>): Promise<string
     return version ? `sidecar.version = "${version}"` : 'sidecar.version is unavailable (extension context not found).';
   }
   const cfg = workspace.getConfiguration('sidecar');
-  const value = cfg.get(key);
+  const value = cfg.get(key) ?? settings?.get(key)?.default;
   if (value === undefined) {
     // A contributed key always has a value, its default, so this one doesn't exist.
     if (settings && !settings.has(key)) return noSuchSetting(settings, key);
@@ -360,7 +370,10 @@ export const updateSettingDef: ToolDefinition = {
     'If you are not sure of the key, find it first with `get_setting(search="...")`. ' +
     'Not for switching backends — use `switch_backend`. Not for temporary tweaks — changes persist across sessions. ' +
     'Security-sensitive keys (API keys, permissions, hooks, MCP servers, system prompt, backend URLs) are refused even if approved. ' +
-    'Example: `update_setting(key="ollama.numCtx", value=65536)`, `update_setting(key="chatDensity", value="compact")`, `update_setting(key="enableMermaid", value=false)`.',
+    // Not written as an `Example:` call: the example-replay guard refuses a call
+    // that equals one, and these are what users really ask for. A copied call
+    // still needs the user's approval.
+    'For a 64K context window on Ollama, key is "ollama.numCtx" and value is 65536.',
   input_schema: {
     type: 'object',
     properties: {
