@@ -440,3 +440,69 @@ describe('streamOpenAiSse: malformed tool arguments (#164 ML-59)', () => {
     expect(events.filter((e) => e.type === 'stop')).toEqual([{ type: 'stop', stopReason: 'max_tokens' }]);
   });
 });
+
+describe('streamOpenAiSse: stream endings and tool-call deltas (#564)', () => {
+  const frame = (delta: object, finish_reason: string | null = null) =>
+    `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
+  const call = (tc: object) => frame({ tool_calls: [tc] });
+  const run = (raw: string) => collect(streamOpenAiSse(new Response(raw), 'gpt-4o', undefined, undefined));
+  const calls = (events: StreamEvent[]) =>
+    events.flatMap((e) => (e.type === 'tool_use' ? [{ name: e.toolUse.name, input: e.toolUse.input }] : []));
+  const stops = (events: StreamEvent[]) => events.flatMap((e) => (e.type === 'stop' ? [e.stopReason] : []));
+
+  it('a drop while tool arguments stream stops with error and runs nothing', async () => {
+    const events = await run(call({ index: 0, id: 'c1', function: { name: 'write_file', arguments: '{"path":"a' } }));
+    expect(calls(events)).toEqual([]);
+    expect(stops(events)).toEqual(['error']);
+    expect(events.some((e) => e.type === 'warning')).toBe(true);
+  });
+
+  it('a finish_reason without [DONE] is a finished turn, and its pending call is sent', async () => {
+    const events = await run(
+      call({ index: 0, id: 'c1', function: { name: 'read_file', arguments: '{"path":"a"}' } }) + frame({}, 'stop'),
+    );
+    expect(calls(events)).toEqual([{ name: 'read_file', input: { path: 'a' } }]);
+    expect(stops(events)).toEqual(['end_turn']);
+  });
+
+  it('reads a final [DONE] that has no trailing newline', async () => {
+    const events = await run(frame({ content: 'hi' }) + 'data: [DONE]');
+    expect(stops(events)).toEqual([]);
+    expect(events.some((e) => e.type === 'warning')).toBe(false);
+  });
+
+  it('reports progress while tool arguments arrive', async () => {
+    const events = await run(
+      call({ index: 0, id: 'c1', function: { name: 'read_file', arguments: '{"pa' } }) +
+        call({ index: 0, function: { arguments: 'th":"a"}' } }) +
+        frame({}, 'tool_calls'),
+    );
+    expect(events.filter((e) => e.type === 'keepalive')).toHaveLength(2);
+    expect(calls(events)).toEqual([{ name: 'read_file', input: { path: 'a' } }]);
+  });
+
+  it.each([
+    ['no index', undefined, undefined],
+    ['every call numbered 0', 0, 0],
+  ])('keeps parallel calls apart with %s', async (_label, first, second) => {
+    const events = await run(
+      call({ index: first, id: 'c1', function: { name: 'read_file', arguments: '{"path"' } }) +
+        call({ index: first, function: { arguments: ':"a"}' } }) +
+        call({ index: second, id: 'c2', function: { name: 'read_file', arguments: '{"path":"b"}' } }) +
+        frame({}, 'tool_calls'),
+    );
+    expect(calls(events)).toEqual([
+      { name: 'read_file', input: { path: 'a' } },
+      { name: 'read_file', input: { path: 'b' } },
+    ]);
+  });
+
+  it('a fresh id on every argument delta does not split the call', async () => {
+    const events = await run(
+      call({ index: 0, id: 'x1', function: { name: 'read_file', arguments: '{"path"' } }) +
+        call({ index: 0, id: 'x2', function: { arguments: ':"a"}' } }) +
+        frame({}, 'tool_calls'),
+    );
+    expect(calls(events)).toEqual([{ name: 'read_file', input: { path: 'a' } }]);
+  });
+});

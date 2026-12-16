@@ -692,3 +692,55 @@ describe('resolveTurnContent salvages a call written as a fake tool result', () 
     expect(resolveTurnContent(turn as never, stateWith(false), makeCallbacks()).pendingToolUses).toEqual([]);
   });
 });
+
+describe('streamOneTurn stall timer and keepalives (#564)', () => {
+  /** Waits `gapMs` before each event. */
+  const pacedClient = (events: StreamEvent[], gapMs: number): any => ({
+    getSystemPrompt: () => '',
+    getModel: () => 'm',
+    async *streamChat() {
+      for (const ev of events) {
+        await new Promise((r) => setTimeout(r, gapMs));
+        yield ev;
+      }
+    },
+  });
+  const turn = async (events: StreamEvent[], gapMs: number, requestMs: number, firstMs: number) => {
+    vi.useFakeTimers();
+    try {
+      const done = streamOneTurn(
+        pacedClient(events, gapMs),
+        makeState(),
+        new AbortController().signal,
+        makeCallbacks(),
+        requestMs,
+        firstMs,
+      );
+      await vi.advanceTimersByTimeAsync(gapMs * (events.length + 2) + requestMs + firstMs);
+      return await done;
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+  const keepalives = Array.from({ length: 5 }, (): StreamEvent => ({ type: 'keepalive' }));
+  const call: StreamEvent = {
+    type: 'tool_use',
+    toolUse: { type: 'tool_use', id: 't1', name: 'write_file', input: { path: 'a' } },
+  };
+
+  it('a call whose arguments take longer than the timeout is not a stall', async () => {
+    const result = await turn([{ type: 'text', text: 'Writing.' }, ...keepalives, call], 80, 100, 100);
+    expect(result.terminated).toBe('none');
+    expect(result.pendingToolUses).toHaveLength(1);
+  });
+
+  it('a keepalive before the first token keeps the longer first-token wait', async () => {
+    const result = await turn([{ type: 'keepalive' }, call], 200, 100, 300);
+    expect(result.terminated).toBe('none');
+  });
+
+  it('silence still times out', async () => {
+    const result = await turn([{ type: 'text', text: 'a' }, call], 200, 100, 300);
+    expect(result.terminated).toBe('timeout');
+  });
+});

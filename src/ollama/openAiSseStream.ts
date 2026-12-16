@@ -20,7 +20,7 @@ import { getConfig } from '../config/settings.js';
  * tricky parts of stream parsing to one place. Handles:
  *
  *   - SSE framing (`data: ...` prefix, `[DONE]` sentinel)
- *   - Incremental `tool_calls` reconstruction keyed by index
+ *   - Incremental `tool_calls` reconstruction, with or without an `index`
  *   - `<think>` tag parsing for thinking models that inline reasoning
  *   - Text-level tool-call interception for models that don't emit
  *     structured `tool_calls` blocks
@@ -60,7 +60,8 @@ export function reasoningText(delta: OpenAIChatChunk['choices'][number]['delta']
 }
 
 interface OpenAIToolCallDelta {
-  index: number;
+  /** Required by OpenAI; some compatible servers leave it out. */
+  index?: number;
   id?: string;
   function?: {
     name?: string;
@@ -68,6 +69,38 @@ interface OpenAIToolCallDelta {
   };
   /** Gemini 3 (OpenAI-compatible endpoint): `{ google: { thought_signature } }`. */
   extra_content?: Record<string, unknown>;
+}
+
+interface PendingToolCall {
+  index?: number;
+  id: string;
+  name: string;
+  arguments: string;
+  extraContent?: Record<string, unknown>;
+}
+
+/**
+ * The call this delta belongs to, added to `pending` when it starts a new one.
+ *
+ * A name marks a first delta. Continuations carry only arguments, so one
+ * without an index goes to the latest call. An id alone does not start a call:
+ * a nameless call is dropped, and its arguments with it.
+ */
+function pendingCallFor(pending: PendingToolCall[], tc: OpenAIToolCallDelta): PendingToolCall {
+  const starts = !!tc.function?.name;
+  let current: PendingToolCall | undefined;
+  if (typeof tc.index === 'number') {
+    current = pending.filter((p) => p.index === tc.index).at(-1);
+    // Servers that number every parallel call 0: a new id with a new name.
+    if (current && starts && current.name && tc.id && current.id && tc.id !== current.id) current = undefined;
+  } else {
+    current = (tc.id && pending.find((p) => p.id === tc.id)) || (starts ? undefined : pending.at(-1));
+  }
+  if (!current) {
+    current = { index: tc.index, id: '', name: '', arguments: '' };
+    pending.push(current);
+  }
+  return current;
 }
 
 interface OpenAIChatChunk {
@@ -117,7 +150,8 @@ export interface StreamOpenAiSseOptions {
   /**
    * When true, throw if the stream ends without a `[DONE]` sentinel.
    * A missing `[DONE]` means the server closed the connection mid-stream —
-   * typically a crash or OOM. Default: false.
+   * typically a crash or OOM. Default: false, where a stream that ends with
+   * neither `[DONE]` nor a `finish_reason` stops with `'error'` instead.
    */
   requireDoneSignal?: boolean;
   /**
@@ -161,15 +195,12 @@ export async function* streamOpenAiSse(
   const thinkState: ThinkTagState = { insideThinkTag: false };
   const textToolState: TextToolCallState = createTextToolCallState(tools);
 
-  // Accumulate incremental tool call data keyed by index.
-  const pendingToolCalls = new Map<
-    number,
-    { id: string; name: string; arguments: string; extraContent?: Record<string, unknown> }
-  >();
+  // Incremental tool calls, in the order they started.
+  let pendingToolCalls: PendingToolCall[] = [];
 
   /** Flush accumulated tool calls as tool_use events. Used on finish and on [DONE]. */
   function* flushToolCalls(): Generator<StreamEvent> {
-    for (const [, tc] of pendingToolCalls) {
+    for (const tc of pendingToolCalls) {
       if (tc.name) {
         let parsedArgs: Record<string, unknown> = {};
         let malformedRaw: string | undefined;
@@ -193,17 +224,21 @@ export async function* streamOpenAiSse(
         yield { type: 'tool_use', toolUse };
       }
     }
-    pendingToolCalls.clear();
+    pendingToolCalls = [];
   }
 
   try {
     let buffer = '';
     let sawDone = false;
-    while (true) {
+    let sawFinish = false;
+    let ended = false;
+    while (!ended) {
       const { done, value } = await abortableRead(reader, signal);
-      if (done) break;
+      ended = done;
 
-      buffer += decoder.decode(value, { stream: true });
+      // At the end, a last line with no newline (often `data: [DONE]`) is
+      // still in the buffer; terminate it so it is read like the others.
+      buffer += done ? decoder.decode() + '\n' : decoder.decode(value, { stream: true });
       const lines = buffer.split('\n');
       buffer = lines.pop() || '';
 
@@ -280,6 +315,8 @@ export async function* streamOpenAiSse(
         // Text content: <think> tag parsing plus XML-style text tool-call
         // interception for models that don't emit structured tool_calls.
         if (delta.content) {
+          // A text-form call being collected yields nothing until it closes.
+          if (textToolState.inBody) yield { type: 'keepalive' };
           for (const ev of parseThinkTags(delta.content, thinkState)) {
             if (ev.type === 'text') {
               yield* parseTextToolCallsStream(ev.text, textToolState);
@@ -291,15 +328,17 @@ export async function* streamOpenAiSse(
 
         if (delta.tool_calls) {
           for (const tc of delta.tool_calls) {
-            const existing = pendingToolCalls.get(tc.index) || { id: '', name: '', arguments: '' };
+            const existing = pendingCallFor(pendingToolCalls, tc);
             if (tc.id) existing.id = tc.id;
             if (tc.function?.name) existing.name = tc.function.name;
             if (tc.function?.arguments) existing.arguments += tc.function.arguments;
             if (tc.extra_content) existing.extraContent = { ...existing.extraContent, ...tc.extra_content };
-            pendingToolCalls.set(tc.index, existing);
           }
+          // Nothing is emitted until the arguments are complete.
+          yield { type: 'keepalive' };
         }
 
+        if (choice.finish_reason) sawFinish = true;
         if (choice.finish_reason === 'tool_calls' || choice.finish_reason === 'function_call') {
           yield* flushToolCalls();
           yield { type: 'stop', stopReason: 'tool_use' };
@@ -314,6 +353,20 @@ export async function* streamOpenAiSse(
     yield* flushTextToolCallsStream(textToolState);
     if (requireDoneSignal && !sawDone) {
       throw new Error(prematureEofMessage);
+    }
+    if (sawFinish) {
+      // The model finished; only `[DONE]` is missing.
+      yield* flushToolCalls();
+    } else if (!sawDone) {
+      // Neither end marker: the connection dropped. Pending tool calls are cut
+      // off, so they are not run, and the loop is told the turn failed, as the
+      // Anthropic and Ollama paths do (#564).
+      logger.warn(`[SideCar] ${providerLabel}: stream ended without a finish_reason or [DONE]`);
+      yield {
+        type: 'warning',
+        message: 'The response stream ended before it finished — the response may be truncated.',
+      };
+      yield { type: 'stop', stopReason: 'error' };
     }
   } finally {
     try {
