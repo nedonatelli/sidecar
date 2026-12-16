@@ -28,6 +28,16 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **The agent is no longer told an edit is done when it isn't**
+  ([#572](https://github.com/nedonatelli/sidecar/issues/572)). If the new text already existed
+  elsewhere in the file, an edit that had not matched was reported as already applied.
+- **Editing a large file no longer freezes VS Code** (#572). An edit with the wrong indentation could
+  take 40 seconds in a file with thousands of similar lines.
+- **Edits keep a file's own tabs, spaces and line endings** (#572) where a file mixes them.
+- **An edit with one usable match is no longer refused as ambiguous** (#572) because of a
+  similar-looking one that could not match.
+- **Audit mode checks edits as a direct edit does** (#572): one that changes nothing is not queued,
+  and text the file's encoding can't store is refused instead of converting the file.
 - **Files under catch-all routes can be read and edited**
   ([#562](https://github.com/nedonatelli/sidecar/issues/562)). Any path containing `..` was refused
   as traversal, which blocked `app/[...slug]/page.tsx` and similar route files. Only a path segment

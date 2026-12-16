@@ -80,6 +80,11 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **8.1.3** (2026-12) — edit_file matching (#572): "already applied" needs this
+ *   run's own edit, or the one best place in the file; rejected candidates are
+ *   not counted as occurrences; no tabs written from one tab-led line; a mixed
+ *   file keeps each block's line endings; audit mode makes the same checks as a
+ *   direct edit. PATCH: 13,002 recorded edits replay to identical matches.
  * - **8.1.0** (2026-12) — run-status notes (#631), behind
  *   `sidecar.scaffolding.runStatusNotes` (default OFF; descriptor feature
  *   `runStatusNotes`). When on, the loop appends one line to a turn's last tool
@@ -673,7 +678,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '8.1.0';
+export const SCAFFOLD_VERSION = '8.1.3';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */
