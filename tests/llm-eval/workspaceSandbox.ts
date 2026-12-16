@@ -53,6 +53,10 @@ export interface Sandbox {
 }
 
 interface VscodeWorkspaceMutable {
+  getConfiguration: (section?: string) => {
+    get: (key: string, fallback?: unknown) => unknown;
+    update: (key: string, value: unknown, target?: unknown) => Promise<void>;
+  };
   workspaceFolders?: unknown;
   fs: {
     readFile: (uri: unknown) => Promise<Uint8Array | Buffer>;
@@ -164,7 +168,23 @@ export function mountWorkspaceRoot(root: string): () => void {
   mutableExtensions.getExtension = (id) =>
     id === 'nedonatelli.sidecar-ai' ? { packageJSON: extensionManifest } : origGetExtension(id);
 
+  // Settings a run changes are kept for that run. Without this a model that read
+  // its change back saw the old value, and went looking for the reason with
+  // shell commands on the host (`ollama pull`).
+  const origGetConfiguration = mutable.getConfiguration;
+  const changed = new Map<string, unknown>();
+  mutable.getConfiguration = (section) => {
+    const base = origGetConfiguration(section);
+    const full = (key: string) => (section ? `${section}.${key}` : key);
+    return {
+      ...base,
+      get: (key, fallback) => (changed.has(full(key)) ? changed.get(full(key)) : base.get(key, fallback)),
+      update: async (key, value) => void changed.set(full(key), value),
+    };
+  };
+
   return () => {
+    mutable.getConfiguration = origGetConfiguration;
     mutableExtensions.getExtension = origGetExtension;
     mutable.workspaceFolders = origFolders;
     mutable.fs = origFs;
