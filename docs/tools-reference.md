@@ -814,11 +814,14 @@ If the target profile has no stored API key, the tool reports that so the user c
 
 ### `get_setting`
 
-Read the current value of a SideCar configuration setting.
+Read a SideCar setting, or find one by topic. One of the two parameters is needed.
 
-| Parameter | Type   | Required | Description                                                                                          |
-| --------- | ------ | -------- | ---------------------------------------------------------------------------------------------------- |
-| `key`     | string | Yes      | Setting key without the `"sidecar."` prefix. Dotted namespaces allowed (e.g. `"jsDocSync.enabled"`). |
+| Parameter | Type   | Required | Description                                                                                                                                |
+| --------- | ------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `key`     | string | No       | Exact setting key, e.g. `"ollama.numCtx"`.                                                                                                 |
+| `search`  | string | No       | Words to look for in setting names and descriptions. Returns up to 10 matches, each with its current value, type, default and description. |
+
+An unknown key is answered with the closest real ones.
 
 API keys (`apiKey`, `fallbackApiKey`) are blocked. Only `sidecar.*` keys are exposed.
 
@@ -832,6 +835,8 @@ Update a SideCar configuration setting at user (global) scope.
 | --------- | ------ | -------- | -------------------------------------------- |
 | `key`     | string | Yes      | Setting key without the `"sidecar."` prefix. |
 | `value`   | any    | Yes      | New value. Pass `null` to clear a setting.   |
+
+An unknown key is refused, with the closest real ones. If the workspace's own settings override the change, the result says so.
 
 Security-sensitive keys are permanently blocked regardless of approval: API keys, tool permissions, custom tools/modes, MCP server definitions, event hooks, scheduled tasks, system prompt override, outbound allowlist, backend URLs, and context path lists.
 

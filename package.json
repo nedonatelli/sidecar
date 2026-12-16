@@ -383,7 +383,7 @@
               "sidecar",
               "backend"
             ],
-            "markdownDescription": "Override the context window size (`num_ctx`) sent to Ollama with every request. When set, this takes precedence over the value probed from the model's Modelfile.\n\nLeave `null` to use the model's default (recommended). Set to `8192`, `32768`, `65536`, etc. to force a specific window. Only applies to the Ollama backend."
+            "markdownDescription": "Override the context window size (context length, `num_ctx`) sent to Ollama with every request. When set, this takes precedence over the value probed from the model's Modelfile.\n\nLeave `null` to use the model's default (recommended). Set to `8192`, `32768`, `65536`, etc. to force a specific window. Only applies to the Ollama backend."
           },
           "sidecar.ollama.disableThinking": {
             "type": "boolean",
@@ -1114,7 +1114,7 @@
               "sidecar",
               "context"
             ],
-            "markdownDescription": "Override the context token limit for local models. `0` = auto-detect — uses the value Ollama reports for the model, capped at 128K. Set explicitly (e.g. `32768`) to reduce KV-cache pressure on low-VRAM machines, or raise it beyond 128K for models that support more (some global-attention models carry lower per-model caps). On paid backends the API-reported limit wins; this value is used only when the API reports none."
+            "markdownDescription": "Limit how much context SideCar puts in a prompt for local models. On Ollama this does not change the model's window or its memory use: set `#sidecar.ollama.numCtx#` for that. `0` = auto-detect — uses the value Ollama reports for the model, capped at 128K. Set a lower value (e.g. `32768`) for shorter prompts; a value above the window the model is loaded with is ignored on Ollama. On paid backends the API-reported limit wins; this value is used only when the API reports none."
           },
           "sidecar.pinnedContext": {
             "type": "array",

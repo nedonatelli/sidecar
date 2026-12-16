@@ -1,7 +1,9 @@
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
-import { workspace } from 'vscode';
+import { extensions, workspace } from 'vscode';
+
+import extensionManifest from '../../package.json';
 
 // ---------------------------------------------------------------------------
 // Per-case workspace sandbox for the agent-loop eval layer.
@@ -156,7 +158,14 @@ export function mountWorkspaceRoot(root: string): () => void {
     return results;
   };
 
+  // The settings tools look keys up in the extension's manifest (#543).
+  const mutableExtensions = extensions as unknown as { getExtension: (id: string) => unknown };
+  const origGetExtension = mutableExtensions.getExtension;
+  mutableExtensions.getExtension = (id) =>
+    id === 'nedonatelli.sidecar-ai' ? { packageJSON: extensionManifest } : origGetExtension(id);
+
   return () => {
+    mutableExtensions.getExtension = origGetExtension;
     mutable.workspaceFolders = origFolders;
     mutable.fs = origFs;
     mutable.findFiles = origFindFiles;

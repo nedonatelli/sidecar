@@ -26,6 +26,14 @@ All notable changes to the SideCar extension will be documented in this file.
   `explain` and `commit-message` modes are the old `/review`, `/fix`, `/explain` and
   `/commit-message` commands.
 
+### Changed
+
+- **You can change SideCar's settings by asking, on local models too**
+  ([#543](https://github.com/nedonatelli/sidecar/issues/543)). "Change the context length to 64k" now
+  reaches the setting that sizes the window (`sidecar.ollama.numCtx`). The agent can search settings
+  by topic, is told when a setting doesn't exist, and says so when the workspace's own settings
+  override the change. Local models used to get these tools without their parameters.
+
 ### Fixed
 
 - **Files under catch-all routes can be read and edited**
