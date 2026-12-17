@@ -119,3 +119,19 @@ export function estimateRequestTokens(
   }
   return charsToTokens(chars) + maxOutputTokens;
 }
+
+/**
+ * The token budget for a run's message history: the model's window, bounded by
+ * `sidecar.agentMaxTokens`, less the assembled system prompt (+15% headroom), so
+ * compression thresholds are relative to the room the history really has. Never
+ * below half the window.
+ */
+export function historyTokenBudget(
+  contextLength: number | null,
+  agentMaxTokens: number,
+  systemPrompt: string,
+): { window: number; systemPromptTokens: number; history: number } {
+  const window = contextLength ? Math.min(contextLength, agentMaxTokens) : agentMaxTokens;
+  const systemPromptTokens = Math.ceil(estimateTokensFromText(systemPrompt) * 1.15);
+  return { window, systemPromptTokens, history: Math.max(window - systemPromptTokens, Math.floor(window / 2)) };
+}

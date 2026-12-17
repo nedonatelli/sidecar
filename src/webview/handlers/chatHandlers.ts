@@ -23,7 +23,7 @@ import { logger } from '../../system/logger.js';
 import { getConfig, estimateCost, resolveMode } from '../../config/settings.js';
 import { parseModelSentinel } from '../../ollama/modelSentinels.js';
 import { DEFAULT_MAX_SYSTEM_CHARS, LOCAL_MAX_SYSTEM_CHARS, INPUT_TOKEN_RATIO } from '../../config/constants.js';
-import { tokensToChars, estimateTokensFromText } from '../../config/tokenEstimation.js';
+import { tokensToChars, estimateTokensFromText, historyTokenBudget } from '../../config/tokenEstimation.js';
 import { surfaceNativeToast } from '../errorSurface.js';
 import { healthStatus } from '../../ollama/healthStatus.js';
 import { getWorkspaceRoot, getContextLimit } from '../../config/workspace.js';
@@ -609,13 +609,11 @@ export async function handleUserMessage(
     const prePruneMessageCount = state.messages.length;
     const chatMessages = [...state.messages];
 
-    // Use the model's actual context window as the token budget, bounded by
-    // the user's agentMaxTokens cap. Then subtract the actual assembled
-    // system prompt size (+ 15% headroom) so compression thresholds are
-    // relative to the real message-history budget, not the full window.
-    const rawMaxTokens = contextLength ? Math.min(contextLength, config.agentMaxTokens) : config.agentMaxTokens;
-    const systemPromptTokens = Math.ceil(estimateTokensFromText(systemPrompt) * 1.15);
-    const effectiveMaxTokens = Math.max(rawMaxTokens - systemPromptTokens, Math.floor(rawMaxTokens / 2));
+    const {
+      window: rawMaxTokens,
+      systemPromptTokens,
+      history: effectiveMaxTokens,
+    } = historyTokenBudget(contextLength, config.agentMaxTokens, systemPrompt);
 
     await enrichAndPruneMessages(chatMessages, config, systemPrompt, effectiveMaxTokens, state, config.verboseMode);
     // Where the turn starts in the (possibly pruned) history the loop gets.
