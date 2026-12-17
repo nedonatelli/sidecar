@@ -18,7 +18,7 @@ import { isAuditModeActive } from './auditHelper.js';
 import { getAuditDecorationProvider } from '../../testing/auditDecorations.js';
 import { computeLineDiff } from './diffUtils.js';
 import { DIFF_STREAM_PREFIX } from './diffStream.js';
-import { editWouldBreakSyntax, canParseSyntax, tryLiteralEscapeRecovery } from './syntaxCheck.js';
+import { editWouldBreakSyntax, canParseSyntax, ensureParser, tryLiteralEscapeRecovery } from './syntaxCheck.js';
 import { findSkippedLinesMatch, skippedLinesError } from './skippedLines.js';
 import { droppedUsedImports, droppedImportError } from './droppedImports.js';
 import { changedFiles, mutated, noop, type ToolOutcome } from './toolOutcome.js';
@@ -255,9 +255,13 @@ function findNearestMatch(fileText: string, search: string): string | null {
  *
  * Two signals, both deterministic:
  *
- * 1. Exact outcome: the replacement text is present verbatim exactly once and
- *    the searched-for text is gone — the file is already in the requested end
- *    state. This is the only signal that can see an edit whose delta is pure
+ * 1. Exact outcome: the replacement text is present verbatim exactly once, the
+ *    searched-for text is gone, and that occurrence is where this edit would
+ *    have landed: this run's own edit wrote it, or no other place in the file
+ *    resembles the search as much. Being somewhere in the file is not enough
+ *    (#572): with `parse(x, strict=True)` already in `b()`, a mistyped search
+ *    for `a()`'s `parse(x)` was told it was done, and `a()` was never fixed.
+ *    This is the only signal that can see an edit whose delta is pure
  *    punctuation or an operator (`a < b` → `a >= b`): the token heuristic
  *    below compares identifier sets, which such an edit leaves identical, so
  *    without this check a landed operator fix reads as "search string not
@@ -271,13 +275,21 @@ function findNearestMatch(fileText: string, search: string): string | null {
  *    the replacement adds is already there, so a half-finished rename (old
  *    name still present somewhere) still reads as a normal failure.
  */
-function isEditAlreadyApplied(fileText: string, search: string, replace: string): boolean {
+function isEditAlreadyApplied(
+  fileText: string,
+  search: string,
+  replace: string,
+  ownEdits?: Array<{ search: string; replace: string }>,
+): boolean {
   const norm = (s: string) => s.replace(/\r\n/g, '\n');
   const text = norm(fileText);
   const replaced = norm(replace);
   if (replaced.trim().length >= 5 && !text.includes(norm(search))) {
-    const occurrences = text.split(replaced).length - 1;
-    if (occurrences === 1) return true;
+    const at = text.indexOf(replaced);
+    if (at !== -1 && text.indexOf(replaced, at + 1) === -1) {
+      if (ownEdits?.some((e) => norm(e.replace).includes(replaced))) return true;
+      if (isBestPlaceFor(text, norm(search), at, replaced)) return true;
+    }
   }
 
   const tokens = (s: string) => new Set((s.match(/[A-Za-z_][A-Za-z0-9_]{2,}/g) ?? []).map((t) => t));
@@ -299,6 +311,37 @@ function isEditAlreadyApplied(fileText: string, search: string, replace: string)
   // not to retry. 27 of 711 recorded multi-line answers had a replacement
   // that was nowhere in the file.
   return findEditMatch(fileText, replace, replace) !== null;
+}
+
+/** The answer to an edit that matched and leaves the file as it is. */
+function identicalResult(filePath: string): string {
+  return (
+    `No change needed: ${filePath} already has this text — your replacement is identical to what is ` +
+    `there now, so nothing was written.\n\nIf you meant to change something, read the file and make ` +
+    `'replace' differ from the current text; otherwise this part is already done.`
+  );
+}
+
+/**
+ * Whether the lines holding `replaced` (at offset `at`) resemble `search` more
+ * than any other place in the file does, by shared words. A tie is a no: the
+ * edit may have been meant for the other place.
+ */
+function isBestPlaceFor(text: string, search: string, at: number, replaced: string): boolean {
+  const wordsIn = (s: string): string[] => s.match(/\w+/g) ?? [];
+  const wanted = new Set(wordsIn(search));
+  if (wanted.size === 0) return false;
+  const shared = (s: string): number => new Set(wordsIn(s).filter((w) => wanted.has(w))).size;
+  const lines = text.split('\n');
+  const first = text.slice(0, at).split('\n').length - 1;
+  const last = first + replaced.replace(/\n$/, '').split('\n').length - 1;
+  const best = shared(lines.slice(first, last + 1).join('\n'));
+  const size = search.replace(/\n$/, '').split('\n').length;
+  for (let i = 0; i + size <= lines.length; i++) {
+    if (i <= last && i + size > first) continue; // overlaps the place itself
+    if (shared(lines.slice(i, i + size).join('\n')) >= best) return false;
+  }
+  return best > 0;
 }
 
 /**
@@ -1354,6 +1397,7 @@ export async function editFile(input: Record<string, unknown>, context?: ToolExe
 
       const target = findIntentTarget(currentText, replace, 0.4, APPLY_MARGIN);
       if (target && currentText.includes(target) && target !== replace) {
+        await ensureParser(filePath);
         if (isStructurallySafeReplacement(filePath, target, replace)) {
           const inferred = currentText.replace(target, () => replace);
           const syntax = await editWouldBreakSyntax(filePath, currentText, inferred);
@@ -1502,6 +1546,23 @@ export async function editFile(input: Record<string, unknown>, context?: ToolExe
       ? ` Warning: replace text (${replace.length} chars) is a substring of search text (${search.length} chars) — call read_file to verify the result is correct before continuing.`
       : '';
 
+  // Report the outcome as DATA, split into the facts the success string fuses.
+  // The no-change path returns success and writes nothing: 704 of 5,689
+  // "successful" edits across 3,510 recorded runs were exactly this, and
+  // nothing downstream could tell them from a real write.
+  const reportOutcome = (applied: boolean, parses: 'ok' | 'unchecked' | 'not-worse', tier?: string): void => {
+    context?.logDecision?.({
+      kind: 'edit_outcome',
+      path: filePath,
+      applied,
+      parses,
+      // +1 because this write has not been counted yet; 1 means "nothing has
+      // been run against this file since it changed".
+      writesSinceVerify: applied ? (context?.writesSinceVerifyByFile?.get(filePath) ?? 0) + 1 : undefined,
+      tier,
+    });
+  };
+
   // Audit Mode: read the current state (from buffer if already there,
   // else from disk), apply the substring replacement, and write the
   // result back to the buffer. The buffer's own write() method handles
@@ -1510,6 +1571,8 @@ export async function editFile(input: Record<string, unknown>, context?: ToolExe
     const buf = getDefaultAuditBuffer();
     const bufState = buf.read(filePath);
     let currentText: string;
+    // What accepting the buffer will write the file in.
+    const disk = await readDiskWithEncoding(context, filePath);
     if (bufState.buffered) {
       if (bufState.deleted)
         throw new Error(`Error: File not found in buffer (${filePath}) — was deleted earlier this session.`);
@@ -1519,15 +1582,14 @@ export async function editFile(input: Record<string, unknown>, context?: ToolExe
       // struct shape alone — default to empty string defensively.
       currentText = bufState.content ?? '';
     } else {
-      const diskText = await readDiskViaWorkspace(context, filePath);
-      if (diskText === undefined) {
+      if (disk === undefined) {
         throw new Error(
           `Error: ${filePath} does not exist, so it cannot be edited. ` +
             `To CREATE a new file, call write_file(path="${filePath}", content="...") with the full desired content. ` +
             `Use edit_file only to change files that already exist.`,
         );
       }
-      currentText = diskText;
+      currentText = disk.text;
     }
     const resolvedAudit = await resolveEditedText({
       filePath,
@@ -1542,16 +1604,32 @@ export async function editFile(input: Record<string, unknown>, context?: ToolExe
       context,
     });
     if (resolvedAudit.newText === null) {
+      reportOutcome(false, 'unchecked');
       context?.recordOutcome?.(noop(filePath));
       return resolvedAudit.message;
     }
     const auditDropped = droppedUsedImports(filePath, currentText, resolvedAudit.newText);
     if (auditDropped.length > 0) {
+      reportOutcome(false, 'unchecked');
       const repeat = recordEditFailure(context, filePath, search ?? '', replace ?? '');
       throw new Error(droppedImportError(filePath, auditDropped, { repeat }));
     }
+    // The checks a direct edit gets below. Without them an edit that changed
+    // nothing was buffered and reported as "File edited", and accepting text the
+    // file's encoding can't hold silently converted the file to UTF-8 (#572).
+    const auditBadChars = disk ? unencodableChars(resolvedAudit.newText, disk.encoding) : [];
+    if (auditBadChars.length > 0) {
+      reportOutcome(false, 'unchecked');
+      throw new Error(unencodableMessage(filePath, auditBadChars));
+    }
+    if (resolvedAudit.newText === currentText) {
+      reportOutcome(false, resolvedAudit.syntax ?? 'unchecked', resolvedAudit.tier);
+      context?.recordOutcome?.(noop(filePath));
+      return noChangeAnswer(context, filePath, search, replace, identicalResult(filePath));
+    }
     const auditPatch = computeLineDiff(currentText, resolvedAudit.newText, filePath);
     await buf.write(filePath, resolvedAudit.newText, (p) => readDiskViaWorkspace(context, p));
+    reportOutcome(true, resolvedAudit.syntax ?? 'unchecked', resolvedAudit.tier);
     getAuditDecorationProvider()?.refresh();
     clearEditFailure(context, filePath);
     const auditLine =
@@ -1635,23 +1713,6 @@ export async function editFile(input: Record<string, unknown>, context?: ToolExe
     stalePrefix,
     context,
   });
-  // Report the outcome as DATA, split into the facts the success string fuses.
-  // The no-change path returns success and writes nothing: 704 of 5,689
-  // "successful" edits across 3,510 recorded runs were exactly this, and
-  // nothing downstream could tell them from a real write.
-  const reportOutcome = (applied: boolean, parses: 'ok' | 'unchecked' | 'not-worse', tier?: string): void => {
-    context?.logDecision?.({
-      kind: 'edit_outcome',
-      path: filePath,
-      applied,
-      parses,
-      // +1 because this write has not been counted yet; 1 means "nothing has
-      // been run against this file since it changed".
-      writesSinceVerify: applied ? (context?.writesSinceVerifyByFile?.get(filePath) ?? 0) + 1 : undefined,
-      tier,
-    });
-  };
-
   if (resolved.newText === null) {
     // Nothing is written, so nothing can have broken: 'ok' would claim the gate
     // ran when it never had a new text to check.
@@ -1682,12 +1743,8 @@ export async function editFile(input: Record<string, unknown>, context?: ToolExe
   // as "File edited" with an empty diff -- 31 of 5,687 success-class calls.
   if (newText === text) {
     reportOutcome(false, resolved.syntax ?? 'unchecked', resolved.tier);
-    const same =
-      `No change needed: ${filePath} already has this text — your replacement is identical to what is ` +
-      `there now, so nothing was written.\n\nIf you meant to change something, read the file and make ` +
-      `'replace' differ from the current text; otherwise this part is already done.`;
     context?.recordOutcome?.(noop(filePath));
-    return noChangeAnswer(context, filePath, search, replace, same);
+    return noChangeAnswer(context, filePath, search, replace, identicalResult(filePath));
   }
 
   const patch = computeLineDiff(text, newText, filePath);
@@ -2212,7 +2269,8 @@ export async function resolveEditedText(params: {
     // earlier iteration — the old tokens are gone, the new ones are present.
     // Saying "search string not found" there is true but useless, and it drove
     // a live edit loop until cycle detection bailed. Say what is actually true.
-    if (isEditAlreadyApplied(text, search, replace)) {
+    const key = path.posix.normalize(filePath.split(path.sep).join('/'));
+    if (isEditAlreadyApplied(text, search, replace, context?.appliedEdits?.get(key))) {
       context?.editFailureSignatures?.delete(filePath);
       const applied =
         `No change needed: ${filePath} already contains the result of this edit. The text you searched for is ` +
@@ -2232,6 +2290,7 @@ export async function resolveEditedText(params: {
     //             parse is silent corruption the syntax guard cannot see, so a
     //             merely-plausible guess never touches disk.
     const applyTarget = findIntentTarget(text, replace, 0.4, APPLY_MARGIN);
+    if (applyTarget) await ensureParser(filePath);
     if (
       applyTarget &&
       text.includes(applyTarget) &&

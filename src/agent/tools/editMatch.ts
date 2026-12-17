@@ -159,10 +159,18 @@ function alignIndentLevels(searchLines: string[], fileLines: string[]): Map<stri
   return map;
 }
 
-/** The file's indentation unit: a tab, or the most common positive step between consecutive lines. */
+/**
+ * The file's indentation unit: a tab when most indented lines start with one,
+ * else the most common positive step between consecutive lines. One tab-led line
+ * (inside a docstring, say) used to make it a tab, and tabs were written into a
+ * space-indented file (#572).
+ */
 function fileIndentUnit(text: string, eol: string): string {
-  const lines = text.split(eol).filter((l) => l.trim() !== '');
-  if (lines.some((l) => l.startsWith('\t'))) return '\t';
+  const all = text.split(eol).filter((l) => l.trim() !== '');
+  const tabLed = all.filter((l) => l.startsWith('\t')).length;
+  const spaceLed = all.filter((l) => l.startsWith(' ')).length;
+  if (tabLed > spaceLed) return '\t';
+  const lines = all.filter((l) => !l.startsWith('\t'));
   const steps = new Map<number, number>();
   for (let i = 1; i < lines.length; i++) {
     const d = leadingWhitespace(lines[i]).length - leadingWhitespace(lines[i - 1]).length;
@@ -170,6 +178,26 @@ function fileIndentUnit(text: string, eol: string): string {
   }
   const best = [...steps].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
   return ' '.repeat(best?.[0] ?? 4);
+}
+
+/**
+ * The indentation one search level stands for in the matched region itself, from
+ * two aligned levels there; null when the region has only one. The surrounding
+ * file can be indented differently.
+ */
+function regionIndentUnit(known: Array<[string, string]>, searchUnit: number): string | null {
+  let unit: string | null = null;
+  for (let i = 1; i < known.length; i++) {
+    const [lowS, lowF] = known[i - 1];
+    const [highS, highF] = known[i];
+    if (!highF.startsWith(lowF)) continue;
+    // Only a single level: dividing a larger step guessed 2 spaces in a 4-space
+    // file when the search's own indentation was inconsistent.
+    if (indentWidth(highS) - indentWidth(lowS) !== searchUnit) continue;
+    const step = highF.slice(lowF.length);
+    if (unit === null || indentWidth(step) < indentWidth(unit)) unit = step;
+  }
+  return unit;
 }
 
 /**
@@ -184,13 +212,12 @@ function reindentByLevels(
   replacement: string,
   levels: Map<string, string>,
   searchLines: string[],
-  text: string,
+  wholeFileUnit: () => string,
   eol: string,
 ): string {
   if ([...levels].every(([s, f]) => s === f)) return replacement;
   const known = [...levels].sort((a, b) => indentWidth(a[0]) - indentWidth(b[0]));
   if (known.length === 0) return replacement;
-  const fileUnit = fileIndentUnit(text, eol);
   const widths = [
     ...new Set(
       [...searchLines, ...replacement.split(eol)]
@@ -203,6 +230,7 @@ function reindentByLevels(
     const d = widths[i] - widths[i - 1];
     if (d > 0 && (searchUnit === 0 || d < searchUnit)) searchUnit = d;
   }
+  const fileUnit = (searchUnit > 0 ? regionIndentUnit(known, searchUnit) : null) ?? wholeFileUnit();
   if (searchUnit === 0) searchUnit = indentWidth(fileUnit);
   return replacement
     .split(eol)
@@ -277,8 +305,20 @@ export function findEditMatches(
   options: MatchOptions = {},
 ): EditMatch[] {
   if (search === '') return [];
-  const { eol } = detectEol(text);
+  const { eol, uniform } = detectEol(text);
   const adapted = applyEol(replace, eol);
+
+  /**
+   * The line ending an exact match is replaced with. In a file that mixes them,
+   * the matched lines' own: with the file's most common one, an edit inside an
+   * LF block wrote CRLF there (#572).
+   */
+  const eolOfSpan = (start: number, end: number): string => {
+    if (uniform) return eol;
+    const span = text.slice(start, end);
+    if (/[\r\n]/.test(span)) return detectEol(span).eol;
+    return /\r\n|\r|\n/.exec(text.slice(end, end + 10_000))?.[0] ?? eol;
+  };
 
   /**
    * Absorb the `\r` the span begins just after. A search starting with `\n`
@@ -298,7 +338,7 @@ export function findEditMatches(
    * break the replacement gained from its own trailing `\r` is dropped.
    */
   const splitCrlfAtEnd = (end: number): boolean => end > 0 && text[end - 1] === '\r' && text[end] === '\n';
-  const withoutTrailingBreak = (r: string): string => (r.endsWith(eol) ? r.slice(0, -eol.length) : r);
+  const withoutTrailingBreak = (r: string): string => r.replace(/(?:\r\n|\r|\n)$/, '');
 
   /**
    * Every occurrence, overlapping ones included (ML-28). Stepping past each
@@ -336,7 +376,8 @@ export function findEditMatches(
     const at = text.indexOf(search, from);
     if (at === -1) break;
     let end = at + search.length;
-    let replacement = adapted;
+    const spanEol = eolOfSpan(at, end);
+    let replacement = spanEol === eol ? adapted : applyEol(replace, spanEol);
     if (splitCrlfAtEnd(end)) {
       end--;
       replacement = withoutTrailingBreak(replacement);
@@ -353,7 +394,7 @@ export function findEditMatches(
     let start = at;
     if (lead !== '' && inIndent && leadingWhitespace(replacement) === lead + searchIndent) start = lineStart;
     const rebase = rebaseFromZero && atLineStart && start === at;
-    if (rebase) replacement = indentAll(replacement, searchIndent, eol);
+    if (rebase) replacement = indentAll(replacement, searchIndent, spanEol);
     exact.push({
       start: absorbSplitCrlf(start),
       end,
@@ -374,18 +415,39 @@ export function findEditMatches(
   // had that indentation dropped as "trailing" whitespace on the lax tiers,
   // while the replacement kept it, so the next line's indent was doubled.
   const endsWithNextIndent = /\n[ \t]+$/.test(applyEol(search, '\n'));
+  // A search whose last line ends in spaces matched up to the middle of a file
+  // line once those were ignored: `x = foo ` matched in `x = foo(1)` (#572).
+  const endsInTrailingSpace = /[^\s][ \t]+$/.test(search);
+
+  // Computed once, and only when a match needs it: per candidate, both made the
+  // indent tier quadratic -- 40 s on a 550 KB file with 10,000 candidates (#572).
+  let unit: string | undefined;
+  const wholeFileUnit = (): string => (unit ??= fileIndentUnit(text, eol));
+  /** The `n` lines of the file from offset `at`, without their line breaks. */
+  const linesFrom = (at: number, n: number): string[] => {
+    const out: string[] = [];
+    const re = /\r\n|\r|\n/g;
+    re.lastIndex = at;
+    for (let from = at; out.length < n; ) {
+      const br = re.exec(text);
+      out.push(text.slice(from, br ? br.index : text.length));
+      if (!br) break;
+      from = re.lastIndex;
+    }
+    return out;
+  };
 
   for (const tier of ['eol', 'trailing-space', 'indent'] as const) {
     const { canon, map } = canonicalize(text, tier);
     const canonSearch = canonicalize(search, tier).canon;
     if (canonSearch === '') continue;
     const found: EditMatch[] = [];
-    let occurrences = 0;
-    for (let at = canon.indexOf(canonSearch); at !== -1; at = canon.indexOf(canonSearch, at + 1)) occurrences++;
-    for (let from = 0; ; ) {
-      const ci = canon.indexOf(canonSearch, from);
-      if (ci === -1) break;
-      from = ci + canonSearch.length;
+    // Every usable occurrence counts, overlapping ones too (ML-28), but not a
+    // candidate the checks below reject: one usable match was refused as
+    // "appears 2 times" because of it (#572).
+    let count = 0;
+    let nextFree = 0;
+    for (let ci = canon.indexOf(canonSearch); ci !== -1; ci = canon.indexOf(canonSearch, ci + 1)) {
       let start = map[ci];
       let end = map[ci + canonSearch.length - 1] + 1;
       // A slice handed in by a `within` locator starts at a line start (fs.ts
@@ -400,6 +462,7 @@ export function findEditMatches(
       // middle of a line (ML-68: `self.            n_components = ...`). A
       // search that starts with a line break begins at a line boundary too.
       if (tier === 'indent' && !startsAtLine && !canonSearch.startsWith('\n')) continue;
+      if (tier !== 'eol' && endsInTrailingSpace && !endsAtLine) continue;
 
       // The tier ignored characters at the edges of the match; pull them back
       // into the span so they are replaced rather than left stranded beside the
@@ -420,17 +483,17 @@ export function findEditMatches(
       let replacement = adapted;
       if (tier === 'indent') {
         const lineStart = text.lastIndexOf('\n', start - 1) + 1;
-        const fileLines = applyEol(text.slice(lineStart), '\n').split('\n').slice(0, searchLines.length);
+        const fileLines = linesFrom(lineStart, searchLines.length);
         const levels = alignIndentLevels(searchLines, fileLines);
         if (levels === null) continue; // the search's nesting contradicts the file's
-        replacement = reindentByLevels(adapted, levels, searchLines, text, eol);
+        replacement = reindentByLevels(adapted, levels, searchLines, wholeFileUnit, eol);
       }
+      count++;
+      if (ci < nextFree) continue; // overlaps the previous span: counted, not returned
+      nextFree = ci + canonSearch.length;
       found.push({ start, end, count: 0, tier, replacement });
     }
-    if (found.length > 0) {
-      const count = Math.max(found.length, occurrences);
-      return found.map((m) => ({ ...m, count }));
-    }
+    if (found.length > 0) return found.map((m) => ({ ...m, count }));
   }
 
   return findBlankTolerantMatches(text, search, replace, eol);
