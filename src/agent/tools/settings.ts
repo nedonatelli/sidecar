@@ -334,9 +334,14 @@ export async function getSetting(input: Record<string, unknown>): Promise<string
     if (!search) return 'Error: a setting key is required, or `search` words to find one.';
     if (!settings) return 'Error: settings cannot be searched here. Pass an exact key.';
     const found = findSettings(settings, search);
-    return found.length > 0
-      ? `Settings matching "${search}":\n${found.map(describeSetting).join('\n')}`
-      : `No setting matches "${search}". Try other words.`;
+    if (found.length === 0) return `No setting matches "${search}". Try other words.`;
+    const list = found.map(describeSetting).join('\n');
+    if (findSettings(settings, search, true).length > 0) return `Settings matching "${search}":\n${list}`;
+    // Listed as plain matches, the "mode" settings found for `turboMode` got one of them changed instead.
+    return (
+      `No setting matches all of "${search}". If the user named that setting, it does not exist: ` +
+      `tell them, and do not change a different one instead.\nThese match only some of the words:\n${list}`
+    );
   }
   if (key === 'apiKey' || key === 'fallbackApiKey') {
     return `Error: "${key}" is a secret and cannot be read via this tool. API keys live in VS Code's SecretStorage.`;
@@ -370,10 +375,7 @@ export const updateSettingDef: ToolDefinition = {
     'If you are not sure of the key, find it first with `get_setting(search="...")`. ' +
     'Not for switching backends — use `switch_backend`. Not for temporary tweaks — changes persist across sessions. ' +
     'Security-sensitive keys (API keys, permissions, hooks, MCP servers, system prompt, backend URLs) are refused even if approved. ' +
-    // Not written as an `Example:` call: the example-replay guard refuses a call
-    // that equals one, and these are what users really ask for. A copied call
-    // still needs the user's approval.
-    'For a 64K context window on Ollama, key is "ollama.numCtx" and value is 65536.',
+    'If the setting the user named does not exist, say so; do not change a different one instead.',
   input_schema: {
     type: 'object',
     properties: {

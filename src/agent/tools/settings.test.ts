@@ -115,6 +115,13 @@ describe('settings tools', () => {
       expect(out).not.toContain('- ');
     });
 
+    it('a search for a setting that does not exist says so before listing partial matches', async () => {
+      const out = await getSetting({ search: 'turboMode' });
+      expect(out).toMatch(/^No setting matches all of "turboMode"/);
+      expect(out).toContain('do not change a different one instead');
+      expect(out).toContain('match only some of the words');
+    });
+
     it('reports the default of a setting with no value', async () => {
       mockGet.mockReturnValue(undefined);
       expect(await getSetting({ key: 'ollama.numCtx' })).toBe('sidecar.ollama.numCtx = null');
