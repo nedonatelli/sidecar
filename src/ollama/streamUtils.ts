@@ -97,6 +97,30 @@ export interface TextToolCallState {
   bodyToolName: string | null;
   toolNames: Set<string>;
   idCounter: { n: number };
+  /** How far the open body has been scanned for its end. */
+  scan: BodyScan;
+}
+
+/**
+ * Progress of the search for an open body's end, kept between chunks: the body
+ * only grows, so rescanning it from the start on every chunk was quadratic
+ * (a 30 KB call cost about 10^8 character steps, #564).
+ */
+interface BodyScan {
+  /** Index of the body's first non-blank character; -1 until one arrives. */
+  start: number;
+  /** Everything before this has been scanned. */
+  pos: number;
+  /** JSON bodies: brace depth, and where `pos` stands inside a string. */
+  depth: number;
+  inString: boolean;
+  escaped: boolean;
+  /** JSON bodies: index of the object's closing brace; -1 until found. */
+  objEnd: number;
+}
+
+function newBodyScan(): BodyScan {
+  return { start: -1, pos: 0, depth: 0, inString: false, escaped: false, objEnd: -1 };
 }
 
 export function createTextToolCallState(tools: ToolDefinition[] | undefined): TextToolCallState {
@@ -107,6 +131,7 @@ export function createTextToolCallState(tools: ToolDefinition[] | undefined): Te
     bodyToolName: null,
     toolNames: new Set((tools ?? []).map((t) => t.name)),
     idCounter: { n: 0 },
+    scan: newBodyScan(),
   };
 }
 
@@ -143,7 +168,8 @@ export function* parseTextToolCallsStream(text: string, state: TextToolCallState
 
   while (true) {
     if (state.inBody) {
-      const end = state.bodyKind === 'fn' ? functionBodyEnd(state.buffer) : toolCallBodyEnd(state.buffer);
+      const end =
+        state.bodyKind === 'fn' ? functionBodyEnd(state.buffer, state.scan) : toolCallBodyEnd(state.buffer, state.scan);
       // Keep collecting the body — don't emit anything.
       if (end === null) return;
 
@@ -193,6 +219,7 @@ export function* parseTextToolCallsStream(text: string, state: TextToolCallState
       }
       state.buffer = state.buffer.substring(fnMatch.index + fnMatch[0].length);
       state.inBody = true;
+      state.scan = newBodyScan();
       state.bodyKind = 'fn';
       state.bodyToolName = fnMatch[1];
       continue;
@@ -204,6 +231,7 @@ export function* parseTextToolCallsStream(text: string, state: TextToolCallState
       }
       state.buffer = state.buffer.substring(tcIdx + '<tool_call>'.length);
       state.inBody = true;
+      state.scan = newBodyScan();
       state.bodyKind = 'tc';
       state.bodyToolName = null;
       continue;
@@ -241,9 +269,30 @@ interface BodyEnd {
 }
 
 /** A `<function=…>` body ends at `</function>`; null while it has not arrived. */
-function functionBodyEnd(buffer: string): BodyEnd | null {
-  const i = buffer.indexOf('</function>');
-  return i === -1 ? null : { bodyEnd: i, resume: i + '</function>'.length };
+function functionBodyEnd(buffer: string, scan: BodyScan): BodyEnd | null {
+  const i = buffer.indexOf('</function>', scan.pos);
+  if (i !== -1) return { bodyEnd: i, resume: i + '</function>'.length };
+  // The tag may be half here: look again from where it could have started.
+  scan.pos = Math.max(0, buffer.length - '</function>'.length + 1);
+  return null;
+}
+
+/**
+ * Advance `scan` to the brace that closes the JSON object at `scan.start`, with
+ * `findBalancedEnd`'s rules: braces inside JSON strings don't count.
+ */
+function scanObjectEnd(buffer: string, scan: BodyScan): number {
+  for (; scan.objEnd === -1 && scan.pos < buffer.length; scan.pos++) {
+    const ch = buffer[scan.pos];
+    if (scan.escaped) scan.escaped = false;
+    else if (scan.inString) {
+      if (ch === '\\') scan.escaped = true;
+      else if (ch === '"') scan.inString = false;
+    } else if (ch === '"') scan.inString = true;
+    else if (ch === '{') scan.depth++;
+    else if (ch === '}' && --scan.depth === 0) scan.objEnd = scan.pos;
+  }
+  return scan.objEnd;
 }
 
 /**
@@ -260,16 +309,21 @@ function functionBodyEnd(buffer: string): BodyEnd | null {
  * A body that is not a JSON object keeps the old rule: up to `</tool_call>`, or
  * up to a new `<tool_call>` when that comes first.
  */
-function toolCallBodyEnd(buffer: string): BodyEnd | null {
-  const start = buffer.length - buffer.trimStart().length;
-  if (start === buffer.length) return null;
-  if (buffer[start] !== '{') {
-    const close = buffer.indexOf('</tool_call>');
-    const reopen = buffer.indexOf('<tool_call>');
-    if (reopen !== -1 && (close === -1 || reopen < close)) return { bodyEnd: reopen, resume: reopen };
-    return close === -1 ? null : { bodyEnd: close, resume: close + '</tool_call>'.length };
+function toolCallBodyEnd(buffer: string, scan: BodyScan): BodyEnd | null {
+  if (scan.start === -1) {
+    scan.start = buffer.search(/\S/);
+    if (scan.start === -1) return null;
+    scan.pos = scan.start;
   }
-  const objEnd = findBalancedEnd(buffer, start, { dialect: 'json' });
+  if (buffer[scan.start] !== '{') {
+    const close = buffer.indexOf('</tool_call>', scan.pos);
+    const reopen = buffer.indexOf('<tool_call>', scan.pos);
+    if (reopen !== -1 && (close === -1 || reopen < close)) return { bodyEnd: reopen, resume: reopen };
+    if (close !== -1) return { bodyEnd: close, resume: close + '</tool_call>'.length };
+    scan.pos = Math.max(scan.pos, buffer.length - '</tool_call>'.length + 1);
+    return null;
+  }
+  const objEnd = scanObjectEnd(buffer, scan);
   if (objEnd === -1) return null;
   const bodyEnd = objEnd + 1;
   let j = bodyEnd;

@@ -203,7 +203,7 @@ export class KickstandBackend implements ApiBackend {
     const maxOutput = fitOutputBudget(
       cfg.maxOutputTokens ?? AGENT_MAX_OUTPUT_TOKENS,
       this.nCtx,
-      estimateRequestTokens(pruned.systemPrompt, pruned.messages, 0),
+      estimateRequestTokens(pruned.systemPrompt, pruned.messages, 0, tools),
     );
     const body: KickstandChatRequest = {
       model,

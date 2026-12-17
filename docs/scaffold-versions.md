@@ -40,6 +40,24 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 8.1.1 — streaming fixes (2026-12)
+
+PATCH: comparable with 8.1.0.
+
+- **What changed** (#564, #558):
+  - The forced final answer (after the iteration cap or a stuck stop) is sent
+    with the run's own system prompt plus the safety rules. It used the shared
+    client's prompt, so a sub-agent or facet answered as the main chat. It also
+    ends when the backend goes silent for `sidecar.requestTimeout`, keeping the
+    text that arrived.
+  - A turn whose tool-call arguments are still arriving renews the stall timer.
+    It was aborted as a stall after 120 s, and the retry repeated the same call.
+  - Ollama's `num_predict` counts the tool catalog as part of the prompt.
+- **No canary:** the forced final answer runs with tools off after the run has
+  ended, so it cannot change a patch. The output cap differs only when the
+  prompt leaves under 32K tokens of the window: in Lite-300, 4 of 304
+  gemma4:e4b runs and 10 of 303 qwen3.5:9b runs ever passed 100K tokens.
+
 ### 8.1.0 — run-status notes, default off (2026-12)
 
 MINOR: a new mechanism behind a default-off flag. Runs with it off are

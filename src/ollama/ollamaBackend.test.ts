@@ -445,6 +445,24 @@ describe('OllamaBackend', () => {
       expect(JSON.parse(mockFetch.mock.calls.at(-1)![1].body).options.num_predict).toBe(4_096);
     });
 
+    it('counts the tool catalog as part of the prompt (#558)', async () => {
+      const budgetWith = async (tools?: ToolDefinition[]) => {
+        __resetNumCtxProbesForTests();
+        mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ capabilities: ['tools'] }) });
+        mockFetch.mockResolvedValueOnce({ ok: true, body: ndjsonBody([{ message: { content: 'hi' }, done: true }]) });
+        const prompt = 'x'.repeat(16_000 * 4);
+        for await (const _ of backend.streamChat('test', '', [{ role: 'user', content: prompt }], undefined, tools))
+          void _;
+        return JSON.parse(mockFetch.mock.calls.at(-1)![1].body).options.num_predict as number;
+      };
+      const tool: ToolDefinition = {
+        name: 'big',
+        description: 'd'.repeat(4_000 * 4),
+        input_schema: { type: 'object', properties: {}, required: [] },
+      };
+      expect((await budgetWith()) - (await budgetWith([tool]))).toBeGreaterThanOrEqual(4_000);
+    });
+
     it("reports Ollama's done_reason 'length' as max_tokens, so the loop sees a cut-off turn", async () => {
       __resetNumCtxProbesForTests();
       mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ capabilities: ['tools'] }) });
