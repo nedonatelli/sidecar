@@ -58,6 +58,7 @@ export function initCoreServices(context: ExtensionContext): InitializedServices
         // user's answer, which held up the shadow sweep and spend restore
         // until it was given. (#427)
         void initAuditBufferRecovery().catch((err) => logger.warn('[SideCar] Audit buffer recovery failed:', err));
+        await restoreMutatedFiles();
         await initShadowSweep().catch((err) => logger.warn('[SideCar] Shadow sweep failed:', err));
 
         spendTracker.init(sidecarDir);
@@ -193,6 +194,22 @@ async function initAuditBufferRecovery(): Promise<void> {
   // state on disk, to be asked about again next time.
   if (choice !== 'Review') return;
   buf.restore(recovered);
+}
+
+/** Put back a file that a crash or reload left holding a mutation-test mutant (#566). */
+async function restoreMutatedFiles(): Promise<void> {
+  const root = workspace.workspaceFolders?.[0]?.uri.fsPath;
+  if (!root) return;
+  try {
+    const { restoreInterruptedMutations } = await import('../agent/mutation/mutationJournal.js');
+    const restored = await restoreInterruptedMutations(root);
+    if (restored.length === 0) return;
+    void window.showWarningMessage(
+      `SideCar: a mutation test was interrupted, so its test edits were still in ${restored.join(', ')}. The original content is back.`,
+    );
+  } catch (err) {
+    logger.warn('[SideCar] Restoring mutation-tested files failed:', err);
+  }
 }
 
 async function initShadowSweep(): Promise<void> {

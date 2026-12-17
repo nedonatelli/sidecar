@@ -2539,6 +2539,12 @@ describe('edit_file — structured outcome flags', () => {
   afterEach(() => vi.restoreAllMocks());
 
   const ctx = () => ({ logDecision: (d: never) => decisions.push(d) }) as never;
+  /** As in the loop, which records the run's own edits. */
+  const afterOwnEdit = () =>
+    ({
+      logDecision: (d: never) => decisions.push(d),
+      appliedEdits: new Map([['m.py', [{ search: '    return 1', replace: '    return 99' }]]]),
+    }) as never;
   const outcomes = () => decisions.filter((d) => d.kind === 'edit_outcome');
 
   it('reports applied=true and a parse verdict when bytes change', async () => {
@@ -2553,7 +2559,7 @@ describe('edit_file — structured outcome flags', () => {
     // The 12.4%. Both calls return success; only the flag tells them apart.
     await editMsg({ path: 'm.py', search: '    return 1', replace: '    return 99' }, ctx());
     const before = written;
-    const msg = await editMsg({ path: 'm.py', search: '    return 1', replace: '    return 99' }, ctx());
+    const msg = await editMsg({ path: 'm.py', search: '    return 1', replace: '    return 99' }, afterOwnEdit());
     expect(msg).toContain('No change needed');
     expect(written).toBe(before);
     expect(outcomes()).toHaveLength(2);
@@ -2563,7 +2569,7 @@ describe('edit_file — structured outcome flags', () => {
 
   it('does not claim a parse verdict for an edit that wrote nothing', async () => {
     await editMsg({ path: 'm.py', search: '    return 1', replace: '    return 99' }, ctx());
-    await editMsg({ path: 'm.py', search: '    return 1', replace: '    return 99' }, ctx());
+    await editMsg({ path: 'm.py', search: '    return 1', replace: '    return 99' }, afterOwnEdit());
     expect(outcomes()[1]).toMatchObject({ applied: false, parses: 'unchecked' });
     expect(outcomes()[1].writesSinceVerify).toBeUndefined();
   });

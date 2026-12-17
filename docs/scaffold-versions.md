@@ -40,6 +40,33 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 8.1.3 — edit_file matching fixes (2026-12)
+
+PATCH: comparable with 8.1.0.
+
+- **What changed** (#572):
+  - "No change needed: … already contains the result" needs more than the
+    replacement existing somewhere in the file: this run's own edit wrote it, or
+    it stands in the one place that best resembles the search.
+  - The indentation tier counts only usable candidates, so one usable match is
+    no longer refused as "appears 2 times", and takes its step from the matched
+    region. One tab-led line no longer makes it write tabs.
+  - An exact match in a file with mixed line endings keeps its own lines' ending.
+  - A search ending in a space no longer matches up to the middle of a line.
+  - Audit mode refuses a no-op and unencodable text, and logs `edit_outcome`.
+- **No canary:** every Lite-300 seed-11 `edit_file` call whose file could be
+  rebuilt (13,002 of 13,103, 10 models) gives the same match before and after.
+  The "already applied" change could touch at most 28 of 4,407 recorded
+  scaffold-7 runs.
+
+### 8.1.2 — background commands under cmd.exe (2026-12)
+
+PATCH: comparable with 8.1.0. Eval runs use bash, where nothing changes.
+
+- **What changed** (#626): with cmd.exe as the session's shell, a background
+  `run_command` holding double quotes reaches the program as written. It was
+  escaped in a form cmd.exe does not read, and printed nothing.
+
 ### 8.1.1 — streaming fixes (2026-12)
 
 PATCH: comparable with 8.1.0.
