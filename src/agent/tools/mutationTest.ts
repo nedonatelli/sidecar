@@ -12,6 +12,7 @@ import {
 } from './shared.js';
 import { getConfig } from '../../config/settings.js';
 import { runVerificationCommand } from './shell.js';
+import { MutationJournal } from '../mutation/mutationJournal.js';
 import { runMutationTest, type MutationIo } from '../mutation/mutationRunner.js';
 import { formatMutationScore } from '../mutation/mutationScore.js';
 import type { Mutant } from '../mutation/mutationOperators.js';
@@ -68,6 +69,8 @@ async function mutationTest(input: Record<string, unknown>, context?: ToolExecut
   // UTF-8 permanently changed a Latin-1, cp1252 or UTF-16 file; such a file is
   // refused, since every mutant written would re-encode it the same way.
   let original: { text: string; bytes: Uint8Array } | undefined;
+  // In a shadow or fork (context.cwd) the file is a throwaway copy.
+  let journal: MutationJournal | undefined;
   const io: MutationIo = {
     async read(p: string): Promise<string> {
       const bytes = await workspace.fs.readFile(uriFor(p));
@@ -77,11 +80,14 @@ async function mutationTest(input: Record<string, unknown>, context?: ToolExecut
           throw new Error(`${file} is not UTF-8 text, and writing a mutant would re-encode it.`);
         }
         original = { text, bytes };
+        if (!context?.cwd) journal = new MutationJournal(rootUri.fsPath, p, bytes);
       }
       return text;
     },
     async write(p: string, content: string): Promise<void> {
-      const bytes = original && content === original.text ? original.bytes : Buffer.from(content, 'utf-8');
+      const restoring = original !== undefined && content === original.text;
+      const bytes = restoring ? original!.bytes : Buffer.from(content, 'utf-8');
+      if (!restoring) await journal?.beforeMutant(content);
       await workspace.fs.writeFile(uriFor(p), bytes);
     },
     async runTest(): Promise<{ passed: boolean; output: string }> {
@@ -97,6 +103,8 @@ async function mutationTest(input: Record<string, unknown>, context?: ToolExecut
     run = await runMutationTest(relFile, io, { operators, maxMutants, signal });
   } catch (err) {
     throw new Error(`mutation test failed to run: ${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    await journal?.finish().catch(() => {});
   }
 
   if (run.stopped && run.results.length === 0) return `Mutation testing of \`${file}\` was stopped.`;

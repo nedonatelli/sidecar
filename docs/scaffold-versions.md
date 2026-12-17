@@ -40,6 +40,14 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 8.1.2 — background commands under cmd.exe (2026-12)
+
+PATCH: comparable with 8.1.0. Eval runs use bash, where nothing changes.
+
+- **What changed** (#626): with cmd.exe as the session's shell, a background
+  `run_command` holding double quotes reaches the program as written. It was
+  escaped in a form cmd.exe does not read, and printed nothing.
+
 ### 8.1.1 — streaming fixes (2026-12)
 
 PATCH: comparable with 8.1.0.

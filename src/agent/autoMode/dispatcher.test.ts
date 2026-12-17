@@ -6,6 +6,7 @@ import {
   type AutoModeOptions,
   type AutoModeCallbacks,
 } from './dispatcher.js';
+import { workspace } from 'vscode';
 import type { SideCarClient } from '../../ollama/client.js';
 import type { AgentCallbacks } from '../loop.js';
 
@@ -411,5 +412,40 @@ describe('runAutoMode — done means done (#115)', () => {
     expect(result.stoppedReason).toBe('cancelled');
     expect(cbs.onTaskDone).not.toHaveBeenCalled();
     expect(realFs.existsSync(backlogPath)).toBe(false);
+  });
+});
+
+describe('runAutoMode — a diff that does not apply (#566)', () => {
+  const run = async (reason: 'apply-failed' | 'rejected') => {
+    readFile.mockReset().mockResolvedValue(BACKLOG_ONE as never);
+    runAgentLoopInSandbox.mockResolvedValue({
+      mode: 'shadow',
+      applied: false,
+      reason,
+      rejectedDiff: 'THE DIFF',
+    } as never);
+    const folders = workspace.workspaceFolders;
+    (workspace as { workspaceFolders: unknown }).workspaceFolders = [{ uri: { fsPath: tmpDir } }];
+    const cbs = makeCallbacks();
+    try {
+      await runAutoMode(makeClient(), { ...BASE_OPTS, backlogPath, haltOnFailure: true }, makeAgentCallbacks(), cbs);
+    } finally {
+      (workspace as { workspaceFolders: unknown }).workspaceFolders = folders;
+      runAgentLoopInSandbox.mockReset().mockResolvedValue({ mode: 'direct', applied: true } as never);
+    }
+    const dir = nodePath.join(tmpDir, '.sidecar', 'scheduled-patches');
+    const patches = realFs.existsSync(dir) ? realFs.readdirSync(dir).map((f) => nodePath.join(dir, f)) : [];
+    return { patches, message: String(vi.mocked(cbs.onTaskError).mock.calls[0][1]) };
+  };
+
+  it('saves the patch and says where', async () => {
+    const { patches, message } = await run('apply-failed');
+    expect(patches).toHaveLength(1);
+    expect(realFs.readFileSync(patches[0], 'utf-8')).toBe('THE DIFF');
+    expect(message).toContain(patches[0]);
+  });
+
+  it('does not keep a diff the user rejected', async () => {
+    expect((await run('rejected')).patches).toEqual([]);
   });
 });

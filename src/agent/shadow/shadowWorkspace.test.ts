@@ -5,7 +5,8 @@ import * as path from 'path';
 import * as os from 'os';
 import { execFileSync } from 'child_process';
 import { ShadowWorkspace } from './shadowWorkspace.js';
-import { shadowReviewEntries } from './sandbox.js';
+import { workspace } from 'vscode';
+import { runAgentLoopInSandbox, shadowReviewEntries } from './sandbox.js';
 
 // These tests exercise real git operations against a real tmp repo.
 // No way to mock git worktree semantics faithfully — the subtle
@@ -348,5 +349,24 @@ describe('ShadowWorkspace', () => {
         await shadow.dispose();
       }
     });
+  });
+});
+
+describe('shadow mode in a subfolder of the repository (#566)', () => {
+  it('is refused with the reason, before any worktree is made', async () => {
+    const repo = makeTmpRepo();
+    const folders = workspace.workspaceFolders;
+    try {
+      fs.mkdirSync(path.join(repo, 'web'));
+      (workspace as { workspaceFolders: unknown }).workspaceFolders = [{ uri: { fsPath: path.join(repo, 'web') } }];
+      const config = { shadowWorkspaceMode: 'always' } as never;
+      await expect(
+        runAgentLoopInSandbox({} as never, [], {} as never, new AbortController().signal, { config }),
+      ).rejects.toThrow(/its "web" subfolder/);
+      expect(git(repo, ['worktree', 'list']).split('\n')).toHaveLength(1);
+    } finally {
+      (workspace as { workspaceFolders: unknown }).workspaceFolders = folders;
+      rmTmp(repo);
+    }
   });
 });
