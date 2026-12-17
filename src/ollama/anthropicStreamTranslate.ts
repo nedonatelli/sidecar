@@ -45,6 +45,7 @@ export async function* translateAnthropicStream(
           yield { type: 'thinking', thinking: event.delta.thinking };
         } else if (event.delta.type === 'input_json_delta' && event.delta.partial_json && currentToolUse) {
           currentToolUse.inputJson += event.delta.partial_json;
+          yield { type: 'keepalive' };
         }
         break;
 
@@ -98,7 +99,7 @@ export async function* translateAnthropicStream(
         break;
 
       case 'ping':
-        // Keep-alive; carries nothing.
+        yield { type: 'keepalive' };
         break;
     }
   }

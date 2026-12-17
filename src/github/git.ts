@@ -439,6 +439,11 @@ export class GitCLI {
   }
 
   /** Short-SHA of the current HEAD (useful for tagging shadow workspaces by the ref they branched from). */
+  /** The working directory relative to the repository's top folder (`web/`), or '' at the top. */
+  async showPrefix(): Promise<string> {
+    return (await this.exec(['rev-parse', '--show-prefix'])).trim();
+  }
+
   async getHeadSha(short: boolean = false): Promise<string> {
     const args = ['rev-parse'];
     if (short) args.push('--short');

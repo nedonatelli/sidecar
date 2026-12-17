@@ -2,7 +2,11 @@ import type { SideCarClient } from '../../ollama/client.js';
 import type { ChatMessage } from '../../ollama/types.js';
 import type { AgentCallbacks } from '../loop.js';
 import type { LoopState } from './state.js';
+import { withSafetyRules } from '../safetyRules.js';
+import { firstTokenTimeoutMsFor } from './firstTokenTimeout.js';
+import { projectedPromptTokens } from './compression.js';
 import { recordNudge } from './nudge.js';
+import { raceWithAbort } from './streamTurn.js';
 
 // Answer-forcing on non-voluntary termination.
 //
@@ -46,22 +50,54 @@ export async function maybeForceFinalAnswer(
   // Only the copy carries the prompt, so record it here (#390).
   recordNudge(state, 'final-answer', FINAL_ANSWER_PROMPT);
 
+  // The same waits as an ordinary turn: a silent backend ends this turn instead
+  // of holding the finished run open (#564). Any event renews the wait, so a
+  // slow answer that keeps arriving is not cut off.
+  const requestTimeoutMs = state.config.requestTimeout * 1000;
+  const firstTokenMs = firstTokenTimeoutMsFor(state.config.firstTokenTimeout * 1000, projectedPromptTokens(state));
+  const stalled = new AbortController();
+  const combinedSignal = AbortSignal.any([signal, stalled.signal]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const armTimeout = (ms: number) => {
+    clearTimeout(timer);
+    if (ms > 0) timer = setTimeout(() => stalled.abort(), ms);
+  };
+
   let answer = '';
   try {
     // Empty tools array disables tool calling for this turn, so the model can't
-    // re-enter the loop it just terminated from.
-    for await (const event of client.streamChat(synthMessages, signal, [], undefined, state.modelOverride)) {
-      if (event.type === 'text') {
-        answer += event.text;
-        callbacks.onText(event.text);
+    // re-enter the loop it just terminated from. The prompt is the run's own:
+    // a sub-agent or facet shares the client, whose prompt is the chat's.
+    const stream = client.streamChat(
+      synthMessages,
+      combinedSignal,
+      [],
+      withSafetyRules(state.systemPromptOverride ?? client.getSystemPrompt()),
+      state.modelOverride,
+    );
+    armTimeout(firstTokenMs > 0 ? firstTokenMs : requestTimeoutMs);
+    for (;;) {
+      const next = await raceWithAbort(stream.next(), combinedSignal);
+      if (next.done) break;
+      armTimeout(requestTimeoutMs);
+      if (next.value.type === 'text') {
+        answer += next.value.text;
+        callbacks.onText(next.value.text);
       }
     }
   } catch (err) {
+    if (signal.aborted) return;
     // A failed synthesis must never mask the real termination — swallow and
-    // leave the run as it was.
-    if (err instanceof Error && err.name === 'AbortError') return;
-    state.logger?.warn(`force-final-answer turn failed: ${err instanceof Error ? err.message : String(err)}`);
-    return;
+    // leave the run as it was. After a stall, keep what did arrive: the user
+    // has already seen it.
+    if (!stalled.signal.aborted) {
+      if (err instanceof Error && err.name === 'AbortError') return;
+      state.logger?.warn(`force-final-answer turn failed: ${err instanceof Error ? err.message : String(err)}`);
+      return;
+    }
+    state.logger?.warn('force-final-answer turn timed out waiting for the backend');
+  } finally {
+    clearTimeout(timer);
   }
 
   if (answer.trim()) {

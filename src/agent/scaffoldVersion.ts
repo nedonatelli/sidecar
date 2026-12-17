@@ -85,6 +85,13 @@
  *   not counted as occurrences; no tabs written from one tab-led line; a mixed
  *   file keeps each block's line endings; audit mode makes the same checks as a
  *   direct edit. PATCH: 13,002 recorded edits replay to identical matches.
+ * - **8.1.2** (2026-12) — background commands keep their double quotes under
+ *   cmd.exe (#626). PATCH: nothing changes where the shell is bash.
+ * - **8.1.1** (2026-12) — streaming fixes (#564, #558): the forced final answer
+ *   uses the run's own system prompt with the safety rules, and stops waiting on
+ *   a silent backend; a turn whose tool-call arguments are still arriving is not
+ *   a stall; the output cap counts the tool catalog, which matters only when the
+ *   prompt leaves less room than the cap. PATCH.
  * - **8.1.0** (2026-12) — run-status notes (#631), behind
  *   `sidecar.scaffolding.runStatusNotes` (default OFF; descriptor feature
  *   `runStatusNotes`). When on, the loop appends one line to a turn's last tool

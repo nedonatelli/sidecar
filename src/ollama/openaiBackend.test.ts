@@ -278,8 +278,9 @@ describe('OpenAIBackend', () => {
       }
 
       expect(events).toContainEqual({ type: 'text', text: 'partial' });
-      // Should not crash, just end without a stop event
-      expect(events.find((e) => e.type === 'stop')).toBeUndefined();
+      // Not a clean finish: the loop must not read the cut-off text as an answer (#564).
+      expect(events.filter((e) => e.type === 'stop')).toEqual([{ type: 'stop', stopReason: 'error' }]);
+      expect(events.some((e) => e.type === 'warning')).toBe(true);
     });
 
     it('handles SSE lines without data prefix', async () => {
