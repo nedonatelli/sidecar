@@ -1,5 +1,5 @@
 import { getContentText } from '../ollama/types.js';
-import type { ChatMessage } from '../ollama/types.js';
+import type { ChatMessage, ToolDefinition } from '../ollama/types.js';
 
 // ---------------------------------------------------------------------------
 // Script-type-aware token estimation.
@@ -105,8 +105,14 @@ export function tokensToChars(tokens: number): number {
  * (structured content blocks measured via their JSON length) + the reserved
  * output budget. Shared by every streaming backend's rate-limit accounting.
  */
-export function estimateRequestTokens(systemPrompt: string, messages: ChatMessage[], maxOutputTokens: number): number {
+export function estimateRequestTokens(
+  systemPrompt: string,
+  messages: ChatMessage[],
+  maxOutputTokens: number,
+  tools?: ToolDefinition[],
+): number {
   let chars = systemPrompt.length;
+  if (tools?.length) chars += JSON.stringify(tools).length;
   for (const m of messages) {
     const c = m.content;
     chars += typeof c === 'string' ? c.length : c.reduce((sum, b) => sum + JSON.stringify(b).length, 0);

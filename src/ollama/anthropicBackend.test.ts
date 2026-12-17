@@ -464,6 +464,25 @@ describe('AnthropicBackend', () => {
       expect(stops[stops.length - 1]).toEqual({ type: 'stop', stopReason: 'error' });
     });
 
+    it('reports progress for pings and tool-argument deltas (#564)', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        body: sseBody([
+          sse({ type: 'ping' }),
+          sse({ type: 'content_block_start', content_block: { type: 'tool_use', id: 't1', name: 'read_file' } }),
+          sse({ type: 'content_block_delta', delta: { type: 'input_json_delta', partial_json: '{"path":' } }),
+          sse({ type: 'content_block_delta', delta: { type: 'input_json_delta', partial_json: '"a"}' } }),
+          sse({ type: 'content_block_stop' }),
+          sse({ type: 'message_stop' }),
+        ]),
+      });
+      const types = [];
+      for await (const event of backend.streamChat('claude-3', '', [{ role: 'user', content: 'hi' }])) {
+        types.push(event.type);
+      }
+      expect(types).toEqual(['keepalive', 'keepalive', 'keepalive', 'tool_use', 'usage']);
+    });
+
     it('a stream that reaches message_stop reports its own stop reason only', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,

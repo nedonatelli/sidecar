@@ -28,6 +28,22 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **A reply cut off by a dropped connection is no longer taken as finished**
+  ([#564](https://github.com/nedonatelli/sidecar/issues/564)). On OpenAI-compatible providers, a
+  connection lost while the agent was writing a file dropped the write and ended the run as if it
+  were done. The run now sees the turn failed, as it already did with Anthropic and Ollama.
+- **Long file writes are no longer aborted as stalled** (#564). Nothing was reported while a tool
+  call's arguments streamed, so a large write on a slow model hit the 120-second timeout and was
+  started over. This does not cover Ollama's own tool calls, which Ollama sends only when complete.
+- **Parallel tool calls from servers that omit or repeat the call index are kept apart** (#564).
+  They were merged into one malformed call.
+- **Failed inline completions no longer block the agent** (#564). Five rate-limited completions
+  marked the provider as down, and the next agent request was refused.
+- **The closing summary after a step limit cannot hang** (#564). It had no timeout, and in a
+  sub-agent it was written under the main chat's instructions.
+- **Ollama no longer generates past a nearly full context window**
+  ([#558](https://github.com/nedonatelli/sidecar/issues/558)). The output limit left the tool
+  definitions out of the prompt size, so a long reply could push out the start of the context.
 - **A mutation test that is interrupted no longer leaves a broken file behind**
   ([#566](https://github.com/nedonatelli/sidecar/issues/566)). If VS Code closes or reloads mid-run,
   SideCar puts the original file back the next time the folder opens, unless you have edited it since.
