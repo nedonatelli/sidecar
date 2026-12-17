@@ -84,6 +84,11 @@ every arm alike; `SIDECAR_SWE_MAX_ITERS` overrides) with thinking on. Before any
 harness defaults against `package.json` — two of the corrections below were
 configs nobody shipped.
 
+**Context-size experiments.** `SIDECAR_SWE_CONTEXT_TOKENS=65536` runs every arm as the product
+does with `sidecar.ollama.numCtx` at that value: Ollama loads that window and the loop budgets its
+history for it. Give the control arm a value too (`131072`): unset, the loop's budget leaves out the
+system prompt. The manifest records it as `contextTokens`.
+
 **Budget experiments.** `SIDECAR_SWE_TOOL_BUDGETS=run_command=6,grep=6` sets those
 tools' per-session budgets for every arm alike, through the product's
 `scaffolding.overrides.toolBudgets`. Use it when an experiment is about behaviour
