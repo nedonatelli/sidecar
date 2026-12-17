@@ -2,7 +2,7 @@
 title: Hooks & Scheduled Tasks
 layout: docs
 nav_order: 4
-nav_section: "Configuration"
+nav_section: 'Configuration'
 ---
 
 # Hooks, Scheduled Tasks & Custom Tools
@@ -35,10 +35,10 @@ The examples on this page use POSIX shell syntax. On Windows, where hooks run un
 
 ### Environment variables
 
-| Variable | Available | Description |
-|----------|-----------|-------------|
-| `SIDECAR_TOOL` | pre, post | Tool name being executed (e.g. `write_file`) |
-| `SIDECAR_INPUT` | pre, post | JSON-encoded input parameters |
+| Variable         | Available | Description                                             |
+| ---------------- | --------- | ------------------------------------------------------- |
+| `SIDECAR_TOOL`   | pre, post | Tool name being executed (e.g. `write_file`)            |
+| `SIDECAR_INPUT`  | pre, post | JSON-encoded input parameters                           |
 | `SIDECAR_OUTPUT` | post only | Tool execution result (string, first 10,000 characters) |
 
 Tool hooks get no `SIDECAR_FILE` variable. To act on the file a tool touched, read `path` out of `SIDECAR_INPUT`, as the `write_file` example above does.
@@ -52,6 +52,7 @@ A non-zero exit code (or a timeout) from a `pre` hook **cancels the tool call** 
 ### Recipes
 
 **Auto-format after every write:**
+
 ```json
 "sidecar.hooks": {
   "write_file": { "post": "npx prettier --write \"$(node -p 'JSON.parse(process.env.SIDECAR_INPUT).path')\" 2>/dev/null || true" },
@@ -60,6 +61,7 @@ A non-zero exit code (or a timeout) from a `pre` hook **cancels the tool call** 
 ```
 
 **Require lint to pass before any commit:**
+
 ```json
 "sidecar.hooks": {
   "git_commit": { "pre": "npm run lint --silent" }
@@ -67,6 +69,7 @@ A non-zero exit code (or a timeout) from a `pre` hook **cancels the tool call** 
 ```
 
 **Audit log of every tool the agent calls:**
+
 ```json
 "sidecar.hooks": {
   "*": { "pre": "echo \"$(date -u +%Y-%m-%dT%H:%M:%SZ) $SIDECAR_TOOL\" >> .sidecar/logs/tool-audit.log" }
@@ -74,6 +77,7 @@ A non-zero exit code (or a timeout) from a `pre` hook **cancels the tool call** 
 ```
 
 **Block pushes to main branch:**
+
 ```json
 "sidecar.hooks": {
   "git_push": { "pre": "branch=$(git rev-parse --abbrev-ref HEAD); [ \"$branch\" != 'main' ] || (echo 'Direct push to main blocked.' && exit 1)" }
@@ -84,7 +88,7 @@ A non-zero exit code (or a timeout) from a `pre` hook **cancels the tool call** 
 
 ## Event hooks
 
-Run a shell command when VS Code fires a file-system event. Unlike tool hooks, these fire on *any* save or create — even edits the user makes manually, not just agent actions.
+Run a shell command when VS Code fires a file-system event. Unlike tool hooks, these fire on _any_ save or create — even edits the user makes manually, not just agent actions.
 
 ```json
 "sidecar.eventHooks": {
@@ -94,11 +98,11 @@ Run a shell command when VS Code fires a file-system event. Unlike tool hooks, t
 }
 ```
 
-| Event | Triggers when | `$SIDECAR_FILE` value |
-|-------|---------------|-----------------------|
-| `onSave` | Any file is saved (Cmd+S or auto-save) | Workspace-relative path of saved file |
-| `onCreate` | A new file is created | Workspace-relative path of new file |
-| `onDelete` | A file is deleted | Workspace-relative path of deleted file |
+| Event      | Triggers when                          | `$SIDECAR_FILE` value                   |
+| ---------- | -------------------------------------- | --------------------------------------- |
+| `onSave`   | Any file is saved (Cmd+S or auto-save) | Workspace-relative path of saved file   |
+| `onCreate` | A new file is created                  | Workspace-relative path of new file     |
+| `onDelete` | A file is deleted                      | Workspace-relative path of deleted file |
 
 Event hooks receive `$SIDECAR_FILE` (the affected file's path relative to the workspace root, e.g. `src/app.ts`) and `$SIDECAR_EVENT` (the event name: `onSave`, `onCreate`, `onDelete`). The command runs in the workspace root.
 
@@ -143,15 +147,15 @@ Run an agent task on a recurring interval, a cron schedule, or whenever a matchi
 
 ### Field reference
 
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| `name` | string | Yes | Unique display name — also used as the lock key to prevent overlapping runs |
-| `prompt` | string | Yes | Natural-language prompt sent to the agent |
-| `enabled` | boolean | Yes | Must be `true` for the task to run. A task with `enabled` missing or `false` is skipped and is not listed by **Run Scheduled Task Now** |
-| `intervalMinutes` | number | No | Run every N minutes (minimum 1). Ignored when `cron` is set |
-| `cron` | string | No | 5-field cron expression. Takes precedence over `intervalMinutes` |
-| `onSave` | string[] | No | Run when a saved file matches any of these globs. Write globs relative to the workspace folder (`src/**/*.ts`); a bare name pattern (`*.ts`, `package.json`) matches in any directory. See [The `onSave` file trigger](#the-onsave-file-trigger) |
-| `targetPaths` | string[] | No | Files the task will write. When set, tasks with unsaved changes in these paths run in a Shadow Workspace |
+| Field             | Type     | Required | Description                                                                                                                                                                                                                                      |
+| ----------------- | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `name`            | string   | Yes      | Unique display name — also used as the lock key to prevent overlapping runs                                                                                                                                                                      |
+| `prompt`          | string   | Yes      | Natural-language prompt sent to the agent                                                                                                                                                                                                        |
+| `enabled`         | boolean  | Yes      | Must be `true` for the task to run. A task with `enabled` missing or `false` is skipped and is not listed by **Run Scheduled Task Now**                                                                                                          |
+| `intervalMinutes` | number   | No       | Run every N minutes (minimum 1). Ignored when `cron` is set                                                                                                                                                                                      |
+| `cron`            | string   | No       | 5-field cron expression. Takes precedence over `intervalMinutes`                                                                                                                                                                                 |
+| `onSave`          | string[] | No       | Run when a saved file matches any of these globs. Write globs relative to the workspace folder (`src/**/*.ts`); a bare name pattern (`*.ts`, `package.json`) matches in any directory. See [The `onSave` file trigger](#the-onsave-file-trigger) |
+| `targetPaths`     | string[] | No       | Files the task will write. When set, tasks with unsaved changes in these paths run in a Shadow Workspace                                                                                                                                         |
 
 Exactly one trigger type should be set per task. If both `cron` and `intervalMinutes` are present, `cron` wins.
 
@@ -167,13 +171,13 @@ Exactly one trigger type should be set per task. If both `cron` and `intervalMin
 *  *  *  *  *
 ```
 
-| Expression | Meaning |
-|------------|---------|
-| `0 9 * * 1-5` | Weekdays at 09:00 |
-| `*/30 * * * *` | Every 30 minutes |
-| `0 0 * * 0` | Sunday midnight |
+| Expression       | Meaning                     |
+| ---------------- | --------------------------- |
+| `0 9 * * 1-5`    | Weekdays at 09:00           |
+| `*/30 * * * *`   | Every 30 minutes            |
+| `0 0 * * 0`      | Sunday midnight             |
 | `0 8,17 * * 1-5` | Weekdays at 08:00 and 17:00 |
-| `0 */4 * * *` | Every 4 hours |
+| `0 */4 * * *`    | Every 4 hours               |
 
 ### Running a task immediately
 
@@ -225,6 +229,7 @@ When `targetPaths` is set and any of those files are open with unsaved changes, 
 ### Practical examples
 
 **Daily dependency audit (Mon–Fri 09:00):**
+
 ```json
 {
   "name": "dep-audit",
@@ -235,6 +240,7 @@ When `targetPaths` is set and any of those files are open with unsaved changes, 
 ```
 
 **Keep API docs in sync with route changes:**
+
 ```json
 {
   "name": "openapi-sync",
@@ -245,6 +251,7 @@ When `targetPaths` is set and any of those files are open with unsaved changes, 
 ```
 
 **Bundle size watchdog (every 2 hours):**
+
 ```json
 {
   "name": "bundle-watchdog",
@@ -284,11 +291,11 @@ Each script reads its argument from the environment, e.g. `const branch = proces
 
 ### Field reference
 
-| Field | Required | Description |
-|-------|----------|-------------|
-| `name` | Yes | Tool identifier — becomes `custom_<name>` in the agent catalog |
-| `description` | Yes | What the tool does. The model reads this to decide when to call it — write it clearly |
-| `command` | Yes | Program and arguments, run without a shell. Nothing in it is substituted; the agent's string argument arrives as the `SIDECAR_INPUT` environment variable |
+| Field         | Required | Description                                                                                                                                               |
+| ------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`        | Yes      | Tool identifier — becomes `custom_<name>` in the agent catalog                                                                                            |
+| `description` | Yes      | What the tool does. The model reads this to decide when to call it — write it clearly                                                                     |
+| `command`     | Yes      | Program and arguments, run without a shell. Nothing in it is substituted; the agent's string argument arrives as the `SIDECAR_INPUT` environment variable |
 
 ### How `$SIDECAR_INPUT` works
 
@@ -322,7 +329,9 @@ A complete workspace automation setup might combine all four:
 ```json
 {
   "sidecar.hooks": {
-    "write_file": { "post": "npx prettier --write \"$(node -p 'JSON.parse(process.env.SIDECAR_INPUT).path')\" 2>/dev/null || true" }
+    "write_file": {
+      "post": "npx prettier --write \"$(node -p 'JSON.parse(process.env.SIDECAR_INPUT).path')\" 2>/dev/null || true"
+    }
   },
   "sidecar.eventHooks": {
     "onSave": "[ \"${SIDECAR_FILE##*.}\" = 'ts' ] && npx eslint --fix \"$SIDECAR_FILE\" --quiet 2>/dev/null || true"
