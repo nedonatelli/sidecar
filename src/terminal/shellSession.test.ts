@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { ShellSession, resolveWindowsShell } from './shellSession.js';
 import * as os from 'os';
 import * as path from 'path';
@@ -692,8 +692,6 @@ describe('ShellSession on every platform (#565)', () => {
   });
 
   const node = (script: string): string => `node -e "${script}"`;
-  // A background command runs through `cmd /C` on Windows, where Node's quoting
-  // breaks double quotes; a script path with no spaces needs none.
   const printCwd = (): string => {
     const script = path.join(dir, 'cwd.js').replace(/\\/g, '/');
     fs.writeFileSync(script, 'console.log(process.cwd())\n');
@@ -728,6 +726,33 @@ describe('ShellSession on every platform (#565)', () => {
     const out = await waitForBackground(session, session.executeBackground(printCwd()));
     expect(samePath(out.trim(), path.join(dir, 'frontend'))).toBe(true);
   }, 30_000);
+
+  // With SIDECAR_SHELL=cmd.exe this is the case that printed nothing (#626).
+  it('keeps double quotes in a background command', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-bgq-'));
+    session = new ShellSession(dir);
+    const out = await waitForBackground(
+      session,
+      session.executeBackground(`${node('console.log(String(1+1))')} && echo "a b"`),
+    );
+    expect(out).toMatch(/^2\r?\n"?a b"?\s*$/);
+  }, 30_000);
+
+  it.runIf(isWindows)(
+    'keeps double quotes in a background command under cmd.exe',
+    async () => {
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-bgq-'));
+      vi.stubEnv('SIDECAR_SHELL', 'C:\\Windows\\System32\\cmd.exe');
+      try {
+        session = new ShellSession(dir);
+        const out = await waitForBackground(session, session.executeBackground(node('console.log(String(1+1))')));
+        expect(out.trim()).toBe('2');
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+    30_000,
+  );
 
   it('starts a background command in the session directory before any cd', async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-bgcwd-'));

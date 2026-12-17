@@ -1,6 +1,7 @@
 import { window, StatusBarAlignment, type StatusBarItem, type Disposable } from 'vscode';
 import * as fs from 'fs/promises';
 import { writeFileAtomic } from '../../system/atomicWrite.js';
+import { savePendingPatch } from '../pendingPatch.js';
 import { runAgentLoopInSandbox } from '../shadow/sandbox.js';
 import type { SideCarClient } from '../../ollama/client.js';
 import type { AgentCallbacks } from '../loop.js';
@@ -147,7 +148,14 @@ export async function runAutoMode(
       // counts as done: the agent may have found nothing to change.
       if (signal.aborted) return finish('cancelled');
       if (outcome.mode === 'shadow' && !outcome.applied && outcome.reason !== 'empty-diff') {
-        throw new Error(`the task's changes were not applied (${outcome.reason ?? 'unknown'})`);
+        // A diff that would not apply is work the user never saw, and its shadow
+        // is already gone: keep the patch. A rejected one was their decision (#566).
+        const unapplied = outcome.reason === 'apply-failed' ? outcome.rejectedDiff : undefined;
+        const saved = unapplied ? await savePendingPatch(item.text, Date.now(), unapplied) : null;
+        throw new Error(
+          `the task's changes were not applied (${outcome.reason ?? 'unknown'})` +
+            (saved ? `. The patch is saved at ${saved} (apply it with git apply)` : ''),
+        );
       }
 
       const fresh = await fs.readFile(options.backlogPath, 'utf8');

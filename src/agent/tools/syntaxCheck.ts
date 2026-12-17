@@ -507,6 +507,17 @@ export function __resetParserCache(): void {
   parserCache.clear();
 }
 
+/**
+ * Load this file's grammar now, so canParseSyntax answers from what happened
+ * rather than from "not tried yet": where no grammar can load, the first
+ * inferred edit of each language got neither the parse check nor the bracket
+ * check that stands in for it (#572).
+ */
+export async function ensureParser(filePath: string): Promise<void> {
+  const grammar = EXT_TO_GRAMMAR[path.extname(filePath).slice(1).toLowerCase()];
+  if (grammar !== undefined) await parserFor(grammar);
+}
+
 /** True when a grammar exists for this file and has not failed to load — i.e. the parse guard can actually run. */
 export function canParseSyntax(filePath: string): boolean {
   const ext = path.extname(filePath).slice(1).toLowerCase();
