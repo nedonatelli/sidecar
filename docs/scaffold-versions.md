@@ -40,6 +40,51 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 8.1.3 — edit_file matching fixes (2026-12)
+
+PATCH: comparable with 8.1.0.
+
+- **What changed** (#572):
+  - "No change needed: … already contains the result" needs more than the
+    replacement existing somewhere in the file: this run's own edit wrote it, or
+    it stands in the one place that best resembles the search.
+  - The indentation tier counts only usable candidates, so one usable match is
+    no longer refused as "appears 2 times", and takes its step from the matched
+    region. One tab-led line no longer makes it write tabs.
+  - An exact match in a file with mixed line endings keeps its own lines' ending.
+  - A search ending in a space no longer matches up to the middle of a line.
+  - Audit mode refuses a no-op and unencodable text, and logs `edit_outcome`.
+- **No canary:** every Lite-300 seed-11 `edit_file` call whose file could be
+  rebuilt (13,002 of 13,103, 10 models) gives the same match before and after.
+  The "already applied" change could touch at most 28 of 4,407 recorded
+  scaffold-7 runs.
+
+### 8.1.2 — background commands under cmd.exe (2026-12)
+
+PATCH: comparable with 8.1.0. Eval runs use bash, where nothing changes.
+
+- **What changed** (#626): with cmd.exe as the session's shell, a background
+  `run_command` holding double quotes reaches the program as written. It was
+  escaped in a form cmd.exe does not read, and printed nothing.
+
+### 8.1.1 — streaming fixes (2026-12)
+
+PATCH: comparable with 8.1.0.
+
+- **What changed** (#564, #558):
+  - The forced final answer (after the iteration cap or a stuck stop) is sent
+    with the run's own system prompt plus the safety rules. It used the shared
+    client's prompt, so a sub-agent or facet answered as the main chat. It also
+    ends when the backend goes silent for `sidecar.requestTimeout`, keeping the
+    text that arrived.
+  - A turn whose tool-call arguments are still arriving renews the stall timer.
+    It was aborted as a stall after 120 s, and the retry repeated the same call.
+  - Ollama's `num_predict` counts the tool catalog as part of the prompt.
+- **No canary:** the forced final answer runs with tools off after the run has
+  ended, so it cannot change a patch. The output cap differs only when the
+  prompt leaves under 32K tokens of the window: in Lite-300, 4 of 304
+  gemma4:e4b runs and 10 of 303 qwen3.5:9b runs ever passed 100K tokens.
+
 ### 8.1.0 — run-status notes, default off (2026-12)
 
 MINOR: a new mechanism behind a default-off flag. Runs with it off are

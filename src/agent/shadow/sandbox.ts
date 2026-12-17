@@ -1,6 +1,7 @@
 import { window } from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
+import { GitCLI } from '../../github/git.js';
 import { ShadowWorkspace } from './shadowWorkspace.js';
 import type { PendingEdit } from '../pendingEdits.js';
 import { runAgentLoop, type AgentCallbacks, type AgentOptions } from '../loop.js';
@@ -100,6 +101,17 @@ export async function runAgentLoopInSandbox(
     callbacks.onText?.('\n[shadow mode skipped: no workspace folder is open. Agent writes will land directly.]\n');
     const finalMessages = await runAgentLoop(client, messages, callbacks, signal, options);
     return { mode: 'direct', applied: true, messages: finalMessages };
+  }
+
+  // The worktree holds the whole repository, so with a subfolder open the run's
+  // `src/app.ts` would be the repository's, not the workspace's. Refused rather
+  // than run directly: the user asked for isolation (#566).
+  const prefix = await new GitCLI(mainRoot).showPrefix().catch(() => '');
+  if (prefix) {
+    throw new Error(
+      `Shadow mode needs the repository's top folder open in VS Code; this workspace is its "${prefix.replace(/\/$/, '')}" ` +
+        `subfolder. Open the top folder, or turn shadow mode off (sidecar.shadowWorkspace.mode) to run here directly.`,
+    );
   }
 
   const shadow = new ShadowWorkspace({ mainRoot });

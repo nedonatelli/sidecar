@@ -36,6 +36,62 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **A reply cut off by a dropped connection is no longer taken as finished**
+  ([#564](https://github.com/nedonatelli/sidecar/issues/564)). On OpenAI-compatible providers, a
+  connection lost while the agent was writing a file dropped the write and ended the run as if it
+  were done. The run now sees the turn failed, as it already did with Anthropic and Ollama.
+- **Long file writes are no longer aborted as stalled** (#564). Nothing was reported while a tool
+  call's arguments streamed, so a large write on a slow model hit the 120-second timeout and was
+  started over. This does not cover Ollama's own tool calls, which Ollama sends only when complete.
+- **Parallel tool calls from servers that omit or repeat the call index are kept apart** (#564).
+  They were merged into one malformed call.
+- **Failed inline completions no longer block the agent** (#564). Five rate-limited completions
+  marked the provider as down, and the next agent request was refused.
+- **The closing summary after a step limit cannot hang** (#564). It had no timeout, and in a
+  sub-agent it was written under the main chat's instructions.
+- **Ollama no longer generates past a nearly full context window**
+  ([#558](https://github.com/nedonatelli/sidecar/issues/558)). The output limit left the tool
+  definitions out of the prompt size, so a long reply could push out the start of the context.
+- **A mutation test that is interrupted no longer leaves a broken file behind**
+  ([#566](https://github.com/nedonatelli/sidecar/issues/566)). If VS Code closes or reloads mid-run,
+  SideCar puts the original file back the next time the folder opens, unless you have edited it since.
+- **Shadow mode says so when it can't work** (#566). With a subfolder of a repository open, the run
+  read and edited the repository's files instead of the folder's. It now stops and asks you to open
+  the top folder.
+- **Auto Mode keeps changes it could not apply** (#566). When a finished task's changes conflicted
+  with your files they were discarded; they are now saved as a patch, and the error says where.
+- **Background commands with double quotes work under cmd.exe**
+  ([#626](https://github.com/nedonatelli/sidecar/issues/626)), which SideCar uses on Windows when Git
+  for Windows is not installed.
+- **The agent is no longer told an edit is done when it isn't**
+  ([#572](https://github.com/nedonatelli/sidecar/issues/572)). If the new text already existed
+  elsewhere in the file, an edit that had not matched was reported as already applied.
+- **Editing a large file no longer freezes VS Code** (#572). An edit with the wrong indentation could
+  take 40 seconds in a file with thousands of similar lines.
+- **Edits keep a file's own tabs, spaces and line endings** (#572) where a file mixes them.
+- **An edit with one usable match is no longer refused as ambiguous** (#572) because of a
+  similar-looking one that could not match.
+- **Audit mode checks edits as a direct edit does** (#572): one that changes nothing is not queued,
+  and text the file's encoding can't store is refused instead of converting the file.
+- **Provider requests carry what they were missing**
+  ([#421](https://github.com/nedonatelli/sidecar/issues/421)):
+  - Images reach OpenAI-compatible backends (OpenAI, OpenRouter, Groq, Fireworks, Gemini). They
+    were dropped, so a pasted screenshot never reached the model and `visual_verify` could pass a
+    screenshot the model never saw.
+  - Ollama inline completions send the same context window (and `SIDECAR_OLLAMA_NUM_GPU`) as the
+    chat once it is known. With the chat model as the completion model, each completion used to
+    reload the model at the server default, and the next chat turn reloaded it again.
+  - Ollama one-shot calls (commit messages, conflict resolution, vision, tool-call repair) turn
+    thinking off when `sidecar.ollama.disableThinking` is set.
+  - On OpenAI reasoning models, one-shot calls get room for their reasoning, up to
+    `sidecar.maxOutputTokens`. A small cap could go entirely on reasoning and come back as an empty
+    answer; a call that still runs out now fails with an error instead.
+  - The Anthropic model list reads every page. Models after the first 20 were missing from the
+    picker and from routing.
+  - A failed Ollama context-window probe is retried after a minute. One slow probe left the model
+    at the 32K floor for the whole session.
+  - Ollama's context-window and tool-support caches are per host, so switching between a local
+    and a remote Ollama no longer uses the other host's values.
 - **Files under catch-all routes can be read and edited**
   ([#562](https://github.com/nedonatelli/sidecar/issues/562)). Any path containing `..` was refused
   as traversal, which blocked `app/[...slug]/page.tsx` and similar route files. Only a path segment

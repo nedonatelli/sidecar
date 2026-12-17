@@ -123,7 +123,7 @@ export function shouldHoldBackThinking(thinking: string, toolsOffered: boolean, 
  * interrupted by a timeout, in addition to real fetch generators which
  * are cancelled via the underlying AbortSignal passed to streamChat.
  */
-function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+export function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) {
     return Promise.reject(new DOMException('Aborted', 'AbortError'));
   }
@@ -320,7 +320,9 @@ export async function streamOneTurn(
   // First-token wait: local models may need time to load from disk
   // or warm the KV cache. Tighten to requestTimeoutMs once streaming
   // has begun, so mid-stream stalls are caught promptly.
-  armTimeout(firstTokenTimeoutMs > 0 ? firstTokenTimeoutMs : requestTimeoutMs);
+  const firstWaitMs = firstTokenTimeoutMs > 0 ? firstTokenTimeoutMs : requestTimeoutMs;
+  let sawToken = false;
+  armTimeout(firstWaitMs);
 
   try {
     while (true) {
@@ -333,12 +335,14 @@ export async function streamOneTurn(
       //   - real generators: abort closes the underlying fetch TCP connection
       //   - mock generators (tests): the race interrupts a hanging next()
       const result = await raceWithAbort(iter.next(), combinedSignal);
+      const event = result.done ? undefined : result.value;
       // Reset the stall timer on every event (switch from first-token
-      // wait to per-event wait after the first token arrives).
-      armTimeout(requestTimeoutMs);
+      // wait to per-event wait after the first token arrives). A keepalive is
+      // not a token: it renews the current wait without switching to the other.
+      if (event?.type !== 'keepalive') sawToken = true;
+      armTimeout(sawToken ? requestTimeoutMs : firstWaitMs);
 
-      if (result.done) break;
-      const event = result.value;
+      if (!event) break;
 
       switch (event.type) {
         case 'text':
@@ -365,6 +369,9 @@ export async function streamOneTurn(
           break;
         case 'stop':
           stopReason = event.stopReason;
+          break;
+        case 'keepalive':
+          // Already did its job above: it renewed the stall timer.
           break;
         case 'usage':
           // Store actual token counts for the next compression check.

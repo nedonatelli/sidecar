@@ -506,15 +506,12 @@ export class SideCarClient {
     // Mirror the spend-delta hook from `complete()` so router budget
     // tracking works for override dispatches too.
     const preSpend = spendTracker.snapshot().totalUsd;
-    try {
-      const result = await this.backend.complete(model, systemPrompt, messages, maxTokens, signal, responseFormat);
-      this.chargeLastDecision(spendTracker.snapshot().totalUsd - preSpend);
-      return result;
-    } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') throw err;
-      circuitBreaker.recordFailure(this.getProviderType());
-      throw err;
-    }
+    // Failures are not reported to the circuit breaker: successes here never
+    // are either, so five failed completions or repairs opened it and blocked
+    // the next agent request (#564).
+    const result = await this.backend.complete(model, systemPrompt, messages, maxTokens, signal, responseFormat);
+    this.chargeLastDecision(spendTracker.snapshot().totalUsd - preSpend);
+    return result;
   }
 
   private recordSuccess(): void {

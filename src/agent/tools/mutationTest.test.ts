@@ -1,4 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { workspace } from 'vscode';
 
 vi.mock('./shell.js', () => ({ runVerificationCommand: vi.fn() }));
@@ -9,8 +12,20 @@ const exec = mutationTools[0].executor;
 const ORIGINAL = 'def below(a, b):\n    return a < b\n';
 
 let fileContent = ORIGINAL;
+let root = '';
+const origFolders = workspace.workspaceFolders;
+
+// A real folder: the run's backup of the original is written to disk.
+afterEach(() => {
+  (workspace as { workspaceFolders: unknown }).workspaceFolders = origFolders;
+  fs.rmSync(root, { recursive: true, force: true });
+});
 
 beforeEach(() => {
+  root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sc-mut-')));
+  (workspace as { workspaceFolders: unknown }).workspaceFolders = [
+    { uri: { fsPath: root, path: root }, name: 'r', index: 0 },
+  ];
   fileContent = ORIGINAL;
   vi.spyOn(workspace.fs, 'readFile').mockImplementation(async () => Buffer.from(fileContent));
   vi.spyOn(workspace.fs, 'writeFile').mockImplementation(async (_uri: unknown, content: Uint8Array) => {
@@ -45,6 +60,19 @@ describe('mutation_test tool', () => {
     expect(out).toContain('mutation score 100%');
     expect(out).toMatch(/All \d+ mutants killed/);
     expect(fileContent).toBe(ORIGINAL); // restored
+  });
+
+  it('keeps the original on disk while a mutant is in the file, and not after (#566)', async () => {
+    const dir = path.join(root, '.sidecar', 'cache', 'mutation');
+    const backups: string[] = [];
+    suite((c) => {
+      if (c !== ORIGINAL) backups.push(fs.readFileSync(path.join(dir, fs.readdirSync(dir)[0]), 'utf-8'));
+      return c === ORIGINAL;
+    });
+    await exec({ file: 'm.py', test_command: 'pytest', operators: ['relational'] });
+    expect(backups.length).toBeGreaterThan(0);
+    for (const b of backups) expect(Buffer.from(JSON.parse(b).original, 'base64').toString()).toBe(ORIGINAL);
+    expect(fs.readdirSync(dir)).toEqual([]);
   });
 
   it('lists surviving mutants when a weak suite catches nothing', async () => {
@@ -126,7 +154,7 @@ describe('mutation_test tool — where it may write', () => {
 
   it('takes an absolute path inside the workspace relative to it', async () => {
     suite((c) => c === ORIGINAL);
-    const out = await exec({ file: '/mock-workspace/m.py', test_command: 'pytest' });
+    const out = await exec({ file: path.join(root, 'm.py'), test_command: 'pytest' });
     expect(out).not.toMatch(/^Error: /);
     expect(out).toContain('m.py');
   });

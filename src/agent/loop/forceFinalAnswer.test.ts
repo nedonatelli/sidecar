@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { maybeForceFinalAnswer } from './forceFinalAnswer.js';
+import { withSafetyRules } from '../safetyRules.js';
 import type { LoopState } from './state.js';
 import type { SideCarClient } from '../../ollama/client.js';
 import type { AgentCallbacks } from '../loop.js';
@@ -13,6 +14,8 @@ function makeState(over: Partial<LoopState> = {}): LoopState {
       { role: 'assistant', content: '{"name":"read_file","arguments":{"path":"src/utils.ts"}}' },
     ],
     modelOverride: undefined,
+    config: { requestTimeout: 120, firstTokenTimeout: 300 },
+    totalChars: 0,
     logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() },
     ...over,
   } as unknown as LoopState;
@@ -20,6 +23,7 @@ function makeState(over: Partial<LoopState> = {}): LoopState {
 
 function mockClient(events: StreamEvent[], spy?: (args: unknown[]) => void): SideCarClient {
   return {
+    getSystemPrompt: () => 'CHAT PROMPT',
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     streamChat: vi.fn(async function* (...args: any[]) {
       spy?.(args);
@@ -56,6 +60,36 @@ describe('maybeForceFinalAnswer', () => {
     const sentMessages = seen[0] as any[];
     expect(sentMessages.at(-1).role).toBe('user');
     expect(String(sentMessages.at(-1).content)).toMatch(/final answer/i);
+  });
+
+  it("sends the run's own system prompt with the safety rules (#564)", async () => {
+    let seen: unknown[] = [];
+    const callbacks = { onText: vi.fn() } as unknown as AgentCallbacks;
+    const client = mockClient([text('ok')], (a) => (seen = a));
+    await maybeForceFinalAnswer(makeState({ systemPromptOverride: 'FACET PROMPT' }), client, callbacks, signal);
+    expect(seen[3]).toBe(withSafetyRules('FACET PROMPT'));
+    await maybeForceFinalAnswer(makeState(), client, callbacks, signal);
+    expect(seen[3]).toBe(withSafetyRules('CHAT PROMPT'));
+  });
+
+  it('stops waiting on a silent backend and keeps the text that arrived (#564)', async () => {
+    vi.useFakeTimers();
+    try {
+      const client = {
+        getSystemPrompt: () => '',
+        streamChat: vi.fn(async function* () {
+          yield text('Half an answer');
+          await new Promise(() => {});
+        }),
+      } as unknown as SideCarClient;
+      const state = makeState();
+      const done = maybeForceFinalAnswer(state, client, { onText: vi.fn() } as unknown as AgentCallbacks, signal);
+      await vi.advanceTimersByTimeAsync(121_000);
+      await done;
+      expect(state.messages.at(-1)).toEqual({ role: 'assistant', content: 'Half an answer' });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('fires on stuck termination too', async () => {
@@ -129,6 +163,7 @@ describe('maybeForceFinalAnswer', () => {
 
   it('swallows a synthesis-turn error without throwing', async () => {
     const client = {
+      getSystemPrompt: () => '',
       streamChat: vi.fn(async function* () {
         throw new Error('backend exploded');
         yield undefined as never; // unreachable; satisfies require-yield

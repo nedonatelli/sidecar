@@ -252,13 +252,23 @@ export interface StreamUsageEvent {
   usage: TokenUsage;
 }
 
+/**
+ * The backend received data that produced no other event yet: tool-call
+ * arguments still arriving, or a provider ping. Carries nothing; it exists so
+ * the loop's stall timer can tell a slow call from a dead connection (#564).
+ */
+export interface StreamKeepaliveEvent {
+  type: 'keepalive';
+}
+
 export type StreamEvent =
   | StreamTextEvent
   | StreamToolUseEvent
   | StreamThinkingEvent
   | StreamStopEvent
   | StreamWarningEvent
-  | StreamUsageEvent;
+  | StreamUsageEvent
+  | StreamKeepaliveEvent;
 
 // Anthropic Messages API types
 
