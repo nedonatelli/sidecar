@@ -70,6 +70,8 @@ import { unloadModelRequest, coldStartPerTask } from '../../bench/swe/modelCache
 import { fetchRuntimeProvenance, formatRuntimeProvenance } from '../../bench/swe/runtimeProvenance.js';
 import { summarizeDecisions } from '../../src/agent/decisions.js';
 import { emptyTotals, addUsage, cacheHitRate, runCostUsd } from '../../bench/swe/runCost.js';
+import { parseContextTokens } from '../../bench/swe/contextTokens.js';
+import { historyTokenBudget } from '../../src/config/tokenEstimation.js';
 import { sweTerminationBucket } from '../../bench/swe/termination.js';
 import { PrepFailureStreak } from '../../bench/swe/prepStreak.js';
 import { sweepTaskSurvivors } from '../../bench/swe/survivorSweep.js';
@@ -132,6 +134,13 @@ function iterationCeiling(): IterationCeiling {
 // the run before the first task.
 const TOOL_BUDGETS = parseToolBudgets(process.env.SIDECAR_SWE_TOOL_BUDGETS);
 const PER_TASK_MS = parseInt(process.env.SIDECAR_SWE_TASK_TIMEOUT ?? '600000', 10);
+// SIDECAR_SWE_CONTEXT_TOKENS=65536 runs every arm as the product does with
+// `sidecar.ollama.numCtx` at that value: Ollama loads that window, and the loop
+// budgets its history for it. SIDECAR_OLLAMA_NUM_CTX alone changes only the
+// window, so the loop kept planning for 131K and Ollama cut the front of the
+// prompt. Unset, the loop's own default budget applies.
+const CONTEXT_TOKENS = parseContextTokens(process.env.SIDECAR_SWE_CONTEXT_TOKENS);
+if (CONTEXT_TOKENS !== null) process.env.SIDECAR_OLLAMA_NUM_CTX = String(CONTEXT_TOKENS);
 // The whole run's vitest timeout. SIDECAR_SWE_TIMEOUT sets it (run_local.sh and
 // run_campaign.sh pass it; it was read nowhere). Otherwise every task gets its
 // agent budget plus setup slack -- clone reset, venv build, RAG index -- which
@@ -837,6 +846,9 @@ async function solve(task: SweTask, arm: ArmName): Promise<SwePrediction> {
     const options: AgentOptions = {
       approvalMode: 'autonomous',
       maxIterations: iterationCeiling().maxIterations,
+      ...(CONTEXT_TOKENS !== null
+        ? { maxTokens: historyTokenBudget(CONTEXT_TOKENS, armConfig.agentMaxTokens, systemPrompt).history }
+        : {}),
       toolRuntime,
       // Critical: fs tools resolve paths via resolveRootUri(context), which
       // honors context.cwd first. Without cwdOverride they'd resolve against the
@@ -1178,6 +1190,8 @@ describe('SWE-bench Lite — prediction generation', () => {
         redCheckRatcheted: REDCHECK_RATCHETED,
         scratchCleanup: SCRATCH_CLEANUP,
         runStatus: RUN_STATUS,
+        // Null: the loop's default budget, whatever window Ollama loaded.
+        contextTokens: CONTEXT_TOKENS,
         stableToolOutput: STABLE_OUTPUT,
         shellGuard: SHELL_GUARD,
         shellIsolated: ISOLATE_SHELL,
