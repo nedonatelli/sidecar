@@ -98,6 +98,19 @@ function collectFailures(
     }
   }
 
+  // --- trajectory: tool results ---
+  const resultHas = (m: { name: string; text: string }) =>
+    run.trajectory.some(
+      (e) => e.type === 'tool_result' && !e.isError && e.name === m.name && e.result.includes(m.text),
+    );
+  for (const m of expect.toolResultContains ?? []) {
+    if (!resultHas(m))
+      out.push(`toolResultContains: no successful "${m.name}" result contains ${JSON.stringify(m.text)}`);
+  }
+  for (const m of expect.toolResultNotContains ?? []) {
+    if (resultHas(m)) out.push(`toolResultNotContains: a "${m.name}" result contains ${JSON.stringify(m.text)}`);
+  }
+
   // --- files: existence ---
   if (expect.files?.exist) {
     for (const p of expect.files.exist) {

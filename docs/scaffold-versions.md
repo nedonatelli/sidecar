@@ -40,6 +40,22 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 8.1.4 — settings by chat (2026-12)
+
+PATCH: comparable with 8.1.0.
+
+- **What changed** (#543):
+  - `get_setting` and `update_setting` keep their parameters when the local tool
+    catalog is trimmed, and `get_setting` joins the read tier.
+  - `get_setting` can search settings by topic. Both tools say when a setting does
+    not exist, and `update_setting` refuses it.
+- **Agent eval**, 3 trials per case against the v0.138.0 baselines, 83 shared
+  cases: ministral-3 224/249 (baseline 224), gemma4:31b 245/249 (baseline 246).
+  Neither model called a settings tool outside the settings cases.
+- **Settings cases**, 10 trials each after the last fix: 29/30 on ministral-3 and
+  30/30 on gemma4:31b. Asked for a setting that does not exist, neither changed a
+  different one.
+
 ### 8.1.3 — edit_file matching fixes (2026-12)
 
 PATCH: comparable with 8.1.0.

@@ -1544,6 +1544,22 @@ describe('getToolDefinitionsForTier', () => {
     expect(Object.keys(dt!.input_schema.properties ?? {}).length).toBeGreaterThan(0);
   });
 
+  it('keeps the settings tools at full schema on a local model (#543)', async () => {
+    const { getConfig } = await import('../config/settings.js');
+    const cfg = { ...getConfig(), provider: 'ollama' as const, localToolTrimEnabled: true };
+    const local = getToolDefinitionsForTier('full', undefined, cfg);
+    const props = (name: string) => Object.keys(local.find((t) => t.name === name)!.input_schema.properties);
+    expect(props('update_setting')).toEqual(['key', 'value']);
+    expect(props('get_setting')).toEqual(['key', 'search']);
+    expect(props('switch_backend')).toEqual([]);
+  });
+
+  it("'read' tier can look up a setting but not change one (#543)", () => {
+    const names = getToolDefinitionsForTier('read').map((t) => t.name);
+    expect(names).toContain('get_setting');
+    expect(names).not.toContain('update_setting');
+  });
+
   it("'read' tier includes read_file, grep, web_search, describe_tool", () => {
     const names = getToolDefinitionsForTier('read').map((t) => t.name);
     expect(names).toContain('read_file');

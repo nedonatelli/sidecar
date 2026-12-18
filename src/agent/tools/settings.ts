@@ -149,23 +149,121 @@ export const getSettingDef: ToolDefinition = {
   name: 'get_setting',
   nondeterministicOutput: true,
   description:
-    'Read the current value of a SideCar configuration setting. ' +
-    'Use when the user asks "what is my current X" or when you need to check config before suggesting a change. ' +
-    'Not for reading arbitrary VS Code settings — only keys under `sidecar.*` are exposed. ' +
-    'Not for reading secrets — keys, tokens and passwords are blocked or shown as [redacted], including inside objects such as MCP server `env`. ' +
-    'Example: `get_setting(key="model")`, `get_setting(key="dailyBudget")`, `get_setting(key="chatDensity")`, `get_setting(key="jsDocSync.enabled")`.',
+    'Read a SideCar setting, or find one by topic. ' +
+    'Use when the user asks "what is my current X", and to find the exact key before calling `update_setting`. ' +
+    'Only SideCar settings are covered, not other VS Code settings. Secrets are shown as [redacted]. ' +
+    'Example: `get_setting(search="context window")`, `get_setting(key="dailyBudget")`.',
   input_schema: {
     type: 'object',
     properties: {
       key: {
         type: 'string',
-        description:
-          'Setting key without the "sidecar." prefix. Dotted namespaces allowed (e.g. "jsDocSync.enabled", "promptPruning.maxToolResultTokens").',
+        description: 'Exact setting key without the "sidecar." prefix, e.g. "ollama.numCtx".',
+      },
+      search: {
+        type: 'string',
+        description: 'Words to look for in setting names and descriptions. Use this when you do not know the key.',
       },
     },
-    required: ['key'],
+    required: [],
   },
 };
+
+// ---------------------------------------------------------------------------
+// The contributed settings, from the extension's manifest
+// ---------------------------------------------------------------------------
+
+interface SettingInfo {
+  key: string;
+  type: string[];
+  default: unknown;
+  description: string;
+}
+
+/** Every setting in package.json, or null when the manifest can't be read (no extension host). */
+function contributedSettings(): Map<string, SettingInfo> | null {
+  const manifest = extensions?.getExtension('nedonatelli.sidecar-ai')?.packageJSON as
+    | { contributes?: { configuration?: unknown } }
+    | undefined;
+  const configuration = manifest?.contributes?.configuration;
+  if (!configuration) return null;
+  const out = new Map<string, SettingInfo>();
+  for (const section of [configuration].flat() as Array<{ properties?: Record<string, Record<string, unknown>> }>) {
+    for (const [fullKey, prop] of Object.entries(section.properties ?? {})) {
+      const key = stripPrefix(fullKey);
+      out.set(key, {
+        key,
+        type: [prop.type ?? []].flat() as string[],
+        default: prop.default,
+        description: String(prop.markdownDescription ?? prop.description ?? ''),
+      });
+    }
+  }
+  return out;
+}
+
+/** Models copy the full key from settings.json; both forms name the same setting. */
+function stripPrefix(key: string): string {
+  return key.trim().replace(/^sidecar\./, '');
+}
+
+const MAX_SEARCH_RESULTS = 10;
+
+/** Whole words, so "mode" does not find every "model" setting. `numCtx`, `num_ctx` and `num.ctx` read alike. */
+function wordsOf(text: string): Set<string> {
+  const words = text
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 1);
+  return new Set(words.map((w) => (w.length > 3 ? w.replace(/s$/, '') : w)));
+}
+
+/** Settings matching the most words of `query`, name matches first. */
+function findSettings(settings: Map<string, SettingInfo>, query: string, needAllWords = false): SettingInfo[] {
+  const words = [...wordsOf(query)];
+  return [...settings.values()]
+    .map((info) => {
+      const name = wordsOf(info.key);
+      const text = wordsOf(info.description);
+      const matched = words.filter((w) => name.has(w) || text.has(w)).length;
+      const inName = words.filter((w) => name.has(w)).length;
+      return { info, matched, inName };
+    })
+    .filter((r) => r.matched > 0 && (!needAllWords || r.matched === words.length))
+    .sort((x, y) => y.matched - x.matched || y.inName - x.inName)
+    .slice(0, MAX_SEARCH_RESULTS)
+    .map((r) => r.info);
+}
+
+function clip(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+function describeSetting(info: SettingInfo): string {
+  const show = (v: unknown) => clip(JSON.stringify(redactSecrets(v, info.key.split('.').pop())) ?? 'null', 80);
+  const value = workspace.getConfiguration('sidecar').get(info.key) ?? info.default;
+  const locked = isDenied(info.key) ? ', only the user can change it' : '';
+  return (
+    `- ${info.key} = ${show(value)} (${info.type.join(' or ') || 'any'}, default ${show(info.default)}${locked}): ` +
+    clip(info.description.split('\n')[0], 220)
+  );
+}
+
+/**
+ * The answer for a key that is not a setting: say so, and offer the nearest
+ * ones. Only those matching every word of the key: offered "model" settings for
+ * `turboMode`, models changed one of them instead of reporting back.
+ */
+function noSuchSetting(settings: Map<string, SettingInfo>, key: string): string {
+  const near = findSettings(settings, key, true).slice(0, 5);
+  return (
+    `No such setting: "sidecar.${key}". ` +
+    (near.length > 0
+      ? `Closest matches:\n${near.map(describeSetting).join('\n')}`
+      : 'Nothing similar exists either. Tell the user; do not change a different setting instead.')
+  );
+}
 
 /**
  * A setting name that holds a credential. Matched on the LAST segment of a
@@ -229,8 +327,22 @@ function redactSecrets(value: unknown, name = ''): unknown {
 }
 
 export async function getSetting(input: Record<string, unknown>): Promise<string> {
-  const key = (input.key as string) || '';
-  if (!key) return 'Error: setting key is required.';
+  const key = stripPrefix(typeof input.key === 'string' ? input.key : '');
+  const settings = contributedSettings();
+  if (!key) {
+    const search = typeof input.search === 'string' ? input.search.trim() : '';
+    if (!search) return 'Error: a setting key is required, or `search` words to find one.';
+    if (!settings) return 'Error: settings cannot be searched here. Pass an exact key.';
+    const found = findSettings(settings, search);
+    if (found.length === 0) return `No setting matches "${search}". Try other words.`;
+    const list = found.map(describeSetting).join('\n');
+    if (findSettings(settings, search, true).length > 0) return `Settings matching "${search}":\n${list}`;
+    // Listed as plain matches, the "mode" settings found for `turboMode` got one of them changed instead.
+    return (
+      `No setting matches all of "${search}". If the user named that setting, it does not exist: ` +
+      `tell them, and do not change a different one instead.\nThese match only some of the words:\n${list}`
+    );
+  }
   if (key === 'apiKey' || key === 'fallbackApiKey') {
     return `Error: "${key}" is a secret and cannot be read via this tool. API keys live in VS Code's SecretStorage.`;
   }
@@ -241,8 +353,10 @@ export async function getSetting(input: Record<string, unknown>): Promise<string
     return version ? `sidecar.version = "${version}"` : 'sidecar.version is unavailable (extension context not found).';
   }
   const cfg = workspace.getConfiguration('sidecar');
-  const value = cfg.get(key);
+  const value = cfg.get(key) ?? settings?.get(key)?.default;
   if (value === undefined) {
+    // A contributed key always has a value, its default, so this one doesn't exist.
+    if (settings && !settings.has(key)) return noSuchSetting(settings, key);
     return `Setting "sidecar.${key}" is not configured (no value at any scope).`;
   }
   return `sidecar.${key} = ${JSON.stringify(redactSecrets(value, key.split('.').pop()))}`;
@@ -257,17 +371,17 @@ export const updateSettingDef: ToolDefinition = {
   nondeterministicOutput: true,
   description:
     'Update a SideCar configuration setting at user (global) scope. Always requires user approval — every call surfaces a modal regardless of the active approval mode. ' +
-    'Use when the user explicitly asks to change a setting durably ("bump the daily budget to $20", "make the chat compact", "turn off mermaid rendering", "set the shell timeout to 300 seconds"). ' +
-    'Not for switching backends — use `switch_backend`, which applies a vetted profile list. ' +
-    'Not for one-off tweaks — changes persist across sessions, so only call when the user wants a durable change rather than a temporary override for the current turn. ' +
-    'Security-sensitive keys are denied outright — the call is refused even if approved: API keys, tool permissions, custom tools/modes, MCP server definitions, event hooks, scheduled tasks, system prompt override, outbound allowlist, backend URLs, and arbitrary context path lists. The tool reports which categories are blocked. ' +
-    'Example: `update_setting(key="dailyBudget", value=20)`, `update_setting(key="chatDensity", value="compact")`, `update_setting(key="enableMermaid", value=false)`, `update_setting(key="promptPruning.enabled", value=true)`.',
+    'Use when the user explicitly asks to change a setting ("bump the daily budget to $20", "change the context length to 64k", "make the chat compact"). ' +
+    'If you are not sure of the key, find it first with `get_setting(search="...")`. ' +
+    'Not for switching backends — use `switch_backend`. Not for temporary tweaks — changes persist across sessions. ' +
+    'Security-sensitive keys (API keys, permissions, hooks, MCP servers, system prompt, backend URLs) are refused even if approved. ' +
+    'If the setting the user named does not exist, say so; do not change a different one instead.',
   input_schema: {
     type: 'object',
     properties: {
       key: {
         type: 'string',
-        description: 'Setting key without the "sidecar." prefix. Dotted namespaces allowed (e.g. "jsDocSync.enabled").',
+        description: 'Exact setting key without the "sidecar." prefix, e.g. "ollama.numCtx".',
       },
       value: {
         description:
@@ -278,8 +392,24 @@ export const updateSettingDef: ToolDefinition = {
   },
 };
 
+/**
+ * `value` has no type in the tool schema, so a model may send 65536 as "65536".
+ * VS Code stores whatever it is given, and a string where a number belongs is
+ * not read back as one.
+ */
+function asSettingType(value: unknown, types: string[]): unknown {
+  if (typeof value !== 'string' || types.includes('string')) return value;
+  const text = value.trim();
+  if ((types.includes('number') || types.includes('integer')) && text !== '' && Number.isFinite(Number(text))) {
+    return Number(text);
+  }
+  if (types.includes('boolean') && /^(true|false)$/i.test(text)) return text.toLowerCase() === 'true';
+  if (types.includes('null') && text === 'null') return null;
+  return value;
+}
+
 export async function updateSetting(input: Record<string, unknown>): Promise<string> {
-  const key = (input.key as string) || '';
+  const key = stripPrefix(typeof input.key === 'string' ? input.key : '');
   if (!key) return 'Error: setting key is required.';
   if (isDenied(key)) {
     return (
@@ -291,10 +421,23 @@ export async function updateSetting(input: Record<string, unknown>): Promise<str
   if (!('value' in input) || input.value === undefined) {
     return 'Error: setting value is required (use null if the setting accepts clearing).';
   }
-  const value = input.value;
+  const settings = contributedSettings();
+  const info = settings?.get(key);
+  if (settings && !info) return `${noSuchSetting(settings, key)}\nNothing was changed.`;
+  const value = asSettingType(input.value, info?.type ?? []);
   const cfg = workspace.getConfiguration('sidecar');
   try {
     await cfg.update(key, value, ConfigurationTarget.Global);
+    const scopes = cfg.inspect?.(key);
+    const override = scopes?.workspaceFolderValue ?? scopes?.workspaceValue;
+    if (override !== undefined) {
+      return (
+        `Updated sidecar.${key} = ${JSON.stringify(value)} at user scope, but it has NO EFFECT in this workspace: ` +
+        `the workspace settings (.vscode/settings.json or the .code-workspace file) set it to ` +
+        `${JSON.stringify(redactSecrets(override, key.split('.').pop()))}. ` +
+        `Tell the user to change or remove it there.`
+      );
+    }
     return `Updated sidecar.${key} = ${JSON.stringify(value)} at user scope. Change is persistent across sessions.`;
   } catch (err) {
     return `Failed to update sidecar.${key}: ${formatToolError(err)}`;

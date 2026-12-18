@@ -4,7 +4,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // the factory closes over must also be hoisted — use `vi.hoisted` for
 // the mock functions, otherwise the factory runs before the `const`
 // declarations and hits a temporal-dead-zone error.
-const { mockGet, mockUpdate, mockApplyBackendProfile } = vi.hoisted(() => ({
+const { mockGet, mockUpdate, mockApplyBackendProfile, mockInspect, mockGetExtension } = vi.hoisted(() => ({
+  mockInspect: vi.fn(),
+  mockGetExtension: vi.fn(),
   mockGet: vi.fn(),
   mockUpdate: vi.fn(),
   mockApplyBackendProfile: vi.fn(),
@@ -16,8 +18,10 @@ vi.mock('vscode', () => ({
     getConfiguration: () => ({
       get: mockGet,
       update: mockUpdate,
+      inspect: mockInspect,
     }),
   },
+  extensions: { getExtension: mockGetExtension },
   ConfigurationTarget: {
     Global: 1,
     Workspace: 2,
@@ -58,13 +62,103 @@ vi.mock('../../config/settings.js', () => ({
   applyBackendProfile: mockApplyBackendProfile,
 }));
 
-import { switchBackend, getSetting, updateSetting, getDeniedSettingKeys } from './settings.js';
+import { readFileSync } from 'fs';
+import { switchBackend, getSetting, updateSetting, updateSettingDef, getDeniedSettingKeys } from './settings.js';
+import { isExampleReplay } from '../executor/exampleReplayGuard.js';
 
 describe('settings tools', () => {
   beforeEach(() => {
     mockGet.mockReset();
     mockUpdate.mockReset();
     mockApplyBackendProfile.mockReset();
+    mockInspect.mockReset();
+    mockGetExtension.mockReset();
+  });
+
+  // Against the real package.json: the point is which keys a model is offered.
+  describe('finding and checking keys in the contributed settings (#543)', () => {
+    beforeEach(() => {
+      mockGetExtension.mockReturnValue({ packageJSON: JSON.parse(readFileSync('package.json', 'utf-8')) });
+    });
+
+    it.each(['context window', 'context length', 'context', 'num_ctx'])(
+      'a search for "%s" offers the key that sizes the window',
+      async (search) => {
+        expect(await getSetting({ search })).toContain('- ollama.numCtx = null (number or null, default null)');
+      },
+    );
+
+    it('shows contextLimit beside it, pointing to the window setting', async () => {
+      const line = (await getSetting({ search: 'context length' }))
+        .split('\n')
+        .find((l) => l.includes('contextLimit ='));
+      expect(line).toContain('sidecar.ollama.numCtx');
+    });
+
+    it('shows current values, redacts secrets and marks keys the agent cannot change', async () => {
+      mockGet.mockImplementation((key: string) => (key === 'webSearch.apiKey' ? 'tvly-SECRET123' : undefined));
+      const out = await getSetting({ search: 'webSearch.apiKey' });
+      expect(out).not.toContain('SECRET123');
+      expect(out).toMatch(/- webSearch\.apiKey = "\[redacted\]".*only the user can change it/);
+    });
+
+    it('answers an unknown key with the nearest ones', async () => {
+      const out = await getSetting({ key: 'contextLength' });
+      expect(out).toContain('No such setting: "sidecar.contextLength"');
+      expect(out).toContain('ollama.numCtx');
+    });
+
+    it('offers nothing for a key that only shares a word with real ones', async () => {
+      const out = await updateSetting({ key: 'turboMode', value: true });
+      expect(out).toContain('No such setting: "sidecar.turboMode"');
+      expect(out).toContain('do not change a different setting');
+      expect(out).not.toContain('- ');
+    });
+
+    it('a search for a setting that does not exist says so before listing partial matches', async () => {
+      const out = await getSetting({ search: 'turboMode' });
+      expect(out).toMatch(/^No setting matches all of "turboMode"/);
+      expect(out).toContain('do not change a different one instead');
+      expect(out).toContain('match only some of the words');
+    });
+
+    it('reports the default of a setting with no value', async () => {
+      mockGet.mockReturnValue(undefined);
+      expect(await getSetting({ key: 'ollama.numCtx' })).toBe('sidecar.ollama.numCtx = null');
+    });
+
+    it('the call a "64k context" request leads to is not refused as a copied example', () => {
+      const input = { key: 'ollama.numCtx', value: 65536 };
+      expect(isExampleReplay('update_setting', input, updateSettingDef.description)).toBe(false);
+    });
+
+    it('a settings object such as mcpServer is readable though no single key declares it', async () => {
+      mockGet.mockReturnValue({ enabled: false });
+      expect(await getSetting({ key: 'mcpServer' })).toContain('"enabled":false');
+    });
+
+    it('does not write an unknown key', async () => {
+      const out = await updateSetting({ key: 'num_ctx', value: 65536 });
+      expect(out).toContain('No such setting');
+      expect(out).toContain('ollama.numCtx');
+      expect(mockUpdate).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['sidecar.ollama.numCtx', '65536', 'ollama.numCtx', 65536],
+      ['enableMermaid', 'false', 'enableMermaid', false],
+      ['chatDensity', 'compact', 'chatDensity', 'compact'],
+    ])('writes %s = %j with the type the setting declares', async (key, value, storedKey, stored) => {
+      expect(await updateSetting({ key, value })).toContain('Change is persistent');
+      expect(mockUpdate).toHaveBeenCalledWith(storedKey, stored, 1);
+    });
+
+    it('says when a workspace value overrides the change', async () => {
+      mockInspect.mockReturnValue({ workspaceValue: 131072 });
+      const out = await updateSetting({ key: 'ollama.numCtx', value: 65536 });
+      expect(out).toContain('NO EFFECT');
+      expect(out).toContain('131072');
+    });
   });
 
   // -------------------------------------------------------------------------

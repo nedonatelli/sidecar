@@ -428,6 +428,7 @@ const READ_TIER_TOOL_NAMES = new Set<string>([
   'delegate_task',
   'describe_tool',
   'query_history',
+  'get_setting',
 ]);
 
 /**
@@ -451,6 +452,7 @@ const CORE_FULL_TIER_TOOL_NAMES = new Set<string>([
   'git_branch',
   'git_stash',
   'spawn_agent',
+  'update_setting',
 ]);
 
 /**
@@ -476,6 +478,10 @@ const LOCAL_CORE_TOOL_NAMES = new Set<string>([
   'run_tests',
   'describe_tool',
   'ask_user',
+  // As stubs these had no parameters, and small models guessed a setting's key
+  // or skipped the describe_tool step (#543).
+  'get_setting',
+  'update_setting',
 ]);
 
 /** Providers that run locally, where the prompt-size / tool-count cost bites hardest. */

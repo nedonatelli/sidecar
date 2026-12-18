@@ -52,6 +52,29 @@ describe('toolsCalledAny', () => {
   });
 });
 
+describe('toolResultContains', () => {
+  const scoreResult = (expectations: AgentExpectations, result: string, isError = false) =>
+    scoreAgentCase(caseWith(expectations), {
+      trajectory: [{ type: 'tool_result', name: 'update_setting', result, isError, id: '1' }],
+      finalText: '',
+      workspaceAfter: {},
+      durationMs: 1,
+      iterationsUsed: 1,
+    }).passed;
+  const updated = { name: 'update_setting', text: 'Updated x' };
+
+  it('needs a successful result, not just the call', () => {
+    expect(scoreResult({ toolResultContains: [updated] }, 'Updated x = 1')).toBe(true);
+    expect(scoreResult({ toolResultContains: [updated] }, 'Error: Updated x was refused', true)).toBe(false);
+    expect(scoreResult({ toolResultContains: [updated] }, 'Something else')).toBe(false);
+  });
+
+  it('the negative form fails on a match', () => {
+    expect(scoreResult({ toolResultNotContains: [updated] }, 'Updated x = 1')).toBe(false);
+    expect(scoreResult({ toolResultNotContains: [updated] }, 'No such setting')).toBe(true);
+  });
+});
+
 describe('trajectoryOrder', () => {
   it('accepts a plain string on both sides', () => {
     expect(
