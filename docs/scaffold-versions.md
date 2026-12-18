@@ -40,6 +40,17 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 8.1.5 — qwen3.5:9b at a 64K window (2026-12)
+
+PATCH: comparable with 8.1.0 for every model but qwen3.5:9b.
+
+- **What changed** (#248): `qwen3.5:9b`, the new default model, is capped at a
+  64K window, as `llama3.2` already was. A SWE run on Ollama with a model capped
+  below 128K now budgets its history for the cap, as `SIDECAR_SWE_CONTEXT_TOKENS`
+  does; before, Ollama loaded the smaller window while the loop planned for 128K.
+- **Not comparable:** `qwen3.5:9b` results from earlier versions ran at 128K
+  unless the manifest records `contextTokens`.
+
 ### 8.1.4 — settings by chat (2026-12)
 
 PATCH: comparable with 8.1.0.

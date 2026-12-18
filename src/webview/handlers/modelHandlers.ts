@@ -91,7 +91,7 @@ async function verifyModelLoads(baseUrl: string, model: string): Promise<string 
         `Ollama pulled the model successfully but cannot load it: ${detail}\n\n` +
         'This usually means the GGUF was built with a model architecture that ' +
         "Ollama's engine doesn't fully support for HuggingFace imports yet. " +
-        'Check if an official Ollama library version exists (e.g. `ollama pull gemma4:e4b`).'
+        'Check if an official Ollama library version exists (e.g. `ollama pull qwen3.5:9b`).'
       );
     }
     return `Model verification failed: ${detail}`;

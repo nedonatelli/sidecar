@@ -20,7 +20,7 @@ ollama --version
 Pull the recommended model (SideCar's default):
 
 ```bash
-ollama pull gemma4:e4b
+ollama pull qwen3.5:9b
 ```
 
 ## Install SideCar
@@ -59,7 +59,7 @@ Use the model dropdown at the top of the chat panel to browse and switch models.
 
 You can also install new models directly from the dropdown — SideCar will pull them from the Ollama registry.
 
-The default model is `gemma4:e4b` (~10 GB VRAM). For lighter hardware, try `ministral-3:latest` (6 GB), `granite4.1:3b`, or `qwen2.5-coder:7b`. For measured agent ratings across local models — including which ones to avoid for agent mode — see [Model Compatibility](model-compatibility).
+The default model is `qwen3.5:9b` (about 9.3 GB of GPU memory at the 64K window SideCar gives it). With an 8 GB GPU, use `gemma4:e4b`; on less, try `granite4.1:3b` or `qwen2.5-coder:7b`. For measured agent ratings across local models — including which ones to avoid for agent mode — see [Model Compatibility](model-compatibility).
 
 ## Switching backends
 

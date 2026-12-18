@@ -7,10 +7,10 @@ SideCar works with several backends. Choose the one that best fits your workflow
 Install [Ollama](https://ollama.com), then pull a code-tuned model:
 
 ```bash
-ollama pull gemma4:e4b
+ollama pull qwen3.5:9b
 ```
 
-`gemma4:e4b` is SideCar's default — the most-dogfooded local model, with the strongest prompt-following of those tested (~10 GB VRAM). On lighter hardware, `ministral-3:latest` (6 GB, 8 GB VRAM) is the alternative. SideCar auto-detects `http://localhost:11434` — no API key needed. Everything stays on your machine.
+`qwen3.5:9b` is SideCar's default: it solved the most real bugs of the models that fit a 12 GB GPU (about 9.3 GB of GPU memory). With an 8 GB GPU, use `gemma4:e4b` instead. SideCar auto-detects `http://localhost:11434` — no API key needed. Everything stays on your machine.
 
 ### Anthropic / OpenAI (frontier models)
 

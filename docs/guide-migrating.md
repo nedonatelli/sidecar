@@ -63,7 +63,7 @@ Start with `cautious` — it is the safest onboarding mode and still runs the fu
 For zero-cost local use, install [Ollama](https://ollama.com) and pull a model:
 
 ```bash
-ollama pull gemma4:e4b
+ollama pull qwen3.5:9b
 ```
 
 SideCar auto-detects Ollama at `http://localhost:11434`. No configuration needed.
@@ -225,7 +225,7 @@ The `guards:` field activates SideCar's regression guard hooks for the duration 
 
 **Q: I already pay for Claude Pro/Max. Can I use those credits with SideCar?**
 
-No. Claude Pro and Max are Claude.ai subscription plans for the web/app interface. SideCar uses the Anthropic API, which is a separate billing system. You need an API key from [platform.claude.com](https://platform.claude.com) and separate API credits. If you want to avoid API costs entirely, use a local Ollama model — `gemma4:e4b` (the default), or `gemma4:31b` on a 32 GB GPU. See [Model Compatibility](model-compatibility).
+No. Claude Pro and Max are Claude.ai subscription plans for the web/app interface. SideCar uses the Anthropic API, which is a separate billing system. You need an API key from [platform.claude.com](https://platform.claude.com) and separate API credits. If you want to avoid API costs entirely, use a local Ollama model — `qwen3.5:9b` (the default), or `gemma4:31b` on a 32 GB GPU. See [Model Compatibility](model-compatibility).
 
 **Q: My CLAUDE.md has hundreds of lines of instructions. Do I need to rewrite it?**
 

@@ -10,22 +10,18 @@
  */
 
 /**
- * The recommended default local model — the model SideCar has been dogfooded on
- * most heavily, so its agent behavior (cold-start, edit_file quirks, prompt
- * following) is the best-understood and most-hardened-against of any local model.
+ * @public The documented default recommendation; read by nothing in the code.
+ * The recommended default local model, the same as OLLAMA_DEFAULT_MODEL.
  *
- * gemma4:e4b — 9 GB, 80% overall eval (72% agent / 94% prompt). Strongest
- * prompt-following of the tested local models; needs a context reset before
- * agentic tasks, which the harness handles automatically (see
- * MODELS_NEEDING_COLD_START). Min ~10 GB VRAM.
+ * qwen3.5:9b — 6.6 GB download, about 9.3 GB of GPU memory at its 64K window
+ * (LOCAL_MODEL_CONTEXT_CAPS). SWE-bench Lite, 2026-11: 33.1% resolved at 128K,
+ * about 31% projected at 64K, against 14.1% for gemma4:e4b, the previous default.
  *
- * Alternatives by use-case:
- *   ministral-3:latest — 6 GB, 84% overall (highest agent score, 98%); the
- *     lighter pick when 10 GB VRAM isn't available or pure tool-use matters most
- *   granite4.1:3b      — 2 GB, 81% (best size/performance ratio, low-RAM machines)
+ * Alternatives:
+ *   gemma4:e4b         — about 7 GB of GPU memory at 128K: the pick for 8 GB cards
+ *   ministral-3:latest — 18.6% on SWE-bench Lite; the eval harness's default
  */
-/** @public The documented default recommendation; kept for reference, read by nothing in the code. */
-export const RECOMMENDED_LOCAL_MODEL = 'gemma4:e4b';
+export const RECOMMENDED_LOCAL_MODEL = 'qwen3.5:9b';
 
 /**
  * Models (or model prefixes) that perform worse when given prior conversation context.

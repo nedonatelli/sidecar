@@ -15,7 +15,7 @@ All settings are under the `sidecar.*` prefix. Open VS Code settings (`Cmd+,` / 
 | ---------------------- | ------ | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `sidecar.baseUrl`      | string | `http://localhost:11434` | API base URL. Ollama: `http://localhost:11434`, Anthropic: `https://api.anthropic.com`, OpenAI: `https://api.openai.com`, OpenAI-compatible: any URL                 |
 | `sidecar.apiKey`       | string | `ollama`                 | API key. **Stored in VS Code SecretStorage** (see below). Ignored for local Ollama, required for Anthropic, OpenAI, and some OpenAI-compatible servers               |
-| `sidecar.model`        | string | `gemma4:e4b`             | Model for chat (e.g., `gemma4:e4b`, `ministral-3:latest`, `qwen3-coder:30b`, `claude-sonnet-5-5`, or any model on your server)                                       |
+| `sidecar.model`        | string | `qwen3.5:9b`             | Model for chat (e.g., `qwen3.5:9b`, `gemma4:e4b`, `qwen3-coder:30b`, `claude-sonnet-5-5`, or any model on your server)                                               |
 | `sidecar.provider`     | enum   | `auto`                   | Backend provider: `auto`, `ollama`, `anthropic`, `openai`, `openai-compat`, `openrouter`, `groq`, `fireworks`, `gemini`, `copilot`, `bedrock`. Auto-detects from URL |
 | `sidecar.systemPrompt` | string | `""`                     | Custom system prompt appended to the default                                                                                                                         |
 
@@ -25,7 +25,7 @@ You don't have to edit these settings by hand. Click the **☰ menu** in the cha
 
 | Profile          | Provider     | Base URL                                                  | Default model                                                                |
 | ---------------- | ------------ | --------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Local Ollama     | `ollama`     | `http://localhost:11434`                                  | `gemma4:e4b`                                                                 |
+| Local Ollama     | `ollama`     | `http://localhost:11434`                                  | `qwen3.5:9b`                                                                 |
 | Anthropic Claude | `anthropic`  | `https://api.anthropic.com`                               | `claude-haiku-5-5`                                                           |
 | OpenAI           | `openai`     | `https://api.openai.com`                                  | `gpt-6-luna`                                                                 |
 | OpenRouter       | `openrouter` | `https://openrouter.ai/api/v1`                            | `anthropic/claude-sonnet-5.5`                                                |

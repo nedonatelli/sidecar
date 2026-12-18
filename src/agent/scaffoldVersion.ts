@@ -80,6 +80,9 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **8.1.5** (2026-12) — qwen3.5:9b, the new default model, runs at a 64K window
+ *   (#248), and a SWE run budgets its history for that window. PATCH: nothing
+ *   changes for other models; qwen3.5:9b results before 8.1.5 ran at 128K.
  * - **8.1.4** (2026-12) — settings by chat (#543): get_setting and update_setting
  *   keep their parameters on local models, settings can be searched, and a setting
  *   that does not exist is refused. PATCH: agent eval unchanged on the shared
@@ -689,7 +692,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '8.1.4';
+export const SCAFFOLD_VERSION = '8.1.5';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */

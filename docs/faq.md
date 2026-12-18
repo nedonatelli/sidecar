@@ -37,7 +37,7 @@ The extension targets the desktop API surface. Some capabilities (native file sy
 
 ### Which model should I start with?
 
-For Ollama: `gemma4:e4b` (the default, ~10 GB VRAM) is the most-tested starting point. On lighter hardware, try `ministral-3:latest` (6 GB), `granite4.1:3b`, or `qwen2.5-coder:7b`. For agent tasks that require reliable tool use, `qwen3-coder` variants perform well. For the Anthropic API: `claude-sonnet-5-5` is a good default for agent work (the backend menu selects the cheaper `claude-haiku-5-5` until you change it).
+For Ollama: `qwen3.5:9b` (the default, about 9.3 GB of GPU memory) fixes the most real bugs of the models that fit a 12 GB GPU. With an 8 GB GPU, use `gemma4:e4b`; on less, try `granite4.1:3b` or `qwen2.5-coder:7b`. For agent tasks that require reliable tool use, `qwen3-coder` variants perform well. For the Anthropic API: `claude-sonnet-5-5` is a good default for agent work (the backend menu selects the cheaper `claude-haiku-5-5` until you change it).
 
 ### How do I connect to OpenRouter, Groq, or Fireworks?
 
