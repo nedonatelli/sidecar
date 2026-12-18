@@ -14,12 +14,12 @@
  * The recommended default local model, the same as OLLAMA_DEFAULT_MODEL.
  *
  * qwen3.5:9b — 6.6 GB download, about 9.3 GB of GPU memory at its 64K window
- * (LOCAL_MODEL_CONTEXT_CAPS). SWE-bench Lite, 2026-11: 34.2% resolved at 128K,
- * about 31% projected at 64K, against 14.3% for gemma4:e4b, the previous default.
+ * (LOCAL_MODEL_CONTEXT_CAPS). SWE-bench Lite, 2026-11: 33.1% resolved at 128K,
+ * about 31% projected at 64K, against 14.1% for gemma4:e4b, the previous default.
  *
  * Alternatives:
  *   gemma4:e4b         — about 7 GB of GPU memory at 128K: the pick for 8 GB cards
- *   ministral-3:latest — 18.8% on SWE-bench Lite; the eval harness's default
+ *   ministral-3:latest — 18.6% on SWE-bench Lite; the eval harness's default
  */
 export const RECOMMENDED_LOCAL_MODEL = 'qwen3.5:9b';
 
