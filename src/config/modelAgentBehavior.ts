@@ -10,6 +10,7 @@
  */
 
 /**
+ * @public The documented default recommendation; read by nothing in the code.
  * The recommended default local model, the same as OLLAMA_DEFAULT_MODEL.
  *
  * qwen3.5:9b — 6.6 GB download, about 9.3 GB of GPU memory at its 64K window
