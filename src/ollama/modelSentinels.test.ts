@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { OLLAMA_DEFAULT_MODEL } from '../config/settings/backends.js';
 import { parseModelSentinel } from './modelSentinels.js';
 
 describe('parseModelSentinel', () => {
@@ -29,7 +30,7 @@ describe('parseModelSentinel', () => {
   it('strips @local and resolves to the shipped Ollama default', () => {
     const r = parseModelSentinel('@local run offline');
     expect(r.cleaned).toBe('run offline');
-    expect(r.override).toMatch(/^ministral|^gemma4|^qwen3-coder|^qwen2\.5-coder|ollama/); // whatever OLLAMA_DEFAULT_MODEL is today
+    expect(r.override).toBe(OLLAMA_DEFAULT_MODEL);
   });
 
   it('matches case-insensitively', () => {

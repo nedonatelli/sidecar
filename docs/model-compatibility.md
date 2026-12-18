@@ -19,13 +19,13 @@ The smoke suite says whether a model can drive SideCar at all. SWE-bench Lite sa
 | ---------------------------- | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `gemma4:31b`                 | 20.4 GB  | 50.7%    | You have a 32 GB GPU and want the most fixes. The slowest per task (6.2 min median).                                                                               |
 | `qwen3.8:27b`                | 17.7 GB  | 47.2%    | You want nearly 31b's results at under half its time per task. Ends a quarter of tasks with no patch at all.                                                       |
-| `qwen3.5:9b`                 | 6.6 GB   | 33.1%    | You want the most fixes from a model under 10 GB: 2.3× the default's, and level with the 30b models below.                                                         |
+| `qwen3.5:9b` (default)       | 6.6 GB   | 33.1%    | You want the most fixes from a model under 10 GB: 2.3× `gemma4:e4b`'s, and level with the 30b models below. Run at 128K; SideCar gives it 64K (about 31%, #248).   |
 | `qwen3-coder:30b`            | 18.6 GB  | 33.4%    | Speed matters most at this level: the fastest model in the 33% group (2.0 min median).                                                                             |
 | `nemotron-3.5-lightning:30b` | 25.4 GB  | 33.4%    | Same result as qwen3-coder at a larger download; often keeps calling a tool after its budget is spent ([#510](https://github.com/nedonatelli/sidecar/issues/510)). |
 | `gemma4:26b-a4b`             | 18.7 GB  | 31.7%    | —                                                                                                                                                                  |
 | `ministral-3`                | 6.0 GB   | 18.6%    | You need a small, quick model; it fixes fewer real bugs.                                                                                                           |
 | `nemotron-3.5-bolt:e4b`      | 7.9 GB   | 15.9%    | —                                                                                                                                                                  |
-| `gemma4:e4b` (default)       | 9.6 GB   | 14.1%    | You want the most-tested prompt-following; on real bugs it trails `qwen3.5:9b`.                                                                                    |
+| `gemma4:e4b`                 | 9.6 GB   | 14.1%    | You have an 8 GB GPU: about 7 GB at its full 128K window. On real bugs it trails `qwen3.5:9b`.                                                                     |
 | `bonsai-2:4b`                | 1.6 GB   | 8.6%     | Only when nothing larger fits: it submits no patch on nearly half the tasks.                                                                                       |
 
 One run per model: the four between 31.7% and 33.4% are a tie.
@@ -34,16 +34,16 @@ One run per model: the four between 31.7% and 33.4% are a tie.
 
 These ratings come from the agent smoke suite and the 2026-08 agent baselines, not from SWE-bench.
 
-| Model                 | Size   | Agent rating | Notes                                                                                                                       |
-| --------------------- | ------ | ------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| `gemma4:e4b`          | 9.6 GB | ★★★★★        | The default. Best all-round agent: 96% on the 70-case agent baseline (2026-08), clean tool calling, most-dogfooded.         |
-| `gemma4:31b`          | 20 GB  | —            | The most capable local model tested. Needs a 32 GB GPU — see [the memory caveat](#running-gemma4-31b-on-a-32-gb-gpu) below. |
-| `ornith:9b`           | 5.6 GB | —            | Best small-footprint agent — near-default capability at a third the size.                                                   |
-| `ministral-3`         | 6.0 GB | ★★★★★        | Excellent agent (89% baseline). Completes long multi-step tasks cleanly, but slowly — it needs generous per-case timeouts.  |
-| `qwen2.5-coder:7b`    | 4.7 GB | ★★★★         | Reliable coding baseline. Emits text-format tool calls; SideCar's parser recovers them.                                     |
-| `north-mini-code:1.0` | 19 GB  | —            | Agentic-tuned coder; strong autonomous, but rarely asks clarifying questions.                                               |
-| `laguna-xs-2.1`       | 20 GB  | —            | Fast MoE coder; some run-to-run variance.                                                                                   |
-| `granite4.1:3b`       | 2.1 GB | ★★★★         | Remarkably capable for 2 GB — completes multi-step agent tasks. The best choice on low-RAM machines.                        |
+| Model                 | Size   | Agent rating | Notes                                                                                                                             |
+| --------------------- | ------ | ------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `gemma4:e4b`          | 9.6 GB | ★★★★★        | The default until 0.139.0. Best all-round agent: 96% on the 70-case agent baseline (2026-08), clean tool calling, most-dogfooded. |
+| `gemma4:31b`          | 20 GB  | —            | The most capable local model tested. Needs a 32 GB GPU — see [the memory caveat](#running-gemma4-31b-on-a-32-gb-gpu) below.       |
+| `ornith:9b`           | 5.6 GB | —            | Best small-footprint agent — near-default capability at a third the size.                                                         |
+| `ministral-3`         | 6.0 GB | ★★★★★        | Excellent agent (89% baseline). Completes long multi-step tasks cleanly, but slowly — it needs generous per-case timeouts.        |
+| `qwen2.5-coder:7b`    | 4.7 GB | ★★★★         | Reliable coding baseline. Emits text-format tool calls; SideCar's parser recovers them.                                           |
+| `north-mini-code:1.0` | 19 GB  | —            | Agentic-tuned coder; strong autonomous, but rarely asks clarifying questions.                                                     |
+| `laguna-xs-2.1`       | 20 GB  | —            | Fast MoE coder; some run-to-run variance.                                                                                         |
+| `granite4.1:3b`       | 2.1 GB | ★★★★         | Remarkably capable for 2 GB — completes multi-step agent tasks. The best choice on low-RAM machines.                              |
 
 Rated in earlier qualification runs but not part of the current tested set:
 
@@ -69,7 +69,7 @@ For maximum reliability, the Anthropic Claude (direct API or AWS Bedrock), Googl
 Local models were first qualified on an Apple M3 Max with 36 GB of unified memory; current testing runs on a Windows workstation with an NVIDIA RTX 5090 (32 GB VRAM) and 128 GB of system RAM, both through Ollama.
 
 - **Apple Silicon (36 GB unified memory):** sub-10 GB models run comfortably alongside VS Code with headroom for the context cache; the ~19–20 GB MoE coders fit with less room to spare. A dense 14B model at a large context window can exceed unified memory and thrash — lower `sidecar.ollama.numCtx`, or prefer a smaller coder.
-- **Discrete GPU:** what matters is VRAM, not system RAM. The model's weights _and_ its context cache must fit on the GPU, or Ollama moves layers to the CPU and generation slows sharply. The context cache grows with the window — `gemma4:e4b` at its full 131K context needs about 10 GB of VRAM.
+- **Discrete GPU:** what matters is VRAM, not system RAM. The model's weights _and_ its context cache must fit on the GPU, or Ollama moves layers to the CPU and generation slows sharply. The context cache grows with the window: `qwen3.5:9b` needs about 9.3 GB at the 64K window SideCar gives it and 11.1 GB at 128K, and `gemma4:e4b` about 7 GB at its full 128K.
 - Unload a large model before loading another (`ollama ps` / `ollama stop <model>`); two resident large models can starve the second load.
 - SideCar clamps requested context windows (`num_ctx`) to avoid OOM on low-VRAM hardware, and caps the system-prompt budget for local models so small models aren't overwhelmed.
 

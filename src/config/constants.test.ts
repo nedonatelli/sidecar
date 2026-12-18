@@ -38,6 +38,11 @@ describe('contextCapForModel (per-model KV-cache guard)', () => {
     expect(contextCapForModel('llama3.2:3b')).toBe(65_536);
   });
 
+  it('caps the default model, qwen3.5:9b, at 64K and leaves other qwen3.5 sizes alone', () => {
+    expect(contextCapForModel('qwen3.5:9b')).toBe(65_536);
+    expect(contextCapForModel('qwen3.5:27b')).toBe(131_072);
+  });
+
   it('leaves other models at the general 128K ceiling', () => {
     expect(contextCapForModel('gemma4:e4b')).toBe(131_072);
     expect(contextCapForModel('qwen2.5-coder:7b')).toBe(131_072);

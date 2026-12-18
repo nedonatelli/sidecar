@@ -71,13 +71,13 @@
           },
           "sidecar.model": {
             "type": "string",
-            "default": "gemma4:e4b",
+            "default": "qwen3.5:9b",
             "order": 2,
             "tags": [
               "sidecar",
               "backend"
             ],
-            "markdownDescription": "Model to use for chat. **Recommended local default: `gemma4:e4b`** (9.6 GB, ~10 GB VRAM; the most-dogfooded local model, strongest prompt-following).\n\nExamples:\n\n- Ollama: `gemma4:e4b`, `ministral-3:latest` (6 GB, lighter), `granite4.1:3b` (2 GB low-RAM), `qwen2.5-coder:7b`\n- Anthropic: `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`\n- OpenAI: `gpt-5`, `gpt-4o`, `gpt-4o-mini`\n\nPick keyboard-first with `SideCar: Select Model`."
+            "markdownDescription": "Model to use for chat. **Default local model: `qwen3.5:9b`** (6.6 GB download, about 9.3 GB of GPU memory at the 64K window SideCar gives it; solved about twice as many SWE-bench Lite tasks as `gemma4:e4b`).\n\nExamples:\n\n- Ollama: `qwen3.5:9b`, `gemma4:e4b` (about 7 GB of GPU memory, for 8 GB cards), `ministral-3:latest`, `granite4.1:3b` (2 GB low-RAM), `qwen2.5-coder:7b`\n- Anthropic: `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`\n- OpenAI: `gpt-5`, `gpt-4o`, `gpt-4o-mini`\n\nPick keyboard-first with `SideCar: Select Model`."
           },
           "sidecar.editorModel": {
             "type": "string",
