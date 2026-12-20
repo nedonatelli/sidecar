@@ -80,6 +80,10 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **8.1.7** (2026-12) — on Ollama, each tool result names its tool and the call
+ *   it answers, and each tool call keeps its ID. Muse Glimmer 1.5's template
+ *   refused tool results without them, so every tool-using turn failed with a 500.
+ *   PATCH: other models' templates may now show the tool name next to a result.
  * - **8.1.6** (2026-12) — a full context window no longer ends the run (#639):
  *   thinking that is not sent back no longer counts toward the budget, and when
  *   compaction cannot get under it the oldest steps are dropped; promoted
@@ -697,7 +701,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '8.1.6';
+export const SCAFFOLD_VERSION = '8.1.7';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */
