@@ -1,7 +1,7 @@
 import { CONTEXT_COMPRESSION_THRESHOLD } from '../../config/constants.js';
 import { estimateTokensFromState } from '../../config/tokenEstimation.js';
 import { SideCarClient } from '../../ollama/client.js';
-import type { ChatMessage, ContentBlock } from '../../ollama/types.js';
+import { getContentLength, type ChatMessage, type ContentBlock } from '../../ollama/types.js';
 import { ConversationSummarizer } from '../conversationSummarizer.js';
 import { ToolResultCompressor } from '../toolResultCompressor.js';
 import type { LoopState } from './state.js';
@@ -446,7 +446,85 @@ export async function applyBudgetCompression(
     estimatedTokens = projectedPromptTokens(state);
   }
 
+  // 3. Still over: drop the oldest steps rather than end the run (#639).
+  //    Summarizing frees little in an agent run, which is one long user turn,
+  //    and compressMessages never touches tool-call arguments or the newest
+  //    results, so a run near the window used to stop here.
+  if (estimatedTokens > state.maxTokens) {
+    const before = estimatedTokens;
+    const trimmed = trimToBudget(state, Math.floor(state.maxTokens * TRIM_TARGET));
+    estimatedTokens = projectedPromptTokens(state);
+    if (trimmed.droppedMessages > 0 || trimmed.shortenedResults > 0) {
+      state.logger?.warn(
+        `Context full: dropped ${trimmed.droppedMessages} oldest message(s), shortened ${trimmed.shortenedResults} tool result(s); ~${before} -> ~${estimatedTokens} tokens`,
+      );
+      callbacks?.onText(
+        `\n⚙️ Context window full: removed the ${trimmed.droppedMessages} oldest message(s) of this run to continue.\n`,
+      );
+    }
+  }
+
   return estimatedTokens > state.maxTokens ? 'exhausted' : 'ok';
+}
+
+/** Share of the budget a trim brings the prompt down to, so the next turn has room. */
+const TRIM_TARGET = 0.85;
+/** The newest messages a trim never drops: the current step and the one before it. */
+const TRIM_KEEP_RECENT = 4;
+/** What an oversized tool result is cut to when dropping old steps was not enough. */
+const TRIM_RESULT_CHARS = 4_000;
+
+/**
+ * Last resort when compression cannot bring the prompt under the budget:
+ * drop the oldest assistant/tool-result pairs, then, if the newest messages
+ * alone are still too big, shorten oversized tool results. Keeps the leading
+ * plain-text messages (the task, or a summary and its acknowledgment) and the
+ * last {@link TRIM_KEEP_RECENT} messages.
+ *
+ * Only an assistant message followed by a user message, with an assistant
+ * message after them, is dropped, so roles still alternate and no tool result
+ * loses its tool call.
+ */
+export function trimToBudget(
+  state: LoopState,
+  targetTokens: number,
+): { droppedMessages: number; shortenedResults: number } {
+  const msgs = state.messages;
+  let start = 1;
+  while (start < msgs.length && typeof msgs[start].content === 'string') start++;
+
+  let droppedMessages = 0;
+  while (
+    projectedPromptTokens(state) > targetTokens &&
+    start + 2 <= msgs.length - TRIM_KEEP_RECENT &&
+    msgs[start].role === 'assistant' &&
+    msgs[start + 1].role === 'user' &&
+    msgs[start + 2]?.role === 'assistant'
+  ) {
+    for (const m of msgs.splice(start, 2)) state.totalChars -= getContentLength(m.content);
+    droppedMessages += 2;
+  }
+
+  let shortenedResults = 0;
+  if (projectedPromptTokens(state) > targetTokens) {
+    const compressor = new ToolResultCompressor();
+    for (let i = 0; i < msgs.length; i++) {
+      const msg = msgs[i];
+      if (typeof msg.content === 'string') continue;
+      let changed = false;
+      const content = msg.content.map((block) => {
+        if (block.type !== 'tool_result' || block.content.length <= TRIM_RESULT_CHARS) return block;
+        const short = compressor.compress(block.content, TRIM_RESULT_CHARS).content;
+        state.totalChars -= block.content.length - short.length;
+        shortenedResults++;
+        changed = true;
+        return { ...block, content: short };
+      });
+      if (changed) msgs[i] = { ...msg, content };
+    }
+  }
+
+  return { droppedMessages, shortenedResults };
 }
 
 /**

@@ -40,6 +40,22 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 8.1.6 — a full context window no longer ends the run (2026-12)
+
+PATCH: comparable with 8.1.5, except that thinking models compact later and
+runs that used to stop at the budget now continue.
+
+- **What changed** (#639):
+  - A turn's thinking is no longer counted toward the prompt budget unless it
+    becomes the reply; no backend sends it back. The measured anchor is the
+    prompt alone, not prompt plus output.
+  - When summarizing and compressing leave the prompt over the budget, the
+    oldest tool-call/result pairs are dropped (the task and the last four
+    messages are kept) down to 85% of the budget, and oversized tool results
+    are shortened if that is not enough. The run ends only if both fail.
+- **Why:** 8 of 81 `qwen3.5:9b` runs at 64K stopped with "token budget
+  exceeded", 3 after one long thinking turn and 5 with a full window.
+
 ### 8.1.5 — qwen3.5:9b at a 64K window (2026-12)
 
 PATCH: comparable with 8.1.0 for every model but qwen3.5:9b.

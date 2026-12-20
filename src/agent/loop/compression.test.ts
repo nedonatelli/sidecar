@@ -51,7 +51,9 @@ import {
   maybeCompressPostTool,
   clearCompressionCache,
   projectedPromptTokens,
+  trimToBudget,
 } from './compression.js';
+import { getContentLength } from '../../ollama/types.js';
 import type { ChatMessage, ContentBlock } from '../../ollama/types.js';
 import type { SideCarClient } from '../../ollama/client.js';
 import type { LoopState } from './state.js';
@@ -592,6 +594,82 @@ describe('applyBudgetCompression', () => {
     });
     const outcome = await applyBudgetCompression({} as SideCarClient, state);
     expect(outcome).toBe('exhausted');
+  });
+
+  // A run is one long user turn: the task, then assistant tool calls and
+  // their results. Summarizing frees nothing in it, which is what stopped
+  // runs at a 64K window (#639).
+  function agentRun(steps: number, resultChars: number, argChars = 1): ChatMessage[] {
+    const msgs: ChatMessage[] = [{ role: 'user', content: 'Fix the bug in foo.py' }];
+    for (let i = 0; i < steps; i++) {
+      msgs.push({
+        role: 'assistant',
+        content: [{ type: 'tool_use', id: `t${i}`, name: 'edit_file', input: { replace: `${i}`.repeat(argChars) } }],
+      });
+      msgs.push({
+        role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: `t${i}`, content: 'x'.repeat(resultChars) }],
+      });
+    }
+    msgs.push({ role: 'assistant', content: 'Running the tests now.' });
+    return msgs;
+  }
+  const charsOf = (msgs: ChatMessage[]) => msgs.reduce((n, m) => n + getContentLength(m.content), 0);
+
+  it('drops the oldest steps instead of stopping when compaction is not enough (#639)', async () => {
+    makeSummarizerMock({ freedChars: 0 });
+    // The bulk is in tool-call arguments, which compressMessages never shortens.
+    const messages = agentRun(30, 100, 900);
+    const state = stubLoopState({ maxTokens: 5_000, totalChars: charsOf(messages), messages });
+    const tail = messages.slice(-4);
+
+    const outcome = await applyBudgetCompression({} as SideCarClient, state);
+
+    expect(outcome).toBe('ok');
+    expect(projectedPromptTokens(state)).toBeLessThanOrEqual(5_000);
+    expect(state.messages[0].content).toBe('Fix the bug in foo.py');
+    expect(state.messages.slice(-4)).toEqual(tail);
+    expect(state.totalChars).toBe(charsOf(state.messages));
+    for (let i = 1; i < state.messages.length; i++) {
+      expect(state.messages[i].role).not.toBe(state.messages[i - 1].role);
+    }
+    const callIds = new Set(
+      state.messages.flatMap((m) =>
+        Array.isArray(m.content) ? m.content.flatMap((b) => (b.type === 'tool_use' ? [b.id] : [])) : [],
+      ),
+    );
+    for (const m of state.messages) {
+      if (!Array.isArray(m.content)) continue;
+      for (const b of m.content) if (b.type === 'tool_result') expect(callIds.has(b.tool_use_id)).toBe(true);
+    }
+  });
+
+  it('shortens an oversized newest result when there are no old steps left to drop (#639)', () => {
+    const messages = agentRun(1, 200_000);
+    const state = stubLoopState({ maxTokens: 10_000, totalChars: charsOf(messages), messages });
+
+    const trimmed = trimToBudget(state, 8_500);
+
+    expect(trimmed).toEqual({ droppedMessages: 0, shortenedResults: 1 });
+    expect(state.messages).toHaveLength(4);
+    expect(state.totalChars).toBe(charsOf(state.messages));
+    expect(projectedPromptTokens(state)).toBeLessThanOrEqual(8_500);
+  });
+
+  it('does not drop a step when the roles after it would not alternate', () => {
+    const messages: ChatMessage[] = [
+      { role: 'user', content: 'task' },
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'a', name: 'grep', input: {} }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'a', content: 'y'.repeat(50_000) }] },
+      { role: 'user', content: 'a steer from the user' },
+      { role: 'assistant', content: 'ok' },
+      { role: 'user', content: 'more' },
+      { role: 'assistant', content: 'done' },
+    ];
+    const state = stubLoopState({ maxTokens: 1_000, totalChars: charsOf(messages), messages });
+
+    expect(trimToBudget(state, 500).droppedMessages).toBe(0);
+    expect(state.messages).toHaveLength(7);
   });
 
   it('does not splice state.messages when the summarizer freed 0 chars', async () => {
