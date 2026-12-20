@@ -370,9 +370,15 @@ interface OllamaMessage {
   content: string;
   images?: string[];
   tool_calls?: OllamaToolCall[];
+  /** On a tool message: the tool that produced it. Some model templates
+   *  (Muse Glimmer 1.5) refuse a tool message with neither this nor an ID. */
+  tool_name?: string;
+  /** On a tool message: the `id` of the call it answers. */
+  tool_call_id?: string;
 }
 
 interface OllamaToolCall {
+  id?: string;
   function: {
     name: string;
     arguments: Record<string, unknown>;
@@ -413,6 +419,15 @@ function toOllamaMessages(messages: ChatMessage[], systemPrompt: string): Ollama
     result.push({ role: 'system', content: systemPrompt });
   }
 
+  // Tool name of every call, so each result can say which tool produced it.
+  const toolNames = new Map<string, string>();
+  for (const msg of messages) {
+    if (typeof msg.content === 'string') continue;
+    for (const block of msg.content) {
+      if (block.type === 'tool_use') toolNames.set(block.id, block.name);
+    }
+  }
+
   for (const msg of messages) {
     if (typeof msg.content === 'string') {
       result.push({ role: msg.role, content: msg.content });
@@ -431,7 +446,10 @@ function toOllamaMessages(messages: ChatMessage[], systemPrompt: string): Ollama
       // Emit tool result messages
       for (const tr of toolResults) {
         if (tr.type === 'tool_result') {
-          result.push({ role: 'tool', content: tr.content });
+          const toolMsg: OllamaMessage = { role: 'tool', content: tr.content, tool_call_id: tr.tool_use_id };
+          const toolName = toolNames.get(tr.tool_use_id);
+          if (toolName) toolMsg.tool_name = toolName;
+          result.push(toolMsg);
         }
       }
 
@@ -457,6 +475,7 @@ function toOllamaMessages(messages: ChatMessage[], systemPrompt: string): Ollama
           textParts.push(block.text);
         } else if (block.type === 'tool_use') {
           toolCalls.push({
+            id: block.id,
             function: {
               name: block.name,
               arguments: block.input,

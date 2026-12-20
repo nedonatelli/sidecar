@@ -40,6 +40,18 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 8.1.7 — Ollama tool results name their tool (2026-12)
+
+PATCH: comparable with 8.1.6 except on Ollama, where a model's chat template
+may now show the tool name or call ID next to each tool result.
+
+- **What changed:** the native Ollama backend sends `tool_name` and
+  `tool_call_id` on every tool message, and an `id` on every tool call. Before,
+  a tool message carried only its content.
+- **Why:** on Ollama 0.40.25, `muse-glimmer-1.5:30b` answered every request
+  holding a tool result with a 500 ("tool message has no name or call ID"): 84
+  of 87 agent-eval cases and all 238 finished Lite-300 runs failed on it.
+
 ### 8.1.6 — a full context window no longer ends the run (2026-12)
 
 PATCH: comparable with 8.1.5, except that thinking models compact later and

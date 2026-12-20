@@ -43,6 +43,10 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **Muse Glimmer 1.5 works on Ollama.** SideCar sent tool results to Ollama without the name of
+  the tool or the call they answer. Muse Glimmer 1.5 refuses those, so its first tool call ended the
+  run with "500 Internal Server Error: tool message has no name or call ID". Each tool result now
+  carries both.
 - **Long runs no longer stop with "token budget exceeded" when the context window fills up**
   ([#639](https://github.com/nedonatelli/sidecar/issues/639)). A turn's thinking was counted as if it
   were sent back to the model, so one long thinking turn could end a run that was nowhere near the

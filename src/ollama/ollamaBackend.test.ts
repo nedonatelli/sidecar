@@ -863,6 +863,68 @@ describe('OllamaBackend', () => {
       expect(toolMsg.content).toBe('file contents here');
     });
 
+    it('names the tool and the call on each tool message, and the call keeps its id', async () => {
+      // Muse Glimmer 1.5's template in Ollama 0.40.25 answers 500 "tool message
+      // has no name or call ID" to a tool message carrying neither.
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        body: ndjsonBody([
+          { model: 'test', message: { role: 'assistant', content: 'ok' }, done: true, done_reason: 'stop' },
+        ]),
+      });
+
+      const messages: ChatMessage[] = [
+        { role: 'user', content: 'read two files' },
+        {
+          role: 'assistant',
+          content: [
+            { type: 'tool_use', id: 'tc1', name: 'read_file', input: { path: 'a.ts' } },
+            { type: 'tool_use', id: 'tc2', name: 'grep', input: { pattern: 'x' } },
+          ],
+        },
+        {
+          role: 'user',
+          content: [
+            { type: 'tool_result', tool_use_id: 'tc1', content: 'a' },
+            { type: 'tool_result', tool_use_id: 'tc2', content: 'b' },
+          ],
+        },
+      ];
+
+      for await (const _event of backend.streamChat('test', '', messages)) {
+        // drain
+      }
+
+      const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+      const assistant = body.messages.find((m: { role: string }) => m.role === 'assistant');
+      expect(assistant.tool_calls.map((c: { id: string }) => c.id)).toEqual(['tc1', 'tc2']);
+      const toolMsgs = body.messages.filter((m: { role: string }) => m.role === 'tool');
+      expect(toolMsgs).toEqual([
+        { role: 'tool', content: 'a', tool_call_id: 'tc1', tool_name: 'read_file' },
+        { role: 'tool', content: 'b', tool_call_id: 'tc2', tool_name: 'grep' },
+      ]);
+    });
+
+    it('still sends the call ID when the tool call is no longer in the history', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        body: ndjsonBody([
+          { model: 'test', message: { role: 'assistant', content: 'ok' }, done: true, done_reason: 'stop' },
+        ]),
+      });
+
+      const messages: ChatMessage[] = [
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'gone', content: 'x' }] },
+      ];
+      for await (const _event of backend.streamChat('test', '', messages)) {
+        // drain
+      }
+
+      const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+      const toolMsg = body.messages.find((m: { role: string }) => m.role === 'tool');
+      expect(toolMsg).toEqual({ role: 'tool', content: 'x', tool_call_id: 'gone' });
+    });
+
     it('handles malformed JSON lines gracefully (skips them)', async () => {
       const encoder = new TextEncoder();
       const body = new ReadableStream({
