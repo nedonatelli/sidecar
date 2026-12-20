@@ -97,6 +97,14 @@ export const MAX_THINKING_ONLY_REPROMPTS = 2;
 export const THINKING_ONLY_WORK_CHARS = 1500;
 
 /**
+ * The most of a thinking-only turn that is promoted into history as the reply.
+ * Once the re-prompts are spent, a runaway trace was promoted whole: 137K and
+ * then 83K characters, which filled a 64K window that dropping old steps could
+ * not free (#639). The answer, if there is one, is at the end, so the end is kept.
+ */
+export const PROMOTED_THINKING_MAX_CHARS = 4000;
+
+/**
  * Whether a thinking-only turn's thinking should be held back from the reply,
  * and the model re-prompted to act, instead of being promoted to the reply.
  *
@@ -294,6 +302,9 @@ export async function streamOneTurn(
   const timeoutController = new AbortController();
   const combinedSignal = AbortSignal.any([signal, timeoutController.signal]);
 
+  // The history this request is built from, in chars. The usage event
+  // measures exactly this prompt, so it anchors here (#639).
+  const charsInPrompt = state.totalChars;
   const stream = client.streamChat(
     state.messages,
     combinedSignal,
@@ -352,7 +363,10 @@ export async function streamOneTurn(
           callbacks.onText(event.text);
           break;
         case 'thinking':
-          state.totalChars += event.thinking.length;
+          // Not added to state.totalChars: no backend sends a turn's thinking
+          // back, so counting it made the next budget check see up to 40K
+          // tokens that were never in the prompt (#639). Thinking that becomes
+          // the reply is counted below, when it is promoted.
           callbacks.onCharsConsumed?.(event.thinking.length);
           fullThinkingParts.push(event.thinking);
           callbacks.onThinking?.(event.thinking);
@@ -374,21 +388,21 @@ export async function streamOneTurn(
           // Already did its job above: it renewed the stall timer.
           break;
         case 'usage':
-          // Store actual token counts for the next compression check.
-          // Input + output because after this turn the model's output
-          // becomes part of the next turn's input context. Anthropic's
-          // inputTokens excludes the cached prefix (the other backends report
-          // 0 cache tokens), so the prompt is all three input counts: without
-          // the cache, a cached 100K prompt anchored at a few hundred tokens
-          // and compression never fired.
+          // Store the measured prompt size for the next compression check.
+          // Anthropic's inputTokens excludes the cached prefix (the other
+          // backends report 0 cache tokens), so the prompt is all three input
+          // counts: without the cache, a cached 100K prompt anchored at a few
+          // hundred tokens and compression never fired.
+          //
+          // Output tokens are left out. They include the turn's thinking, which
+          // is never sent back: one 40K-token thinking turn put the anchor 40K
+          // above the next real prompt and stopped the run (#639). The part of
+          // the output that does go into history (text, tool calls) is in
+          // totalChars, so the projection adds it as a delta from the
+          // pre-request size below.
           state.lastActualInputTokens =
-            event.usage.inputTokens +
-            event.usage.cacheCreationInputTokens +
-            event.usage.cacheReadInputTokens +
-            event.usage.outputTokens;
-          // Anchor the projection: everything after this point is measured as a
-          // delta from here, not re-estimated from scratch.
-          state.charsAtLastMeasurement = state.totalChars;
+            event.usage.inputTokens + event.usage.cacheCreationInputTokens + event.usage.cacheReadInputTokens;
+          state.charsAtLastMeasurement = charsInPrompt;
           callbacks.onUsage?.(event.usage);
           logApiCall(
             {
@@ -472,8 +486,15 @@ export async function streamOneTurn(
     if (promoted && shouldHoldBackThinking(promoted, iterTools.length > 0, state.thinkingOnlyReprompts)) {
       heldBackThinkingChars = promoted.length;
     } else if (promoted) {
-      fullTextParts.push(promoted);
-      callbacks.onText(promoted);
+      const reply =
+        promoted.length > PROMOTED_THINKING_MAX_CHARS
+          ? `[… ${promoted.length - PROMOTED_THINKING_MAX_CHARS} chars of earlier reasoning omitted]\n` +
+            promoted.slice(-PROMOTED_THINKING_MAX_CHARS)
+          : promoted;
+      // Promoted thinking enters history as the reply, so it now counts.
+      state.totalChars += reply.length;
+      fullTextParts.push(reply);
+      callbacks.onText(reply);
     }
   }
 

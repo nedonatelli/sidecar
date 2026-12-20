@@ -7,6 +7,7 @@ import {
   shouldHoldBackThinking,
   MAX_THINKING_ONLY_REPROMPTS,
   THINKING_ONLY_WORK_CHARS,
+  PROMOTED_THINKING_MAX_CHARS,
 } from './streamTurn';
 import { applyFenceWrite } from './fenceWrite.js';
 import type { AgentCallbacks } from '../loop.js';
@@ -131,7 +132,66 @@ describe('streamOneTurn usage anchoring (#420)', () => {
     };
     const state = makeState();
     await streamOneTurn(client, state, new AbortController().signal, makeCallbacks(), 0);
-    expect(state.lastActualInputTokens).toBe(100_350);
+    expect(state.lastActualInputTokens).toBe(100_300);
+  });
+
+  it("anchors on the prompt alone: the turn's output and thinking are not in it (#639)", async () => {
+    const client: any = {
+      getSystemPrompt: () => '',
+      getModel: () => 'qwen3.5:9b',
+      async *streamChat() {
+        yield { type: 'thinking', thinking: 'z'.repeat(150_000) };
+        yield { type: 'text', text: 'Next I will run the tests.' };
+        yield {
+          type: 'usage',
+          model: 'qwen3.5:9b',
+          usage: { inputTokens: 20_000, outputTokens: 40_000, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 },
+        };
+        yield { type: 'stop', stopReason: 'end_turn' };
+      },
+    };
+    const state = makeState();
+    const charsBefore = state.totalChars;
+    await streamOneTurn(client, state, new AbortController().signal, makeCallbacks(), 0);
+    expect(state.lastActualInputTokens).toBe(20_000);
+    expect(state.charsAtLastMeasurement).toBe(charsBefore);
+    // The text goes into history; the 150K chars of thinking never do.
+    expect(state.totalChars).toBe(charsBefore + 'Next I will run the tests.'.length);
+  });
+
+  it('counts thinking that is promoted to the reply', async () => {
+    const client: any = {
+      getSystemPrompt: () => '',
+      getModel: () => 'qwen3.5:9b',
+      async *streamChat() {
+        yield { type: 'thinking', thinking: 'The answer is 4.' };
+        yield { type: 'stop', stopReason: 'end_turn' };
+      },
+    };
+    const state = makeState();
+    const charsBefore = state.totalChars;
+    const result = await streamOneTurn(client, state, new AbortController().signal, makeCallbacks(), 0);
+    expect(result.fullText).toBe('The answer is 4.');
+    expect(state.totalChars).toBe(charsBefore + 'The answer is 4.'.length);
+  });
+
+  it('promotes only the end of a runaway thinking trace once re-prompts are spent (#639)', async () => {
+    const client: any = {
+      getSystemPrompt: () => '',
+      getModel: () => 'qwen3.5:9b',
+      async *streamChat() {
+        yield { type: 'thinking', thinking: 'a'.repeat(130_000) + 'So the fix is in foo.py.' };
+        yield { type: 'stop', stopReason: 'end_turn' };
+      },
+    };
+    const state = makeState();
+    state.thinkingOnlyReprompts = MAX_THINKING_ONLY_REPROMPTS;
+    const charsBefore = state.totalChars;
+    const result = await streamOneTurn(client, state, new AbortController().signal, makeCallbacks(), 0);
+    expect(result.fullText.endsWith('So the fix is in foo.py.')).toBe(true);
+    expect(result.fullText).toContain('chars of earlier reasoning omitted');
+    expect(result.fullText.length).toBeLessThan(PROMOTED_THINKING_MAX_CHARS + 100);
+    expect(state.totalChars).toBe(charsBefore + result.fullText.length);
   });
 });
 
