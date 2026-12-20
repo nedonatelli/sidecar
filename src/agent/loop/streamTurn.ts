@@ -97,6 +97,14 @@ export const MAX_THINKING_ONLY_REPROMPTS = 2;
 export const THINKING_ONLY_WORK_CHARS = 1500;
 
 /**
+ * The most of a thinking-only turn that is promoted into history as the reply.
+ * Once the re-prompts are spent, a runaway trace was promoted whole: 137K and
+ * then 83K characters, which filled a 64K window that dropping old steps could
+ * not free (#639). The answer, if there is one, is at the end, so the end is kept.
+ */
+export const PROMOTED_THINKING_MAX_CHARS = 4000;
+
+/**
  * Whether a thinking-only turn's thinking should be held back from the reply,
  * and the model re-prompted to act, instead of being promoted to the reply.
  *
@@ -478,10 +486,15 @@ export async function streamOneTurn(
     if (promoted && shouldHoldBackThinking(promoted, iterTools.length > 0, state.thinkingOnlyReprompts)) {
       heldBackThinkingChars = promoted.length;
     } else if (promoted) {
+      const reply =
+        promoted.length > PROMOTED_THINKING_MAX_CHARS
+          ? `[… ${promoted.length - PROMOTED_THINKING_MAX_CHARS} chars of earlier reasoning omitted]\n` +
+            promoted.slice(-PROMOTED_THINKING_MAX_CHARS)
+          : promoted;
       // Promoted thinking enters history as the reply, so it now counts.
-      state.totalChars += promoted.length;
-      fullTextParts.push(promoted);
-      callbacks.onText(promoted);
+      state.totalChars += reply.length;
+      fullTextParts.push(reply);
+      callbacks.onText(reply);
     }
   }
 

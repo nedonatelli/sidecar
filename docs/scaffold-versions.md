@@ -53,6 +53,9 @@ runs that used to stop at the budget now continue.
     oldest tool-call/result pairs are dropped (the task and the last four
     messages are kept) down to 85% of the budget, and oversized tool results
     are shortened if that is not enough. The run ends only if both fail.
+  - A thinking-only turn promoted to the reply once the re-prompts are spent
+    keeps only its last 4,000 characters; a 137K-character trace used to go
+    into history whole.
 - **Why:** 8 of 81 `qwen3.5:9b` runs at 64K stopped with "token budget
   exceeded", 3 after one long thinking turn and 5 with a full window.
 

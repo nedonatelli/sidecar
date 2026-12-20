@@ -7,6 +7,7 @@ import {
   shouldHoldBackThinking,
   MAX_THINKING_ONLY_REPROMPTS,
   THINKING_ONLY_WORK_CHARS,
+  PROMOTED_THINKING_MAX_CHARS,
 } from './streamTurn';
 import { applyFenceWrite } from './fenceWrite.js';
 import type { AgentCallbacks } from '../loop.js';
@@ -172,6 +173,25 @@ describe('streamOneTurn usage anchoring (#420)', () => {
     const result = await streamOneTurn(client, state, new AbortController().signal, makeCallbacks(), 0);
     expect(result.fullText).toBe('The answer is 4.');
     expect(state.totalChars).toBe(charsBefore + 'The answer is 4.'.length);
+  });
+
+  it('promotes only the end of a runaway thinking trace once re-prompts are spent (#639)', async () => {
+    const client: any = {
+      getSystemPrompt: () => '',
+      getModel: () => 'qwen3.5:9b',
+      async *streamChat() {
+        yield { type: 'thinking', thinking: 'a'.repeat(130_000) + 'So the fix is in foo.py.' };
+        yield { type: 'stop', stopReason: 'end_turn' };
+      },
+    };
+    const state = makeState();
+    state.thinkingOnlyReprompts = MAX_THINKING_ONLY_REPROMPTS;
+    const charsBefore = state.totalChars;
+    const result = await streamOneTurn(client, state, new AbortController().signal, makeCallbacks(), 0);
+    expect(result.fullText.endsWith('So the fix is in foo.py.')).toBe(true);
+    expect(result.fullText).toContain('chars of earlier reasoning omitted');
+    expect(result.fullText.length).toBeLessThan(PROMOTED_THINKING_MAX_CHARS + 100);
+    expect(state.totalChars).toBe(charsBefore + result.fullText.length);
   });
 });
 

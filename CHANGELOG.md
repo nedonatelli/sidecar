@@ -47,7 +47,8 @@ All notable changes to the SideCar extension will be documented in this file.
   ([#639](https://github.com/nedonatelli/sidecar/issues/639)). A turn's thinking was counted as if it
   were sent back to the model, so one long thinking turn could end a run that was nowhere near the
   window. And when summarizing could not free enough room, the run ended. Now thinking counts only
-  when it becomes the reply, and a full window drops the run's oldest steps so the run can go on.
+  when it becomes the reply, a runaway reasoning trace that becomes the reply keeps only its end, and a full window drops the
+  run's oldest steps so the run can go on.
 - **A reply cut off by a dropped connection is no longer taken as finished**
   ([#564](https://github.com/nedonatelli/sidecar/issues/564)). On OpenAI-compatible providers, a
   connection lost while the agent was writing a file dropped the write and ended the run as if it

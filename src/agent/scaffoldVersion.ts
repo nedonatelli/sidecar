@@ -82,7 +82,8 @@
  *   class — see Prove-or-Prune Ledger).
  * - **8.1.6** (2026-12) — a full context window no longer ends the run (#639):
  *   thinking that is not sent back no longer counts toward the budget, and when
- *   compaction cannot get under it the oldest steps are dropped. PATCH: runs that
+ *   compaction cannot get under it the oldest steps are dropped; promoted
+ *   thinking keeps its last 4,000 chars. PATCH: runs that
  *   stayed under the budget are unchanged except that thinking models compact later.
  * - **8.1.5** (2026-12) — qwen3.5:9b, the new default model, runs at a 64K window
  *   (#248), and a SWE run budgets its history for that window. PATCH: nothing
