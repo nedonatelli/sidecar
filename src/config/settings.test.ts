@@ -196,7 +196,7 @@ describe('getConfig', () => {
 
   it('returns correct defaults from mock configuration', () => {
     const config = getConfig();
-    expect(config.model).toBe('gemma4:e4b');
+    expect(config.model).toBe('qwen3.5:9b');
     expect(config.baseUrl).toBe('http://localhost:11434');
     expect(config.apiKey).toBe('ollama');
     expect(config.agentMode).toBe('cautious');

@@ -70,7 +70,7 @@ import { unloadModelRequest, coldStartPerTask } from '../../bench/swe/modelCache
 import { fetchRuntimeProvenance, formatRuntimeProvenance } from '../../bench/swe/runtimeProvenance.js';
 import { summarizeDecisions } from '../../src/agent/decisions.js';
 import { emptyTotals, addUsage, cacheHitRate, runCostUsd } from '../../bench/swe/runCost.js';
-import { parseContextTokens } from '../../bench/swe/contextTokens.js';
+import { contextTokensFor } from '../../bench/swe/contextTokens.js';
 import { historyTokenBudget } from '../../src/config/tokenEstimation.js';
 import { sweTerminationBucket } from '../../bench/swe/termination.js';
 import { PrepFailureStreak } from '../../bench/swe/prepStreak.js';
@@ -138,8 +138,8 @@ const PER_TASK_MS = parseInt(process.env.SIDECAR_SWE_TASK_TIMEOUT ?? '600000', 1
 // `sidecar.ollama.numCtx` at that value: Ollama loads that window, and the loop
 // budgets its history for it. SIDECAR_OLLAMA_NUM_CTX alone changes only the
 // window, so the loop kept planning for 131K and Ollama cut the front of the
-// prompt. Unset, the loop's own default budget applies.
-const CONTEXT_TOKENS = parseContextTokens(process.env.SIDECAR_SWE_CONTEXT_TOKENS);
+// prompt. Unset, a per-model cap below 128 K applies the same way (contextTokensFor).
+const CONTEXT_TOKENS = contextTokensFor(process.env.SIDECAR_SWE_CONTEXT_TOKENS, SWE_PROVIDER, MODEL);
 if (CONTEXT_TOKENS !== null) process.env.SIDECAR_OLLAMA_NUM_CTX = String(CONTEXT_TOKENS);
 // The whole run's vitest timeout. SIDECAR_SWE_TIMEOUT sets it (run_local.sh and
 // run_campaign.sh pass it; it was read nowhere). Otherwise every task gets its
@@ -1190,7 +1190,7 @@ describe('SWE-bench Lite — prediction generation', () => {
         redCheckRatcheted: REDCHECK_RATCHETED,
         scratchCleanup: SCRATCH_CLEANUP,
         runStatus: RUN_STATUS,
-        // Null: the loop's default budget, whatever window Ollama loaded.
+        // Null: the loop's default budget (128K), the window Ollama loads for most models.
         contextTokens: CONTEXT_TOKENS,
         stableToolOutput: STABLE_OUTPUT,
         shellGuard: SHELL_GUARD,

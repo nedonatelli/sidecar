@@ -12,12 +12,12 @@
 
 ## Quick start
 
-1. Install [Ollama](https://ollama.com) and pull the default model: `ollama pull gemma4:e4b`
+1. Install [Ollama](https://ollama.com) and pull the default model: `ollama pull qwen3.5:9b`
 2. Install the SideCar extension
 3. Click the SideCar icon in the activity bar (or `Cmd+Shift+I` / `Ctrl+Shift+I`)
 4. Start chatting. SideCar starts Ollama if it isn't running, and offers **Install Model** if the selected model is missing.
 
-`gemma4:e4b` (9.6 GB, about 10 GB of VRAM) is the most-tested local model. For real repository work at a similar size, `qwen3.5:9b` (6.6 GB) resolved 2.3× as many SWE-bench Lite tasks (see [Tested models](#tested-models)). On smaller GPUs, try `ministral-3:latest` (6 GB) or `granite4.1:3b` (2 GB).
+`qwen3.5:9b` (6.6 GB download) needs about 9.3 GB of GPU memory at the 64K context window SideCar gives it, and resolved more than twice as many SWE-bench Lite tasks as `gemma4:e4b`, the default before 0.139.0 (see [Tested models](#tested-models)). With an 8 GB GPU, use `gemma4:e4b` (about 7 GB at its full 128K window) instead. On smaller GPUs, try `granite4.1:3b` (2 GB).
 
 ### Other providers
 
@@ -78,17 +78,17 @@ Each model ran all 300 tasks of SWE-bench Lite once, in November 2026. Each task
 | **qwen3.8:27b**            | 17.7 GB  | **137 (47.2%)**   | 2.9 min              |
 | qwen3-coder:30b            | 18.6 GB  | 97 (33.4%)        | 2.0 min              |
 | nemotron-3.5-lightning:30b | 25.4 GB  | 97 (33.4%)        | 3.5 min              |
-| **qwen3.5:9b**             | 6.6 GB   | **96 (33.1%)**    | 3.8 min              |
+| **qwen3.5:9b** (default)   | 6.6 GB   | **96 (33.1%)**    | 3.8 min              |
 | gemma4:26b-a4b             | 18.7 GB  | 92 (31.7%)        | 3.1 min              |
 | ministral-3:latest         | 6.0 GB   | 54 (18.6%)        | 1.7 min              |
 | nemotron-3.5-bolt:e4b      | 7.9 GB   | 46 (15.9%)        | 1.7 min              |
-| gemma4:e4b (default)       | 9.6 GB   | 41 (14.1%)        | 1.5 min              |
+| gemma4:e4b                 | 9.6 GB   | 41 (14.1%)        | 1.5 min              |
 | bonsai-2:4b                | 1.6 GB   | 25 (8.6%)         | 4.0 min              |
 
 What this supports:
 
 - **With the memory for a ~20 GB model:** `gemma4:31b` resolves the most. `qwen3.8:27b` is close behind at under half the time per task. It submits no patch on a quarter of tasks, but 63% of the patches it does submit resolve.
-- **On a smaller GPU:** `qwen3.5:9b` resolves 2.3× as many tasks as the default `gemma4:e4b` with a smaller download, and ties the 30b models in the middle of the table.
+- **On a smaller GPU:** `qwen3.5:9b`, the default, resolves 2.3× as many tasks as `gemma4:e4b` with a smaller download, and ties the 30b models in the middle of the table. These runs used a 128K window; at the 64K window SideCar now gives it, a rerun of the long tasks projects about 31% ([#248](https://github.com/nedonatelli/sidecar/issues/248)).
 - **The middle four are a tie.** Each model ran once, so a gap of a point or two is not a ranking.
 
 This is not a leaderboard submission. Full results: [Model Eval Results](docs/model-eval-results.md#swe-bench-lite-2026-11).
@@ -97,17 +97,17 @@ This is not a leaderboard submission. Full results: [Model Eval Results](docs/mo
 
 Each model below runs SideCar's agent smoke suite (read, edit, write, run, plan and error-recovery tasks) with zero infrastructure errors: no crashes, dropped tool calls or retry loops. How well each completes the tasks varies, and the notes reflect both.
 
-| Model                    | Size   | Notes                                                                              |
-| ------------------------ | ------ | ---------------------------------------------------------------------------------- |
-| **gemma4:e4b** (default) | 9.6 GB | Strongest prompt-following of the local models; the shipped default                |
-| **gemma4:31b**           | 20 GB  | The most capable local model tested; needs a 32 GB GPU                             |
-| **ornith:9b**            | 5.6 GB | Best small-footprint agent — near-default capability at a third the size           |
-| **ministral-3:latest**   | 6.0 GB | Strong, low-footprint, reliable                                                    |
-| **qwen2.5-coder:7b**     | 4.7 GB | Solid coding baseline; emits text-form tool calls (SideCar's parser recovers them) |
-| north-mini-code:1.0      | 19 GB  | Agentic-tuned coder; strong autonomous, but rarely asks clarifying questions       |
-| laguna-xs-2.1            | 20 GB  | Fast MoE coder; some run-to-run variance                                           |
-| granite4.1:3b            | 2.1 GB | Low-RAM option; punches above its weight                                           |
-| llama3.2:latest          | 2.0 GB | Low-RAM general model; below the agent floor for complex tasks                     |
+| Model                  | Size   | Notes                                                                              |
+| ---------------------- | ------ | ---------------------------------------------------------------------------------- |
+| **gemma4:e4b**         | 9.6 GB | Strongest prompt-following of the local models; the pick for 8 GB GPUs             |
+| **gemma4:31b**         | 20 GB  | The most capable local model tested; needs a 32 GB GPU                             |
+| **ornith:9b**          | 5.6 GB | Best small-footprint agent — near-default capability at a third the size           |
+| **ministral-3:latest** | 6.0 GB | Strong, low-footprint, reliable                                                    |
+| **qwen2.5-coder:7b**   | 4.7 GB | Solid coding baseline; emits text-form tool calls (SideCar's parser recovers them) |
+| north-mini-code:1.0    | 19 GB  | Agentic-tuned coder; strong autonomous, but rarely asks clarifying questions       |
+| laguna-xs-2.1          | 20 GB  | Fast MoE coder; some run-to-run variance                                           |
+| granite4.1:3b          | 2.1 GB | Low-RAM option; punches above its weight                                           |
+| llama3.2:latest        | 2.0 GB | Low-RAM general model; below the agent floor for complex tasks                     |
 
 **Not recommended:** `lfm2.5`, which in testing reliably followed instructions planted in a code block (a prompt injection).
 
@@ -129,7 +129,7 @@ The ones most people change. Every setting: [configuration reference](https://ne
 
 | Setting                           | Default                  | Description                                                                          |
 | --------------------------------- | ------------------------ | ------------------------------------------------------------------------------------ |
-| `sidecar.model`                   | `gemma4:e4b`             | Model for chat and agent runs                                                        |
+| `sidecar.model`                   | `qwen3.5:9b`             | Model for chat and agent runs                                                        |
 | `sidecar.baseUrl`                 | `http://localhost:11434` | API base URL                                                                         |
 | `sidecar.agentMode`               | `cautious`               | `cautious` / `autonomous` / `manual` / `plan` / `review` / `audit`, or a custom mode |
 | `sidecar.completionGate.enabled`  | `true`                   | Hold back "done" until lint and tests pass                                           |

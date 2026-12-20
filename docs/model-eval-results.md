@@ -32,11 +32,11 @@ The agent suite above uses small synthetic tasks. SWE-bench Lite measures real w
 | `qwen3.8:27b`                | 17.7 GB  | **137 (47.2%)**   | 71       | 63%                          | 6           | 45.2%                      | 2.9 min              |
 | `qwen3-coder:30b`            | 18.6 GB  | 97 (33.4%)        | 18       | 36%                          | 4           | 32.4%                      | 2.0 min              |
 | `nemotron-3.5-lightning:30b` | 25.4 GB  | 97 (33.4%)        | 16       | 35%                          | 6           | 32.4%                      | 3.5 min              |
-| `qwen3.5:9b`                 | 6.6 GB   | 96 (33.1%)        | 30       | 37%                          | 1           | 32.8%                      | 3.8 min              |
+| `qwen3.5:9b` (default)       | 6.6 GB   | 96 (33.1%)        | 30       | 37%                          | 1           | 32.8%                      | 3.8 min              |
 | `gemma4:26b-a4b`             | 18.7 GB  | 92 (31.7%)        | 35       | 36%                          | 0           | 31.7%                      | 3.1 min              |
 | `ministral-3:latest`         | 6.0 GB   | 54 (18.6%)        | 14       | 20%                          | 0           | 18.6%                      | 1.7 min              |
 | `nemotron-3.5-bolt:e4b`      | 7.9 GB   | 46 (15.9%)        | 36       | 18%                          | 0           | 15.9%                      | 1.7 min              |
-| `gemma4:e4b` (default)       | 9.6 GB   | 41 (14.1%)        | 22       | 15%                          | 0           | 14.1%                      | 1.5 min              |
+| `gemma4:e4b`                 | 9.6 GB   | 41 (14.1%)        | 22       | 15%                          | 0           | 14.1%                      | 1.5 min              |
 | `bonsai-2:4b`                | 1.6 GB   | 25 (8.6%)         | 133      | 16%                          | 0           | 8.6%                       | 4.0 min              |
 
 **Reading it.**

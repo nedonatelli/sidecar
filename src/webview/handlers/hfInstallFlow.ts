@@ -126,7 +126,7 @@ export async function handleHuggingFaceInstall(
       if (choice !== 'Pull Anyway') {
         state.postMessage({
           command: 'assistantMessage',
-          content: `Model installation cancelled. Try \`ollama pull gemma4:e4b\` from the terminal for the official library version.\n\n`,
+          content: `Model installation cancelled. Try \`ollama pull qwen3.5:9b\` from the terminal for the official library version.\n\n`,
         });
         return { shouldFallThroughToPull: false, pullName: '' };
       }

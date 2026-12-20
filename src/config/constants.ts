@@ -101,8 +101,8 @@ export const LOCAL_MAX_SYSTEM_CHARS = 52_000;
 
 /**
  * Soft cap on the context window SideCar will request from a local model.
- * Set to 128 K to match the native window of the default Ollama model
- * (gemma4:e4b, 128 K). The probed `num_ctx` from Ollama's /api/show is
+ * Set to 128 K, the native window of gemma4:e4b, the default Ollama model
+ * until 0.139.0; the current default, qwen3.5:9b, has a lower per-model cap. The probed `num_ctx` from Ollama's /api/show is
  * clamped to this ceiling so models that advertise an impossibly large
  * context don't allocate a KV cache that OOMs the machine.
  *
@@ -161,6 +161,9 @@ export function fitOutputBudget(cap: number, contextWindow: number, promptTokens
  */
 export const LOCAL_MODEL_CONTEXT_CAPS: ReadonlyArray<{ pattern: RegExp; cap: number }> = [
   { pattern: /^llama3\.2/i, cap: 65_536 },
+  // The default model. Measured on SWE-bench Lite (#248, 2026-12): 64 K needs
+  // 9.3 GB of GPU memory against 11.1 GB at 128 K, and solved about as many tasks.
+  { pattern: /^qwen3\.5:9b/i, cap: 65_536 },
 ];
 
 /** The context ceiling for a local model: its per-model cap, else LOCAL_CONTEXT_CAP. */

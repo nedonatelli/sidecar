@@ -30,7 +30,10 @@ ollama --version
 Pull models from the Ollama registry:
 
 ```bash
-# Recommended general-purpose model
+# The default model
+ollama pull qwen3.5:9b
+
+# For an 8 GB GPU
 ollama pull gemma4:e4b
 
 # Coding-focused, strong tool use
