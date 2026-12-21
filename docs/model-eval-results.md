@@ -47,7 +47,9 @@ The agent suite above uses small synthetic tasks. SWE-bench Lite measures real w
 
 **The leak.** The harness reset a full clone of the upstream repository to the task's base commit. That left later commits reachable through `git log --all`, tags and remote branches. In 17 runs a git command printed the reference fix's added lines before the agent wrote them; one of those (qwen3-coder on pytest-7490) is a false positive. Counting all 17 as failures changes no ranking. The harness fix, which hides every ref past the base commit, merged in [#513](https://github.com/nedonatelli/sidecar/pull/513) ([#507](https://github.com/nedonatelli/sidecar/issues/507)); runs from here on are made with it.
 
-**Not a leaderboard run.** A ranked submission would also need a Linux environment, no network for the agent, and one frozen release. That run is planned separately.
+**A second leak: the network.** The agent's shell could also reach the internet ([#643](https://github.com/nedonatelli/sidecar/issues/643)). Of the models above, only `qwen3.8:27b` used it to look for the fix: in 9 runs it fetched the upstream file or searched GitHub and the Django tracker for the fixing pull request, and 5 of those runs resolved. None overlaps its 6 git-leak runs, so counting all 11 as failures gives 126 (43.4%); the ranking does not change. `qwen3-coder:30b` cloned matplotlib from GitHub once, in a run that did not resolve. The other models' network use was limited to package lookups and the test URLs of the `requests` tasks. From [#643](https://github.com/nedonatelli/sidecar/issues/643) on, the task shell has no network access.
+
+**Not a leaderboard run.** A ranked submission would also need a Linux environment and one frozen release. That run is planned separately.
 
 ## Current local baselines (2026-08-05/06)
 
