@@ -37,6 +37,7 @@ import { getToolDefinitionsForTier, findTool } from '../../src/agent/tools.js';
 import { STABLE_TOOL_ENV, stableOutputTools } from '../../bench/swe/stableToolOutput.js';
 import { isolateShellEnv, prepareScratchDir, pythonRuns } from '../../bench/swe/shellIsolation.js';
 import { ShellRootGuard, shellGuardTools } from '../../bench/swe/shellGuard.js';
+import { blockNetworkEnv, networkGuardTools } from '../../bench/swe/networkBlock.js';
 import { loadHarnessOverrides, applyToSystemPrompt, applyToToolDefinitions } from '../../bench/swe/harnessOverrides.js';
 import { mountWorkspaceRoot } from './workspaceSandbox.js';
 import { parseTasks, sampleTasks } from '../../bench/swe/loader.js';
@@ -177,6 +178,12 @@ const SHELL_GUARD = process.env.SIDECAR_SWE_SHELL_GUARD !== '0';
 // packages. SIDECAR_SWE_ISOLATE_SHELL=0 restores the inherited environment
 // (cells run before 2026-10-29).
 const ISOLATE_SHELL = process.env.SIDECAR_SWE_ISOLATE_SHELL !== '0';
+// #643: the task shell is kept off the internet (bench/swe/networkBlock.ts) --
+// proxies pointed at a closed port, and run_command refuses a network client
+// on an external URL. Without it the agent fetched the upstream fix in 42 of
+// 300 Lite-300 runs. SIDECAR_SWE_NETWORK=1 restores the open shell (cells run
+// before 2026-12-21).
+const NETWORK_BLOCK = process.env.SIDECAR_SWE_NETWORK !== '1';
 // #472: a task with no environment of its own runs in a throwaway venv over the
 // host Python, so a model's pip install stays in that task. SIDECAR_SWE_ISOLATE_HOST=0
 // runs it on the host Python itself (cells before 2026-11-22).
@@ -683,9 +690,12 @@ async function solve(task: SweTask, arm: ArmName): Promise<SwePrediction> {
     taskEnvKind = taskEnv ? 'venv' : hostEnv ? 'isolated-host' : 'none';
     const baseEnv = taskEnv?.env ?? hostEnv ?? undefined;
     scratchDir = ISOLATE_SHELL ? prepareScratchDir(path.join(OUT, 'scratch'), task.instance_id, arm) : null;
-    const shellEnv = scratchDir
+    const isolatedEnv = scratchDir
       ? isolateShellEnv(baseEnv ?? (process.env as Record<string, string>), scratchDir)
       : baseEnv;
+    const shellEnv = NETWORK_BLOCK
+      ? blockNetworkEnv(isolatedEnv ?? (process.env as Record<string, string>))
+      : isolatedEnv;
     if (!taskEnv) {
       envPython = pythonRuns(shellEnv ?? (process.env as Record<string, string>));
       if (!envPython)
@@ -842,7 +852,8 @@ async function solve(task: SweTask, arm: ArmName): Promise<SwePrediction> {
     // Wrappers wrap only offered tools: an extraTool bypasses the catalog gate (#484).
     const findArmTool = offeredToolFinder(toolCatalog, (name) => findTool(name, undefined, armConfig));
     const stableTools = STABLE_OUTPUT ? stableOutputTools(findArmTool) : [];
-    const extraTools = SHELL_GUARD ? shellGuardTools(stableTools, findArmTool, new ShellRootGuard(dir)) : stableTools;
+    const guardedTools = SHELL_GUARD ? shellGuardTools(stableTools, findArmTool, new ShellRootGuard(dir)) : stableTools;
+    const extraTools = NETWORK_BLOCK ? networkGuardTools(guardedTools, findArmTool) : guardedTools;
     const options: AgentOptions = {
       approvalMode: 'autonomous',
       maxIterations: iterationCeiling().maxIterations,
@@ -1195,6 +1206,7 @@ describe('SWE-bench Lite — prediction generation', () => {
         stableToolOutput: STABLE_OUTPUT,
         shellGuard: SHELL_GUARD,
         shellIsolated: ISOLATE_SHELL,
+        networkBlocked: NETWORK_BLOCK,
         testTargets: TEST_TARGETS,
         shellCapture: SHELL_CAPTURE,
         harnessOverrides: HARNESS_OVERRIDES
