@@ -772,6 +772,26 @@ describe('repairDanglingToolUses — orphaned-result pass (the mirror 400)', () 
     expect(blocks.some((b) => b.type === 'tool_result')).toBe(false);
   });
 
+  it('puts the downgraded text after the results that stay, never before them (#642)', () => {
+    const messages = [
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'good', name: 't', input: {} }] },
+      {
+        role: 'user',
+        content: [
+          { type: 'tool_result', tool_use_id: 'orphan', content: 'lost pair' },
+          { type: 'tool_result', tool_use_id: 'good', content: 'ok' },
+          { type: 'text', text: 'next request' },
+        ],
+      },
+    ] as never;
+    const out = repairDanglingToolUses(messages);
+    expect(out[1].content).toEqual([
+      { type: 'tool_result', tool_use_id: 'good', content: 'ok' },
+      { type: 'text', text: '[earlier tool result]\nlost pair' },
+      { type: 'text', text: 'next request' },
+    ]);
+  });
+
   it('keeps results whose tool_use exists; downgrades only the orphan', () => {
     const messages = [
       { role: 'assistant', content: [{ type: 'tool_use', id: 'good', name: 't', input: {} }] },
@@ -864,5 +884,68 @@ describe('output cap and Bedrock ids (#363)', () => {
       void _;
     }
     expect(JSON.parse(mockFetch.mock.calls[0][1].body).max_tokens).toBe(4096);
+  });
+});
+
+// #642: the exact messages a Messages API request carries for a tool exchange.
+const EXCHANGE_642 = [
+  { role: 'user' as const, content: 'fix the bug' },
+  {
+    role: 'assistant' as const,
+    content: [
+      { type: 'text' as const, text: 'Reading both.' },
+      { type: 'tool_use' as const, id: 'c1', name: 'read_file', input: { path: 'a.ts' } },
+      { type: 'tool_use' as const, id: 'c2', name: 'grep', input: { pattern: 'x' } },
+    ],
+  },
+  {
+    role: 'user' as const,
+    content: [
+      { type: 'tool_result' as const, tool_use_id: 'c1', content: 'const a = 1;' },
+      { type: 'tool_result' as const, tool_use_id: 'c2', content: 'No matches', is_error: true },
+    ],
+  },
+  {
+    role: 'assistant' as const,
+    content: [{ type: 'tool_use' as const, id: 'c3', name: 'edit_file', input: { path: 'a.ts' } }],
+  },
+  { role: 'user' as const, content: [{ type: 'tool_result' as const, tool_use_id: 'c3', content: 'Edited a.ts' }] },
+];
+const EXCHANGE_642_WIRE = [
+  { role: 'user', content: 'fix the bug' },
+  {
+    role: 'assistant',
+    content: [
+      { type: 'text', text: 'Reading both.' },
+      { type: 'tool_use', id: 'c1', name: 'read_file', input: { path: 'a.ts' } },
+      { type: 'tool_use', id: 'c2', name: 'grep', input: { pattern: 'x' } },
+    ],
+  },
+  {
+    role: 'user',
+    content: [
+      { type: 'tool_result', tool_use_id: 'c1', content: 'const a = 1;' },
+      { type: 'tool_result', tool_use_id: 'c2', content: 'No matches', is_error: true },
+    ],
+  },
+  { role: 'assistant', content: [{ type: 'tool_use', id: 'c3', name: 'edit_file', input: { path: 'a.ts' } }] },
+  { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'c3', content: 'Edited a.ts' }] },
+];
+/** The request's messages without the prompt-cache marks, which are tested on their own. */
+function withoutCacheMarks(messages: unknown): unknown {
+  return JSON.parse(JSON.stringify(messages, (k, v) => (k === 'cache_control' ? undefined : v)));
+}
+
+describe('AnthropicBackend: tool exchanges (#642)', () => {
+  it('sends a two-turn exchange with parallel calls exactly, error flag included', async () => {
+    mockFetch.mockReset();
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      body: sseBody([sse({ type: 'message_delta', delta: { stop_reason: 'end_turn' } })]),
+    });
+    const backend = new AnthropicBackend('https://api.anthropic.com', 'test-key');
+    for await (const _ of backend.streamChat('claude-sonnet-4-5', 'SYS', EXCHANGE_642)) void _;
+    const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+    expect(withoutCacheMarks(body.messages)).toEqual(EXCHANGE_642_WIRE);
   });
 });

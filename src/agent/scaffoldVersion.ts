@@ -80,6 +80,10 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **8.1.10** (2026-12) — when the pairing repair turns an orphaned tool result
+ *   into text, the text goes after the results that stay, so Anthropic and
+ *   Bedrock no longer refuse the message (#642). PATCH: only histories with an
+ *   orphan beside a valid result change.
  * - **8.1.9** (2026-12) — OpenAI-compatible backends (OpenAI, Groq, Fireworks,
  *   OpenRouter, Gemini, Kickstand) pair tool calls with their results as 8.1.8
  *   does on Ollama, and send an assistant turn with neither text nor tool calls
@@ -710,7 +714,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '8.1.9';
+export const SCAFFOLD_VERSION = '8.1.10';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */

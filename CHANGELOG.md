@@ -15,6 +15,9 @@ All notable changes to the SideCar extension will be documented in this file.
   OpenAI, Groq, Fireworks, OpenRouter, Gemini and Kickstand get the same repair, so a stopped run or
   a summarized history no longer ends the chat with a 400 error. A turn that held only thinking is
   sent as empty text, which the API accepts, instead of an empty message, which it refuses.
+- **Anthropic and Bedrock no longer refuse a repaired history** (#642). When a tool result's call
+  had been summarized away and the result sat before another result, the repair left text ahead of
+  the results, which the API refuses.
 - **With thinking off, Ollama one-shot calls stop at their output limit**
   ([#421](https://github.com/nedonatelli/sidecar/issues/421)). Commit messages, summaries and
   conflict resolutions could run on with no limit. With thinking on they stay unlimited, because
