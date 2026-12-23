@@ -11,8 +11,9 @@ All notable changes to the SideCar extension will be documented in this file.
   example by a stopped run, now gets a placeholder result, and a result whose call was summarized
   away is sent as text. Before, Ollama received the broken pair as if it were real. Anthropic and
   Bedrock already repaired this.
-- **OpenAI-compatible providers no longer refuse a history with a broken tool pair** (#642).
-  OpenAI, Groq, Fireworks, OpenRouter, Gemini and Kickstand get the same repair, so a stopped run or
+- **OpenAI-compatible providers and GitHub Copilot no longer refuse a history with a broken tool
+  pair** (#642). OpenAI, Groq, Fireworks, OpenRouter, Gemini, Kickstand and Copilot get the same
+  repair, so a stopped run or
   a summarized history no longer ends the chat with a 400 error. A turn that held only thinking is
   sent as empty text, which the API accepts, instead of an empty message, which it refuses.
 - **Anthropic and Bedrock no longer refuse a repaired history** (#642). When a tool result's call

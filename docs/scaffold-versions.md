@@ -40,6 +40,15 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 8.1.11 — Copilot pairs tool calls with their results (2026-12)
+
+PATCH: only Copilot requests whose history holds a broken pair change.
+
+- **What changed:** the Copilot backend runs the pairing repair from 8.1.8
+  before converting to `vscode.LanguageModelChatMessage`.
+- **Why:** Copilot forwards to OpenAI- and Anthropic-hosted models, which refuse
+  a call with no result and a result with no call (#642).
+
 ### 8.1.10 — Orphaned tool results keep Anthropic's block order (2026-12)
 
 PATCH: only a message holding an orphaned tool result beside a valid one
