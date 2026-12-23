@@ -4,6 +4,14 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ## [Unreleased]
 
+## [0.139.0] - 2026-12-23
+
+The default local model is now `qwen3.5:9b` with a 64K context window, and you can change SideCar's
+settings by asking, on local models too. Long runs keep going when the context window fills up
+instead of stopping, Muse Glimmer 1.5 works on Ollama, and replies cut off by a dropped connection
+are no longer taken as finished. Edits match more reliably and keep a file's own whitespace and line
+endings, and many smaller fixes cover streaming, providers, git tools, the shell, search and memory.
+
 ### Added
 
 - **The agent can be told how much of its run is left**
@@ -29,9 +37,9 @@ All notable changes to the SideCar extension will be documented in this file.
 ### Changed
 
 - **The default local model is now `qwen3.5:9b`**, with a 64K context window
-  ([#248](https://github.com/nedonatelli/sidecar/issues/248)). On SWE-bench Lite it solved 33.1% of
-  tasks at 128K against 14.1% for `gemma4:e4b`, the previous default; a rerun of the long tasks at
-  64K projects about 31%. It needs about 9.3 GB of GPU memory at 64K. With an 8 GB GPU, set
+  ([#248](https://github.com/nedonatelli/sidecar/issues/248)). In our tests it fixed more than twice
+  as many real bugs as `gemma4:e4b`, the previous default. It needs about 9.3 GB of GPU memory at
+  64K. With an 8 GB GPU, set
   `sidecar.model` to `gemma4:e4b`. If you never changed `sidecar.model`, SideCar now uses
   `qwen3.5:9b` and offers to install it. To give it the full 128K window, set
   `sidecar.ollama.numCtx` to `131072`.
@@ -191,6 +199,10 @@ All notable changes to the SideCar extension will be documented in this file.
   is withdrawn for the rest of the session and the refusal says so. Calling it again ends the
   run. This stop used to live in cycle detection, so runs with cycle detection off (SWE-bench) kept
   calling a spent tool until the 150-iteration cap.
+
+### Stats
+- 11664 total tests (641 test files)
+- 87 built-in tools, 11 skills
 
 ## [0.138.0] - 2026-12-09
 
