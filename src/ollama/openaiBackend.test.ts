@@ -914,6 +914,7 @@ describe('toOpenAIMessages sends image blocks (#421)', () => {
     const { toOpenAIMessages } = await import('./openaiBackend.js');
     const out = toOpenAIMessages(
       [
+        { role: 'assistant', content: [{ type: 'tool_use', id: 'c1', name: 'screenshot_page', input: {} }] },
         {
           role: 'user',
           content: [
@@ -924,7 +925,7 @@ describe('toOpenAIMessages sends image blocks (#421)', () => {
       ],
       '',
     );
-    expect(out).toEqual([
+    expect(out.slice(1)).toEqual([
       { role: 'tool', content: 'done', tool_call_id: 'c1' },
       { role: 'user', content: [{ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,BBBB' } }] },
     ]);
@@ -991,5 +992,97 @@ describe('complete() on reasoning models (#421)', () => {
       finish_reason: 'stop',
     });
     await expect(result).resolves.toBe('');
+  });
+});
+
+// #642: the exact messages an OpenAI-compatible request carries for a tool
+// exchange. OpenAI, Groq, Fireworks, OpenRouter, Gemini and Kickstand all
+// build their messages here.
+describe('toOpenAIMessages: tool exchanges (#642)', () => {
+  it('sends a two-turn exchange with parallel calls exactly', async () => {
+    const { toOpenAIMessages } = await import('./openaiBackend.js');
+    const out = toOpenAIMessages(
+      [
+        { role: 'user', content: 'fix the bug' },
+        {
+          role: 'assistant',
+          content: [
+            { type: 'text', text: 'Reading both.' },
+            { type: 'tool_use', id: 'c1', name: 'read_file', input: { path: 'a.ts' } },
+            { type: 'tool_use', id: 'c2', name: 'grep', input: { pattern: 'x' } },
+          ],
+        },
+        {
+          role: 'user',
+          content: [
+            { type: 'tool_result', tool_use_id: 'c1', content: 'const a = 1;' },
+            { type: 'tool_result', tool_use_id: 'c2', content: 'No matches', is_error: true },
+          ],
+        },
+        { role: 'assistant', content: [{ type: 'tool_use', id: 'c3', name: 'edit_file', input: { path: 'a.ts' } }] },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'c3', content: 'Edited a.ts' }] },
+      ],
+      'SYS',
+    );
+    expect(out).toEqual([
+      { role: 'system', content: 'SYS' },
+      { role: 'user', content: 'fix the bug' },
+      {
+        role: 'assistant',
+        content: 'Reading both.',
+        tool_calls: [
+          { id: 'c1', type: 'function', function: { name: 'read_file', arguments: '{"path":"a.ts"}' } },
+          { id: 'c2', type: 'function', function: { name: 'grep', arguments: '{"pattern":"x"}' } },
+        ],
+      },
+      { role: 'tool', content: 'const a = 1;', tool_call_id: 'c1' },
+      { role: 'tool', content: 'No matches', tool_call_id: 'c2' },
+      {
+        role: 'assistant',
+        content: null,
+        tool_calls: [{ id: 'c3', type: 'function', function: { name: 'edit_file', arguments: '{"path":"a.ts"}' } }],
+      },
+      { role: 'tool', content: 'Edited a.ts', tool_call_id: 'c3' },
+    ]);
+  });
+
+  it('answers a call that has no result, so the API does not refuse the request', async () => {
+    const { toOpenAIMessages } = await import('./openaiBackend.js');
+    const out = toOpenAIMessages(
+      [
+        { role: 'user', content: 'go' },
+        { role: 'assistant', content: [{ type: 'tool_use', id: 'c1', name: 'run_command', input: { command: 'ls' } }] },
+        { role: 'user', content: 'never mind' },
+      ],
+      '',
+    );
+    expect(out.map((m) => m.role)).toEqual(['user', 'assistant', 'tool', 'user']);
+    expect(out[2]).toEqual({
+      role: 'tool',
+      content: '[result unavailable — the call was interrupted before completing]',
+      tool_call_id: 'c1',
+    });
+  });
+
+  it('sends a result whose call is gone as user text, not as a tool message', async () => {
+    const { toOpenAIMessages } = await import('./openaiBackend.js');
+    const out = toOpenAIMessages(
+      [{ role: 'user', content: [{ type: 'tool_result', tool_use_id: 'gone', content: 'x' }] }],
+      '',
+    );
+    expect(out).toEqual([{ role: 'user', content: '[earlier tool result]\nx' }]);
+  });
+
+  it('sends an empty string, not null, for a turn with neither text nor tool calls', async () => {
+    const { toOpenAIMessages } = await import('./openaiBackend.js');
+    const out = toOpenAIMessages(
+      [
+        { role: 'user', content: 'hi' },
+        { role: 'assistant', content: [{ type: 'thinking', thinking: 'hmm' }] },
+        { role: 'user', content: 'well?' },
+      ] as never,
+      '',
+    );
+    expect(out[1]).toEqual({ role: 'assistant', content: '' });
   });
 });

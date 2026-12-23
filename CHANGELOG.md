@@ -11,6 +11,10 @@ All notable changes to the SideCar extension will be documented in this file.
   example by a stopped run, now gets a placeholder result, and a result whose call was summarized
   away is sent as text. Before, Ollama received the broken pair as if it were real. Anthropic and
   Bedrock already repaired this.
+- **OpenAI-compatible providers no longer refuse a history with a broken tool pair** (#642).
+  OpenAI, Groq, Fireworks, OpenRouter, Gemini and Kickstand get the same repair, so a stopped run or
+  a summarized history no longer ends the chat with a 400 error. A turn that held only thinking is
+  sent as empty text, which the API accepts, instead of an empty message, which it refuses.
 - **With thinking off, Ollama one-shot calls stop at their output limit**
   ([#421](https://github.com/nedonatelli/sidecar/issues/421)). Commit messages, summaries and
   conflict resolutions could run on with no limit. With thinking on they stay unlimited, because
