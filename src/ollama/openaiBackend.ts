@@ -1,4 +1,5 @@
 import type { ApiBackend, BackendCapabilities } from './backend.js';
+import { repairDanglingToolUses } from './toolPairing.js';
 import { logger } from '../system/logger.js';
 import type { ChatMessage, ContentBlock, ToolDefinition, StreamEvent } from './types.js';
 import { toFunctionTools } from './streamUtils.js';
@@ -225,8 +226,11 @@ interface OpenAIToolCall {
 // Message format conversion
 // ---------------------------------------------------------------------------
 
-export function toOpenAIMessages(messages: ChatMessage[], systemPrompt: string): OpenAIMessage[] {
+export function toOpenAIMessages(input: ChatMessage[], systemPrompt: string): OpenAIMessage[] {
   const result: OpenAIMessage[] = [];
+  // The API refuses a tool message with no call before it, and a call with no
+  // tool message answering it; pair them first (#642).
+  const messages = repairDanglingToolUses(input);
 
   if (systemPrompt) {
     result.push({ role: 'system', content: systemPrompt });
@@ -294,9 +298,11 @@ export function toOpenAIMessages(messages: ChatMessage[], systemPrompt: string):
         }
       }
 
+      // `null` content is allowed only beside tool_calls; a turn with neither
+      // text nor calls (thinking only) goes as an empty string (#642).
       const assistantMsg: OpenAIMessage = {
         role: 'assistant',
-        content: textParts.join('\n') || null,
+        content: textParts.join('\n') || (toolCalls.length > 0 ? null : ''),
       };
       if (toolCalls.length > 0) {
         assistantMsg.tool_calls = toolCalls;

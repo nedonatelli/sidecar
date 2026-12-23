@@ -80,6 +80,10 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **8.1.9** (2026-12) — OpenAI-compatible backends (OpenAI, Groq, Fireworks,
+ *   OpenRouter, Gemini, Kickstand) pair tool calls with their results as 8.1.8
+ *   does on Ollama, and send an assistant turn with neither text nor tool calls
+ *   as an empty string instead of null (#642). PATCH: Ollama runs are unchanged.
  * - **8.1.8** (2026-12) — on Ollama, a tool call and its result are paired
  *   before the request is sent (#642): an unanswered call gets a placeholder
  *   result and a result whose call is gone is sent as user text. With thinking
@@ -706,7 +710,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '8.1.8';
+export const SCAFFOLD_VERSION = '8.1.9';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */

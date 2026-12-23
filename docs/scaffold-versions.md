@@ -40,6 +40,20 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 8.1.9 — OpenAI-compatible backends pair tool calls with their results (2026-12)
+
+PATCH: Ollama runs are unchanged. On the OpenAI-compatible backends, only
+histories holding a broken pair or an assistant turn with neither text nor tool
+calls change.
+
+- **What changed:** `toOpenAIMessages`, which OpenAI, Groq, Fireworks,
+  OpenRouter, Gemini and Kickstand all use, runs the pairing repair from 8.1.8.
+  An assistant turn with neither text nor tool calls is sent with `content: ""`
+  instead of `null`.
+- **Why:** the Chat Completions API refuses a tool message with no call before
+  it, a call no tool message answers, and `null` content without `tool_calls`
+  (#642).
+
 ### 8.1.8 — Ollama pairs tool calls with their results (2026-12)
 
 PATCH: comparable with 8.1.7 except where a history holds a tool call without
