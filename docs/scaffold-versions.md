@@ -40,6 +40,24 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 8.1.8 — Ollama pairs tool calls with their results (2026-12)
+
+PATCH: comparable with 8.1.7 except where a history holds a tool call without
+its result or a result without its call, and in one-shot calls with
+`sidecar.ollama.disableThinking` on.
+
+- **What changed:** before a request to the native Ollama backend, a tool call
+  with no result in the next message gets a placeholder result, and a tool
+  result whose call is gone is sent as user text (`[earlier tool result]`).
+  The Anthropic and Bedrock backends already did this; the repair now lives in
+  `src/ollama/toolPairing.ts`. With thinking off, one-shot calls (commit
+  messages, summaries, conflict resolution) send `num_predict` set to their
+  output limit.
+- **Why:** an audit of each backend against its provider's API (#642). Ollama
+  rendered a broken pair into the prompt as if it were real. The cap is left
+  off with thinking on, because thinking counts against `num_predict` and a
+  small cap could leave an empty answer (#421).
+
 ### 8.1.7 — Ollama tool results name their tool (2026-12)
 
 PATCH: comparable with 8.1.6 except on Ollama, where a model's chat template

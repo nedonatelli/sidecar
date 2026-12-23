@@ -905,7 +905,7 @@ describe('OllamaBackend', () => {
       ]);
     });
 
-    it('still sends the call ID when the tool call is no longer in the history', async () => {
+    it('sends a result whose call is no longer in the history as text, not as a tool message (#642)', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
         body: ndjsonBody([
@@ -921,8 +921,88 @@ describe('OllamaBackend', () => {
       }
 
       const body = JSON.parse(mockFetch.mock.calls[0][1].body);
-      const toolMsg = body.messages.find((m: { role: string }) => m.role === 'tool');
-      expect(toolMsg).toEqual({ role: 'tool', content: 'x', tool_call_id: 'gone' });
+      expect(body.messages).toEqual([{ role: 'user', content: '[earlier tool result]\nx' }]);
+    });
+
+    it('sends the exact messages for a tool exchange: call, result, then the next request (#642)', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        body: ndjsonBody([
+          { model: 'test', message: { role: 'assistant', content: 'done' }, done: true, done_reason: 'stop' },
+        ]),
+      });
+      const messages: ChatMessage[] = [
+        { role: 'user', content: 'fix the bug' },
+        {
+          role: 'assistant',
+          content: [
+            { type: 'text', text: 'Reading both.' },
+            { type: 'tool_use', id: 'tc1', name: 'read_file', input: { path: 'a.ts' } },
+            { type: 'tool_use', id: 'tc2', name: 'grep', input: { pattern: 'x' } },
+          ],
+        },
+        {
+          role: 'user',
+          content: [
+            { type: 'tool_result', tool_use_id: 'tc1', content: 'const a = 1;' },
+            { type: 'tool_result', tool_use_id: 'tc2', content: 'No matches', is_error: true },
+          ],
+        },
+        { role: 'assistant', content: [{ type: 'tool_use', id: 'tc3', name: 'edit_file', input: { path: 'a.ts' } }] },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tc3', content: 'Edited a.ts' }] },
+      ];
+      for await (const _event of backend.streamChat('test', 'SYS', messages)) {
+        // drain
+      }
+      const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+      expect(body.messages).toEqual([
+        { role: 'system', content: 'SYS' },
+        { role: 'user', content: 'fix the bug' },
+        {
+          role: 'assistant',
+          content: 'Reading both.',
+          tool_calls: [
+            { id: 'tc1', function: { name: 'read_file', arguments: { path: 'a.ts' } } },
+            { id: 'tc2', function: { name: 'grep', arguments: { pattern: 'x' } } },
+          ],
+        },
+        { role: 'tool', content: 'const a = 1;', tool_call_id: 'tc1', tool_name: 'read_file' },
+        { role: 'tool', content: 'No matches', tool_call_id: 'tc2', tool_name: 'grep' },
+        {
+          role: 'assistant',
+          content: '',
+          tool_calls: [{ id: 'tc3', function: { name: 'edit_file', arguments: { path: 'a.ts' } } }],
+        },
+        { role: 'tool', content: 'Edited a.ts', tool_call_id: 'tc3', tool_name: 'edit_file' },
+      ]);
+    });
+
+    it('answers a tool call that has no result before the next message (#642)', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        body: ndjsonBody([
+          { model: 'test', message: { role: 'assistant', content: 'ok' }, done: true, done_reason: 'stop' },
+        ]),
+      });
+      const messages: ChatMessage[] = [
+        { role: 'user', content: 'go' },
+        {
+          role: 'assistant',
+          content: [{ type: 'tool_use', id: 'tc1', name: 'run_command', input: { command: 'ls' } }],
+        },
+        { role: 'user', content: 'never mind, stop' },
+      ];
+      for await (const _event of backend.streamChat('test', '', messages)) {
+        // drain
+      }
+      const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+      expect(body.messages.map((m: { role: string }) => m.role)).toEqual(['user', 'assistant', 'tool', 'user']);
+      expect(body.messages[2]).toEqual({
+        role: 'tool',
+        content: '[result unavailable — the call was interrupted before completing]',
+        tool_call_id: 'tc1',
+        tool_name: 'run_command',
+      });
     });
 
     it('handles malformed JSON lines gracefully (skips them)', async () => {
@@ -1300,6 +1380,14 @@ describe('complete() and completeFIM() request options (#421)', () => {
   it('sends think:false when the user turned thinking off', async () => {
     await withConfig({ ollamaDisableThinking: true });
     expect((await completeBody('qwen3.5:latest', 256)).think).toBe(false);
+  });
+
+  it('caps the output at maxTokens only when thinking is off (#421)', async () => {
+    await withConfig({ ollamaDisableThinking: true });
+    expect((await completeBody('qwen3.5:latest', 512)).options).toMatchObject({ num_predict: 512 });
+    await withConfig({ ollamaDisableThinking: false });
+    const on = await completeBody('qwen3.5:latest', 512);
+    expect((on.options as Record<string, unknown> | undefined)?.num_predict).toBeUndefined();
   });
 
   it('FIM sends the same num_ctx and num_gpu as chat once the window is known', async () => {

@@ -4,6 +4,18 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Ollama gets every tool call paired with its result**
+  ([#642](https://github.com/nedonatelli/sidecar/issues/642)). A call left without a result, for
+  example by a stopped run, now gets a placeholder result, and a result whose call was summarized
+  away is sent as text. Before, Ollama received the broken pair as if it were real. Anthropic and
+  Bedrock already repaired this.
+- **With thinking off, Ollama one-shot calls stop at their output limit**
+  ([#421](https://github.com/nedonatelli/sidecar/issues/421)). Commit messages, summaries and
+  conflict resolutions could run on with no limit. With thinking on they stay unlimited, because
+  the thinking counts against the limit.
+
 ## [0.139.0] - 2026-12-23
 
 The default local model is now `qwen3.5:9b` with a 64K context window, and you can change SideCar's

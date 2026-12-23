@@ -3,6 +3,7 @@ import { logger } from '../system/logger.js';
 import type { ChatMessage, ContentBlock, ToolDefinition, ToolUseContentBlock, StreamEvent } from './types.js';
 import { sidecarFetch } from './sidecarFetch.js';
 import { prunePrompt, formatPruneStats } from './promptPruner.js';
+import { repairDanglingToolUses } from './toolPairing.js';
 import {
   abortableRead,
   toFunctionTools,
@@ -412,8 +413,11 @@ interface OllamaChatChunk {
  *   - Tool results are sent as role:"tool" messages
  *   - Tool calls are in message.tool_calls, not content blocks
  */
-function toOllamaMessages(messages: ChatMessage[], systemPrompt: string): OllamaMessage[] {
+function toOllamaMessages(input: ChatMessage[], systemPrompt: string): OllamaMessage[] {
   const result: OllamaMessage[] = [];
+  // A call without its result, or a result without its call, is rendered into
+  // the prompt as if it were real; pair them first (#642).
+  const messages = repairDanglingToolUses(input);
 
   if (systemPrompt) {
     result.push({ role: 'system', content: systemPrompt });
@@ -933,7 +937,7 @@ export class OllamaBackend implements ApiBackend {
     model: string,
     systemPrompt: string,
     messages: ChatMessage[],
-    _maxTokens: number = 256,
+    maxTokens: number = 256,
     signal?: AbortSignal,
     responseFormat?: ResponseFormat,
   ): Promise<string> {
@@ -951,12 +955,15 @@ export class OllamaBackend implements ApiBackend {
     // repair call) or from the override; no extra probe round-trip here.
     const completeNumCtx = await this.resolveNumCtx(model, completeCfg.ollamaNumCtx, false);
     const completeNumGpu = envNumGpu();
-    // `_maxTokens` is still not sent: on a thinking model num_predict covers the
-    // thinking too, so a 256-token cap can leave no answer (#421).
-    if (completeNumCtx !== null || completeNumGpu !== null) {
+    // `maxTokens` is sent only with thinking off: num_predict covers the
+    // thinking too, so with thinking on a 256-token cap can leave no answer
+    // (#421).
+    const completeNumPredict = completeCfg.ollamaDisableThinking ? maxTokens : null;
+    if (completeNumCtx !== null || completeNumGpu !== null || completeNumPredict !== null) {
       body.options = {
         ...(completeNumCtx !== null ? { num_ctx: completeNumCtx } : {}),
         ...(completeNumGpu !== null ? { num_gpu: completeNumGpu } : {}),
+        ...(completeNumPredict !== null ? { num_predict: completeNumPredict } : {}),
       };
     }
     // The user's thinking switch, which these calls skipped. `think` is a
