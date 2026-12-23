@@ -80,6 +80,11 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **8.1.8** (2026-12) — on Ollama, a tool call and its result are paired
+ *   before the request is sent (#642): an unanswered call gets a placeholder
+ *   result and a result whose call is gone is sent as user text. With thinking
+ *   off, one-shot calls are capped at their output limit (#421). PATCH: only
+ *   histories with a broken pair, and one-shot calls with thinking off, change.
  * - **8.1.7** (2026-12) — on Ollama, each tool result names its tool and the call
  *   it answers, and each tool call keeps its ID. Muse Glimmer 1.5's template
  *   refused tool results without them, so every tool-using turn failed with a 500.
@@ -701,7 +706,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '8.1.7';
+export const SCAFFOLD_VERSION = '8.1.8';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */
