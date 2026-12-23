@@ -40,6 +40,17 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 8.1.10 — Orphaned tool results keep Anthropic's block order (2026-12)
+
+PATCH: only a message holding an orphaned tool result beside a valid one
+changes.
+
+- **What changed:** the pairing repair puts the text it makes from an orphaned
+  result after the results that stay and before any other text. It used to
+  stay in the orphan's place.
+- **Why:** the Messages API, which Anthropic and Bedrock use, refuses a message
+  whose `tool_result` blocks do not come first (#642).
+
 ### 8.1.9 — OpenAI-compatible backends pair tool calls with their results (2026-12)
 
 PATCH: Ollama runs are unchanged. On the OpenAI-compatible backends, only

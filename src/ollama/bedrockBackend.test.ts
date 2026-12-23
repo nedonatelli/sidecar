@@ -379,3 +379,67 @@ describe('BedrockBackend request body (#363)', () => {
     expect(body).toHaveProperty('temperature');
   });
 });
+
+// #642: the exact messages a Messages API request carries for a tool exchange.
+const EXCHANGE_642 = [
+  { role: 'user' as const, content: 'fix the bug' },
+  {
+    role: 'assistant' as const,
+    content: [
+      { type: 'text' as const, text: 'Reading both.' },
+      { type: 'tool_use' as const, id: 'c1', name: 'read_file', input: { path: 'a.ts' } },
+      { type: 'tool_use' as const, id: 'c2', name: 'grep', input: { pattern: 'x' } },
+    ],
+  },
+  {
+    role: 'user' as const,
+    content: [
+      { type: 'tool_result' as const, tool_use_id: 'c1', content: 'const a = 1;' },
+      { type: 'tool_result' as const, tool_use_id: 'c2', content: 'No matches', is_error: true },
+    ],
+  },
+  {
+    role: 'assistant' as const,
+    content: [{ type: 'tool_use' as const, id: 'c3', name: 'edit_file', input: { path: 'a.ts' } }],
+  },
+  { role: 'user' as const, content: [{ type: 'tool_result' as const, tool_use_id: 'c3', content: 'Edited a.ts' }] },
+];
+const EXCHANGE_642_WIRE = [
+  { role: 'user', content: 'fix the bug' },
+  {
+    role: 'assistant',
+    content: [
+      { type: 'text', text: 'Reading both.' },
+      { type: 'tool_use', id: 'c1', name: 'read_file', input: { path: 'a.ts' } },
+      { type: 'tool_use', id: 'c2', name: 'grep', input: { pattern: 'x' } },
+    ],
+  },
+  {
+    role: 'user',
+    content: [
+      { type: 'tool_result', tool_use_id: 'c1', content: 'const a = 1;' },
+      { type: 'tool_result', tool_use_id: 'c2', content: 'No matches', is_error: true },
+    ],
+  },
+  { role: 'assistant', content: [{ type: 'tool_use', id: 'c3', name: 'edit_file', input: { path: 'a.ts' } }] },
+  { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'c3', content: 'Edited a.ts' }] },
+];
+/** The request's messages without the prompt-cache marks, which are tested on their own. */
+function withoutCacheMarks(messages: unknown): unknown {
+  return JSON.parse(JSON.stringify(messages, (k, v) => (k === 'cache_control' ? undefined : v)));
+}
+
+describe('BedrockBackend: tool exchanges (#642)', () => {
+  it('sends a two-turn exchange with parallel calls exactly, error flag included', async () => {
+    let body: Record<string, unknown> = {};
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      body = JSON.parse(String(init.body));
+      return streamResponse([chunkFrame({ type: 'message_stop' })]);
+    });
+    const backend = new BedrockBackend('us-east-1', { credentials: CREDS });
+    for await (const _ of backend.streamChat('us.anthropic.claude-sonnet-4-5-20250929-v1:0', 'SYS', EXCHANGE_642)) {
+      void _;
+    }
+    expect(withoutCacheMarks(body.messages)).toEqual(EXCHANGE_642_WIRE);
+  });
+});

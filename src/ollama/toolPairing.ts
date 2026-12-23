@@ -55,16 +55,22 @@ export function repairDanglingToolUses(messages: ChatMessage[]): ChatMessage[] {
     out ??= messages.slice();
     out[i] = {
       ...msg,
-      content: msg.content.map((b) => {
-        if (b.type !== 'tool_result' || prevIds.has((b as { tool_use_id: string }).tool_use_id)) return b;
-        const inner = (b as { content?: unknown }).content;
-        const text = typeof inner === 'string' ? inner : JSON.stringify(inner ?? '');
-        return {
-          type: 'text' as const,
-          text: `[earlier tool result]
+      // Order: the results that stay, then the downgraded text, then the rest.
+      // Anthropic refuses a message whose tool_result blocks do not come first
+      // (#642), and the old result still reads before the new request.
+      content: [
+        ...msg.content.filter((b) => b.type === 'tool_result' && !orphans.includes(b)),
+        ...orphans.map((b) => {
+          const inner = (b as { content?: unknown }).content;
+          const text = typeof inner === 'string' ? inner : JSON.stringify(inner ?? '');
+          return {
+            type: 'text' as const,
+            text: `[earlier tool result]
 ${text.slice(0, 2000)}`,
-        };
-      }) as ChatMessage['content'],
+          };
+        }),
+        ...msg.content.filter((b) => b.type !== 'tool_result'),
+      ] as ChatMessage['content'],
     };
   }
   // Pass 2 — DANGLING USES (original repair).
