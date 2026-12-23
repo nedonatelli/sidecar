@@ -49,6 +49,13 @@ The agent suite above uses small synthetic tasks. SWE-bench Lite measures real w
 
 **A second leak: the network.** The agent's shell could also reach the internet ([#643](https://github.com/nedonatelli/sidecar/issues/643)). Of the models above, only `qwen3.8:27b` used it to look for the fix: in 9 runs it fetched the upstream file or searched GitHub and the Django tracker for the fixing pull request, and 5 of those runs resolved. None overlaps its 6 git-leak runs, so counting all 11 as failures gives 126 (43.4%); the ranking does not change. `qwen3-coder:30b` cloned matplotlib from GitHub once, in a run that did not resolve. The other models' network use was limited to package lookups and the test URLs of the `requests` tasks. From [#643](https://github.com/nedonatelli/sidecar/issues/643) on, the task shell has no network access.
 
+**Muse Glimmer 1.5 (2026-12).** `muse-glimmer-1.5:30b` (19.2 GB) ran later, on a newer setup, so it is not in the table above: Ollama 0.40.25 instead of 0.40.13, bundle a982a2e7 at scaffold 8.1.7, and the task shell offline. The rest matches: seed 11, the same 290 scored tasks, a 40-minute limit, one task at a time.
+
+- **187 resolved (64.5%)**, with 6 no-patch runs, 66% of submitted patches resolved, and a median 2.9 minutes per task.
+- **Same harness, head to head.** On 50 of these tasks, run on the same Ollama and bundle, Muse resolved 34 and `qwen3.5:9b` resolved 15.
+- **The first run doesn't count.** An earlier Muse run, made before the network block, fetched the upstream fix from GitHub or the Django tracker in 38 runs and reached 206. On the 251 tasks where it did not fetch, the two runs agree (173 and 175), so the gap is the fetched fixes.
+- **Compare with the table loosely.** The Ollama version changed between the two setups, and older results on the same models do not carry over across that upgrade.
+
 **Not a leaderboard run.** A ranked submission would also need a Linux environment and one frozen release. That run is planned separately.
 
 ## Current local baselines (2026-08-05/06)
