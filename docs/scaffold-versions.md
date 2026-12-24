@@ -40,6 +40,21 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 8.1.12 — Absolute paths inside the workspace are read as relative (2026-12)
+
+PATCH: only file-tool calls that were refused with "absolute paths are not
+allowed" change.
+
+- **What changed:** before dispatch, an absolute `path` given to `read_file`,
+  `write_file`, `edit_file`, `delete_file` or `list_directory` that points
+  inside the workspace becomes the relative path it names, with a note in the
+  result. On Windows the Git Bash forms count: `/c/…` is `C:\…` and `/tmp/…` is
+  the temp folder. Every relative-path check still runs on the result, so a path
+  that leaves the workspace through a link is refused as before.
+- **Why:** 226 of nemotron-3.5-lightning's 288 absolute-path refusals in
+  Lite-300 were files inside its own workspace, spelled as `pwd` printed them
+  (#503).
+
 ### 8.1.11 — Copilot pairs tool calls with their results (2026-12)
 
 PATCH: only Copilot requests whose history holds a broken pair change.

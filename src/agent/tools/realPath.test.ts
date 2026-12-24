@@ -3,7 +3,14 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { workspace, Uri } from 'vscode';
-import { realWorkspaceRelative, realPathRefusal, validateFilePath, isProtectedWritePath } from './shared.js';
+import {
+  realWorkspaceRelative,
+  realPathRefusal,
+  validateFilePath,
+  isProtectedWritePath,
+  isSensitiveFile,
+  workspaceRelativeFromAbsolute,
+} from './shared.js';
 import { readFile, writeFile } from './fs.js';
 import { checkGrepPath } from './search.js';
 import { detectIrrecoverable } from '../executor/irrecoverableDetector.js';
@@ -161,5 +168,66 @@ describe('protected and command-running files', () => {
     fs.symlinkSync(path.join(root, '.vscode'), path.join(root, 'vsc'), 'junction');
     expect(realPathRefusal(root, 'vsc/tasks.json', 'write')).toMatch(/another name/);
     expect(realPathRefusal(root, '.vscode/tasks.json', 'write')).toBeNull();
+  });
+});
+
+// #503: nemotron-3.5-lightning sent the workspace's own absolute path, as the
+// shell's `pwd` printed it, and every file tool refused it. It is now read as
+// the relative path, and that relative path still meets every check.
+describe('workspaceRelativeFromAbsolute', () => {
+  it('reads a path inside the root as the relative path, and the root itself not at all', () => {
+    expect(workspaceRelativeFromAbsolute(root, path.join(root, 'src', 'a.ts'))).toBe('src/a.ts');
+    expect(workspaceRelativeFromAbsolute(root, path.join(root, 'src', 'new', 'b.ts'))).toBe('src/new/b.ts');
+    expect(workspaceRelativeFromAbsolute(root, root)).toBeNull();
+  });
+
+  it('leaves a path outside the root, or climbing out of it, to be refused', () => {
+    expect(workspaceRelativeFromAbsolute(root, path.join(outside, 'aws-credentials'))).toBeNull();
+    expect(workspaceRelativeFromAbsolute(root, path.join(root, '..', 'outside', 'x'))).toBeNull();
+    expect(workspaceRelativeFromAbsolute(root, `${root}-sibling${path.sep}a.ts`)).toBeNull();
+    expect(workspaceRelativeFromAbsolute(root, 'src/a.ts')).toBeNull();
+  });
+
+  it('a path through a link out of the root becomes relative and is still refused', () => {
+    const rel = workspaceRelativeFromAbsolute(root, path.join(root, 'linked', 'aws-credentials'));
+    expect(rel).toBe('linked/aws-credentials');
+    expect(realPathRefusal(root, rel!, 'read')).toMatch(/resolves outside the workspace/);
+  });
+
+  it('a credential file inside the root is still refused by name', () => {
+    expect(workspaceRelativeFromAbsolute(root, path.join(root, '.env'))).toBe('.env');
+    expect(isSensitiveFile('.env')).toBe(true);
+  });
+
+  it('a protected path keeps its protection', () => {
+    const rel = workspaceRelativeFromAbsolute(root, path.join(root, '.git', 'config'));
+    expect(rel).toBe('.git/config');
+    expect(isProtectedWritePath(rel!)).not.toBeNull();
+  });
+
+  describe('Windows forms', () => {
+    const winRoot = 'C:\\Users\\me\\repo';
+    const rel = (p: string) => workspaceRelativeFromAbsolute(winRoot, p, 'win32');
+
+    it('reads the Git Bash /c/ form, forward slashes and another letter case as the same path', () => {
+      expect(rel('/c/Users/me/repo/django/db/models.py')).toBe('django/db/models.py');
+      expect(rel('C:/Users/me/repo/django/db/models.py')).toBe('django/db/models.py');
+      expect(rel('c:\\users\\ME\\Repo\\a.py')).toBe('a.py');
+    });
+
+    it('refuses other drives, other folders and POSIX paths that name nothing on Windows', () => {
+      expect(rel('/d/Users/me/repo/a.py')).toBeNull();
+      expect(rel('/c/Users/me/repo2/a.py')).toBeNull();
+      expect(rel('/c/Users/me/repo/../other/a.py')).toBeNull();
+      expect(rel('/home/user/repo/a.py')).toBeNull();
+    });
+
+    it.runIf(process.platform === 'win32')('reads /tmp/ as the temp folder Git for Windows mounts there', () => {
+      const tmpRoot = path.join(os.tmpdir(), 'swe-repo-django_django');
+      expect(workspaceRelativeFromAbsolute(tmpRoot, '/tmp/swe-repo-django_django/django/forms/widgets.py')).toBe(
+        'django/forms/widgets.py',
+      );
+      expect(workspaceRelativeFromAbsolute(tmpRoot, '/tmp/test_fix.py')).toBeNull();
+    });
   });
 });

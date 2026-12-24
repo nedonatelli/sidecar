@@ -103,6 +103,49 @@ describe('executeTool', () => {
     expect(executor.mock.calls[0][0]).toMatchObject({ path: 'src/greeter.ts' });
   });
 
+  // #503: an absolute path inside the workspace, as the shell's `pwd` prints
+  // it, reaches the file tool as the relative path, with a note saying so.
+  describe('absolute paths inside the workspace (#503)', () => {
+    const root = path.resolve(os.tmpdir(), 'ws-503');
+    const fileTool = (name: string) => {
+      const executor = vi.fn().mockResolvedValue('ok');
+      mockedFindTool.mockReturnValue({
+        definition: {
+          name,
+          description: '',
+          input_schema: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] },
+        },
+        executor,
+        requiresApproval: false,
+      });
+      mockConfig({ toolPermissions: { [name]: 'allow' } });
+      return executor;
+    };
+
+    it('reads it as the relative path and says so in the result', async () => {
+      const executor = fileTool('read_file');
+      const result = await executeTool(makeToolUse('read_file', { path: path.join(root, 'django', 'db.py') }), {
+        executorContext: { cwd: root },
+      });
+      expect(executor.mock.calls[0][0]).toMatchObject({ path: 'django/db.py' });
+      expect(result.content).toContain('read as "django/db.py", relative to the workspace root');
+    });
+
+    it('leaves a path outside the workspace for the tool to refuse', async () => {
+      const executor = fileTool('read_file');
+      const outside = path.resolve(os.tmpdir(), 'elsewhere', 'x.py');
+      await executeTool(makeToolUse('read_file', { path: outside }), { executorContext: { cwd: root } });
+      expect(executor.mock.calls[0][0]).toMatchObject({ path: outside });
+    });
+
+    it('applies only to the workspace file tools', async () => {
+      const executor = fileTool('run_tests');
+      const inside = path.join(root, 'tests', 'test_a.py');
+      await executeTool(makeToolUse('run_tests', { path: inside }), { executorContext: { cwd: root } });
+      expect(executor.mock.calls[0][0]).toMatchObject({ path: inside });
+    });
+  });
+
   it('schema-validation errors include the full input schema (lazy-stub recovery)', async () => {
     // Lazy-stubbed tools (MCP, extended built-ins) show an empty schema in
     // the catalog, so on a validation failure the error itself must carry the
