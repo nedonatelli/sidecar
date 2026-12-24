@@ -80,6 +80,13 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **8.2.0** (2026-12) — tool budgets and checks count what happened (#425):
+ *   aliased calls spend the tool they run as, a parallel batch reserves its
+ *   slots so it can't run past a budget, refusals in one batch count once, a
+ *   no-op edit_file doesn't spend an applied edit, refused run_tests and
+ *   write_file calls aren't credited, one built-in reprompt per empty turn, and
+ *   git_push pushes once. MINOR: changes budget accounting in every run that
+ *   uses aliases, parallel calls or no-op edits.
  * - **8.1.11** (2026-12) — the GitHub Copilot backend pairs tool calls with their
  *   results as the others do (#642). PATCH: only histories with a broken pair,
  *   on Copilot, change.
@@ -717,7 +724,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '8.1.11';
+export const SCAFFOLD_VERSION = '8.2.0';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */
