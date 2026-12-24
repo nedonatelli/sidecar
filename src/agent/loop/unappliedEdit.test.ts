@@ -171,4 +171,59 @@ describe('applyUnappliedEditNudge', () => {
     expect(applyUnappliedEditNudge(state, [RUN], JS_FIX, callbacks())).toBe(false);
     expect(state.messages).toHaveLength(1);
   });
+
+  // Agent eval 2026-12-24, ministral-3, no-op-recognition: the model quoted
+  // greeter.ts as it had read it ("already matches the requirement"), ran
+  // get_diagnostics, and was told the file was UNCHANGED and to apply its change.
+  describe('when the printed code is the file as the model read it', () => {
+    const GREETER = "export function greet(name: string): string {\n  return 'Hello, ' + name;\n}\n";
+    const QUOTE =
+      'The `greet` function already matches the requirement:\n```typescript\n' +
+      GREETER +
+      '```\nNo changes are needed.';
+    const DIAG = tu('get_diagnostics', { path: 'src/greeter.ts' });
+
+    function stateAfterRead(content = GREETER) {
+      return stubLoopState({
+        messages: [
+          { role: 'user', content: 'Update the `greet` function in `src/greeter.ts`.' },
+          { role: 'assistant', content: [{ type: 'tool_use', id: 'r1', name: 'read_file', input: {} }] },
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'tool_result',
+                tool_use_id: 'r1',
+                content: `<tool_output tool="read_file">\n${content}</tool_output>`,
+              },
+            ],
+          },
+        ],
+      });
+    }
+
+    it("does not fire, and does not use up the run's one nudge", () => {
+      const state = stateAfterRead();
+      expect(applyUnappliedEditNudge(state, [DIAG], QUOTE, callbacks())).toBe(false);
+      expect(state.unappliedEditNudged).toBe(false);
+      expect(state.messages).toHaveLength(3);
+    });
+
+    it('still fires when the printed code differs from what was read', () => {
+      const state = stateAfterRead('export function greet(name: string): string {\n  return name;\n}\n');
+      expect(applyUnappliedEditNudge(state, [DIAG], QUOTE, callbacks())).toBe(true);
+    });
+
+    it('still fires once a file changed in the run (the read may be stale)', () => {
+      const state = stateAfterRead();
+      state.fileMutations = 1;
+      expect(applyUnappliedEditNudge(state, [DIAG], QUOTE, callbacks())).toBe(true);
+    });
+
+    it('still fires when the read came before the request', () => {
+      const state = stateAfterRead();
+      state.messages.push({ role: 'user', content: 'Now make it return a template literal in src/greeter.ts.' });
+      expect(applyUnappliedEditNudge(state, [DIAG], QUOTE, callbacks())).toBe(true);
+    });
+  });
 });
