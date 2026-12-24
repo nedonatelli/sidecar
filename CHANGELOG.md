@@ -6,6 +6,11 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **File tools accept an absolute path inside the workspace**
+  ([#503](https://github.com/nedonatelli/sidecar/issues/503)). A path like
+  `/c/Users/me/project/src/app.py`, often copied from the shell, was refused with "absolute paths
+  are not allowed" even when it named a file in the workspace. It's now read as `src/app.py`, and
+  the agent is told to send relative paths. A path outside the workspace is still refused.
 - **Ollama gets every tool call paired with its result**
   ([#642](https://github.com/nedonatelli/sidecar/issues/642)). A call left without a result, for
   example by a stopped run, now gets a placeholder result, and a result whose call was summarized

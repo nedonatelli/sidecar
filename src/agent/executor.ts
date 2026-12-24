@@ -32,6 +32,7 @@ import {
   coerceParamTypes,
   stripEchoedCarriageReturns,
   repairPathArgument,
+  relativizeWorkspacePath,
 } from './executor/paramRemap.js';
 import { resolveToolNameAlias } from './executor/toolNameAlias.js';
 import { isExampleReplay, buildExampleReplayError } from './executor/exampleReplayGuard.js';
@@ -40,7 +41,7 @@ import { isGenericClarification, CANNED_CLARIFICATION } from './executor/generic
 import { handleReviewModeTool, computePendingOverlay, REVIEW_OVERLAY_TOOLS } from './executor/reviewModeHandler.js';
 import { getActivePolicy, mergePermLevel } from './policy/policyLoader.js';
 import { previewEditFile, readCurrentText } from './tools/fs.js';
-import { resolveRootUri } from './tools/shared.js';
+import { resolveRoot, resolveRootUri, workspaceRelativeFromAbsolute } from './tools/shared.js';
 import { fileToolName, failed, type ToolOutcome } from './tools/toolOutcome.js';
 import { delegatedMcpToolName } from './tools/mcpDelegate.js';
 import { describeGitPush, describeShellGitPush } from './tools/git.js';
@@ -268,6 +269,18 @@ async function runTool(toolUse: ToolUseContentBlock, opts: ExecuteToolOptions): 
     logger?.info(`Tool ${toolUse.name}: ${pathRepair.notes.join('; ')}`);
     toolUse.input = pathRepair.input;
     remap.notes.push(...pathRepair.notes);
+  }
+  // An absolute path inside the workspace, often the form the shell's `pwd`
+  // printed, is read as the relative path it names; every relative-path check
+  // still runs on the result (#503).
+  const absPath = relativizeWorkspacePath(toolUse.name, toolUse.input, (p) => {
+    const root = resolveRoot(executorContext);
+    return root ? workspaceRelativeFromAbsolute(root, p) : null;
+  });
+  if (absPath.notes.length > 0) {
+    logger?.info(`Tool ${toolUse.name}: ${absPath.notes.join('; ')}`);
+    toolUse.input = absPath.input;
+    remap.notes.push(...absPath.notes);
   }
   if (toolUse.name === 'edit_file' || toolUse.name === 'write_file') {
     const cr = stripEchoedCarriageReturns(toolUse.input);

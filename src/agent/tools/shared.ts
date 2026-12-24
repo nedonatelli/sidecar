@@ -1,6 +1,7 @@
 import { workspace, Uri } from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
+import * as os from 'os';
 import type { ToolDefinition } from '../../ollama/types.js';
 import type { SideCarConfig } from '../../config/settings.js';
 // `import type` only — the actual runtime.ts module imports getRoot from
@@ -334,6 +335,54 @@ export function validateFilePath(filePath: string): string | null {
     return `":" is not allowed in a file path: ${filePath.slice(0, 80)}`;
   }
   return null; // valid
+}
+
+/**
+ * The workspace-relative form of an absolute path that points inside `root`,
+ * or null (#503). nemotron-3.5-lightning got 288 "absolute paths are not
+ * allowed" refusals in Lite-300, 226 of them for files inside the task's own
+ * workspace, spelled the way the shell's `pwd` prints it (`/tmp/swe-repo-…`,
+ * `/c/Users/…`). On Windows those Git Bash forms are read as the paths they
+ * name: `/c/…` is `C:\…`, and `/tmp/…` is the user's temp folder, where Git
+ * for Windows mounts it.
+ *
+ * Only lexical: the result is a relative path the model could have written
+ * itself, and it goes through every check a relative path does
+ * (validateFilePath, the protected and credential lists, and the real-path
+ * containment that refuses a path leaving the root through a link). A path
+ * that leads out of the root, or is the root itself, stays absolute and is
+ * refused as before.
+ */
+export function workspaceRelativeFromAbsolute(
+  root: string,
+  filePath: string,
+  platform: NodeJS.Platform = process.platform,
+): string | null {
+  if (!root || typeof filePath !== 'string') return null;
+  const p = platform === 'win32' ? path.win32 : path.posix;
+  const candidates: string[] = [];
+  if (platform === 'win32') {
+    const drive = /^\/([a-zA-Z])(?:\/(.*))?$/.exec(filePath);
+    const tmp = /^\/tmp(?:\/(.*))?$/.exec(filePath);
+    if (drive) candidates.push(`${drive[1].toUpperCase()}:\\${drive[2] ?? ''}`);
+    else if (tmp) {
+      candidates.push(p.join(os.tmpdir(), tmp[1] ?? ''));
+      candidates.push(p.join(realpathOrSelf(os.tmpdir()), tmp[1] ?? ''));
+    } else if (/^[a-zA-Z]:[\\/]/.test(filePath)) candidates.push(filePath);
+  } else if (filePath.startsWith('/')) {
+    candidates.push(filePath);
+  }
+  if (candidates.length === 0) return null;
+  const roots = [...new Set([p.resolve(root), p.resolve(realpathOrSelf(root))])];
+  for (const candidate of candidates) {
+    for (const r of roots) {
+      // win32's relative() compares case-insensitively, as the file system does.
+      const rel = p.relative(r, p.resolve(candidate));
+      if (rel === '' || rel === '..' || rel.startsWith(`..${p.sep}`) || p.isAbsolute(rel)) continue;
+      return rel.split(p.sep).join('/');
+    }
+  }
+  return null;
 }
 
 /**

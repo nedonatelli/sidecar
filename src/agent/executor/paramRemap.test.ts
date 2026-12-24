@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { remapParamSynonyms, coerceParamTypes, stripEchoedCarriageReturns, repairPathArgument } from './paramRemap.js';
+import {
+  remapParamSynonyms,
+  coerceParamTypes,
+  stripEchoedCarriageReturns,
+  repairPathArgument,
+  relativizeWorkspacePath,
+  WORKSPACE_PATH_TOOLS,
+} from './paramRemap.js';
 import { shellTools } from '../tools/shell.js';
 import { gitTools } from '../tools/git.js';
 import { databaseTools } from '../tools/database.js';
@@ -450,5 +457,36 @@ describe('repairPathArgument: arguments written into path (#509)', () => {
     const r = repairPathArgument(input, READ);
     expect(r.input).toBe(input);
     expect(r.notes).toEqual([]);
+  });
+});
+
+describe('relativizeWorkspacePath (#503)', () => {
+  const toRelative = (p: string) => (p.startsWith('/ws/') ? p.slice(4) : null);
+
+  it('rewrites a path the resolver accepts, keeps the other keys, and notes it', () => {
+    const out = relativizeWorkspacePath('edit_file', { path: '/ws/a/b.py', search: 'x', replace: 'y' }, toRelative);
+    expect(out.input).toEqual({ path: 'a/b.py', search: 'x', replace: 'y' });
+    expect(out.notes).toEqual([
+      `'path' was absolute — read as "a/b.py", relative to the workspace root; send relative paths`,
+    ]);
+  });
+
+  it('leaves the input alone when the resolver refuses, for another tool, or without a string path', () => {
+    const outside = { path: '/etc/passwd' };
+    expect(relativizeWorkspacePath('read_file', outside, toRelative)).toEqual({ input: outside, notes: [] });
+    const other = { path: '/ws/a.py' };
+    expect(relativizeWorkspacePath('grep', other, toRelative)).toEqual({ input: other, notes: [] });
+    const noPath = { file: '/ws/a.py' };
+    expect(relativizeWorkspacePath('read_file', noPath, toRelative)).toEqual({ input: noPath, notes: [] });
+  });
+
+  it('covers the five workspace file tools', () => {
+    expect([...WORKSPACE_PATH_TOOLS].sort()).toEqual([
+      'delete_file',
+      'edit_file',
+      'list_directory',
+      'read_file',
+      'write_file',
+    ]);
   });
 });

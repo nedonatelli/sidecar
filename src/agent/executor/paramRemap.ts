@@ -279,3 +279,41 @@ export function repairPathArgument(input: unknown, schema: ToolInputSchema | und
   ];
   return { input: out, notes };
 }
+
+/**
+ * File tools whose `path` is a workspace path: an absolute path inside the
+ * workspace is read as the relative one (#503). In Lite-300 these four took
+ * every in-workspace "absolute paths are not allowed" refusal.
+ */
+export const WORKSPACE_PATH_TOOLS: ReadonlySet<string> = new Set([
+  'read_file',
+  'write_file',
+  'edit_file',
+  'delete_file',
+  'list_directory',
+]);
+
+/**
+ * Rewrite an absolute `path` that points inside the workspace as the relative
+ * path it names (#503). `toRelative` decides containment (see
+ * workspaceRelativeFromAbsolute) and returns null for anything else, which is
+ * left for validateFilePath to refuse as before.
+ */
+export function relativizeWorkspacePath(
+  toolName: string,
+  input: unknown,
+  toRelative: (filePath: string) => string | null,
+): ParamRemapOutcome {
+  const obj = input as Record<string, unknown>;
+  if (!WORKSPACE_PATH_TOOLS.has(toolName) || !obj || typeof obj !== 'object' || Array.isArray(obj)) {
+    return { input: obj, notes: [] };
+  }
+  const raw = obj.path;
+  if (typeof raw !== 'string') return { input: obj, notes: [] };
+  const rel = toRelative(raw.trim());
+  if (rel === null) return { input: obj, notes: [] };
+  return {
+    input: { ...obj, path: rel },
+    notes: [`'path' was absolute — read as "${rel}", relative to the workspace root; send relative paths`],
+  };
+}
