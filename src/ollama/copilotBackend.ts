@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { repairDanglingToolUses } from './toolPairing.js';
 import type { ApiBackend } from './backend.js';
 import type { ChatMessage, StreamEvent, ToolDefinition } from './types.js';
 import { logger } from '../system/logger.js';
@@ -60,8 +61,11 @@ export function _resetCopilotSubstitutionWarnings(): void {
   warnedSubstitutions.clear();
 }
 
-function convertMessages(systemPrompt: string, messages: ChatMessage[]): vscode.LanguageModelChatMessage[] {
+function convertMessages(systemPrompt: string, input: ChatMessage[]): vscode.LanguageModelChatMessage[] {
   const out: vscode.LanguageModelChatMessage[] = [];
+  // Copilot forwards to OpenAI- and Anthropic-hosted models, which refuse a
+  // call with no result and a result with no call; pair them first (#642).
+  const messages = repairDanglingToolUses(input);
 
   if (systemPrompt.trim().length > 0) {
     out.push(vscode.LanguageModelChatMessage.User(`[System Instructions]\n${systemPrompt}`));

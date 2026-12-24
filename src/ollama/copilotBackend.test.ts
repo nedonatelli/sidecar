@@ -159,6 +159,7 @@ describe('CopilotBackend.streamChat', () => {
     vi.mocked(vscode.lm.selectChatModels).mockResolvedValue([model] as never);
 
     const messages: ChatMessage[] = [
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'call-42', name: 'read_file', input: { path: 'a' } }] },
       {
         role: 'user',
         content: [{ type: 'tool_result', tool_use_id: 'call-42', content: 'file content here' }],
@@ -171,7 +172,7 @@ describe('CopilotBackend.streamChat', () => {
     }
 
     const lmMsgs = (sendRequest.mock.calls[0] as unknown[])[0] as vscode.LanguageModelChatMessage[];
-    const userMsg = lmMsgs[0]; // no system prompt, so first is the user
+    const userMsg = lmMsgs[1]; // no system prompt: the call, then its result
     expect(Array.isArray(userMsg.content)).toBe(true);
     const resultPart = (userMsg.content as unknown[])[0];
     expect(resultPart).toBeInstanceOf(vscode.LanguageModelToolResultPart);
@@ -347,5 +348,61 @@ describe('resolveCopilotModel (#230)', () => {
   it('returns null when Copilot offers no models at all', async () => {
     const none = vi.fn(async () => []) as unknown as typeof vscode.lm.selectChatModels;
     expect(await resolveCopilotModel('gpt-4o', none)).toBeNull();
+  });
+});
+
+// #642: the exact messages a Copilot request carries for a tool exchange.
+describe('CopilotBackend: tool exchanges (#642)', () => {
+  async function sent(messages: ChatMessage[]): Promise<Array<{ role: number; content: unknown }>> {
+    const sendRequest = vi.fn().mockResolvedValue({ stream: fakeStream([]) });
+    vi.mocked(vscode.lm.selectChatModels).mockResolvedValue([makeModel({ sendRequest })] as never);
+    for await (const _ of new CopilotBackend().streamChat('x', '', messages)) void _;
+    return (sendRequest.mock.calls[0] as unknown[])[0] as Array<{ role: number; content: unknown }>;
+  }
+
+  it('sends a two-turn exchange with parallel calls exactly', async () => {
+    const out = await sent([
+      { role: 'user', content: 'fix the bug' },
+      {
+        role: 'assistant',
+        content: [
+          { type: 'text', text: 'Reading both.' },
+          { type: 'tool_use', id: 'c1', name: 'read_file', input: { path: 'a.ts' } },
+          { type: 'tool_use', id: 'c2', name: 'grep', input: { pattern: 'x' } },
+        ],
+      },
+      {
+        role: 'user',
+        content: [
+          { type: 'tool_result', tool_use_id: 'c1', content: 'const a = 1;' },
+          { type: 'tool_result', tool_use_id: 'c2', content: 'No matches', is_error: true },
+        ],
+      },
+    ]);
+    expect(out.map((m) => m.role)).toEqual([1, 2, 1]);
+    expect(out[1].content).toEqual([
+      new vscode.LanguageModelTextPart('Reading both.'),
+      new vscode.LanguageModelToolCallPart('c1', 'read_file', { path: 'a.ts' }),
+      new vscode.LanguageModelToolCallPart('c2', 'grep', { pattern: 'x' }),
+    ]);
+    expect(out[2].content).toEqual([
+      new vscode.LanguageModelToolResultPart('c1', [new vscode.LanguageModelTextPart('const a = 1;')]),
+      new vscode.LanguageModelToolResultPart('c2', [new vscode.LanguageModelTextPart('No matches')]),
+    ]);
+  });
+
+  it('answers a call that has no result, and sends a result whose call is gone as text', async () => {
+    const out = await sent([
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'gone', content: 'x' }] },
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'c1', name: 'run_command', input: { command: 'ls' } }] },
+      { role: 'user', content: 'never mind' },
+    ]);
+    expect(out[0].content).toEqual([new vscode.LanguageModelTextPart('[earlier tool result]\nx')]);
+    expect(out[2].content).toEqual([
+      new vscode.LanguageModelToolResultPart('c1', [
+        new vscode.LanguageModelTextPart('[result unavailable — the call was interrupted before completing]'),
+      ]),
+    ]);
+    expect(out[3].content).toBe('never mind');
   });
 });
