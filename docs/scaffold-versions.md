@@ -40,6 +40,27 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 8.2.0 — Tool budgets and checks count what happened (2026-12)
+
+MINOR: budget accounting changes in any run that calls a tool by an alias,
+makes parallel calls, or sends a no-op edit.
+
+- **What changed:**
+  - `bash`, `shell` and the other `run_command` aliases spend `run_command`'s
+    budget, and `str_replace` spends `edit_file`'s.
+  - A call that passes the budget check holds a slot until it finishes, so a
+    parallel batch can't run past the budget. Refusals in one batch count once.
+  - An `edit_file` that changed nothing doesn't spend the applied-edit budget.
+  - A refused `run_tests` throws, so the gate doesn't credit it; pytest node ids
+    are accepted. A refused `write_file` doesn't count as a rewrite.
+  - Only one built-in hook reprompts on an empty turn.
+  - The enforce-edit lock matches exact paths; compression's `run_command`
+    exemption applies per result; the keep-best ratchet reads aliased writes;
+    commitGuard ignores text inside `-m`; `git_push` pushes once and throws when
+    branch protection blocks it.
+- **Why:** each budget and gate read the call as the model spelled it or before
+  the batch ran, so counts were wrong in both directions (#425).
+
 ### 8.1.11 — Copilot pairs tool calls with their results (2026-12)
 
 PATCH: only Copilot requests whose history holds a broken pair change.
