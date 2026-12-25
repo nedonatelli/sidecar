@@ -4,6 +4,16 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Choose how much the model thinks**
+  ([#655](https://github.com/nedonatelli/sidecar/issues/655)). The 💭 switch in the chat header is
+  now a picker with the levels the current model accepts, from off or low up to its highest, and
+  the new `sidecar.thinking.effort` setting holds the choice. It works on Ollama, OpenAI-compatible
+  providers, Anthropic and Bedrock. SideCar sends a level only where the model accepts it, and
+  `default` leaves each model at its own default, as before. An Ollama model that can't turn
+  thinking off now gets its lowest level when you choose off.
+
 ### Fixed
 
 - **File tools accept an absolute path inside the workspace**

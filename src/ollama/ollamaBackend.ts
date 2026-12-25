@@ -1,5 +1,11 @@
 import type { ApiBackend, ResponseFormat } from './backend.js';
 import { logger } from '../system/logger.js';
+import {
+  effectiveThinkingEffort,
+  readOllamaThinkingValues,
+  resolveOllamaThink,
+  type ThinkingEffort,
+} from './thinkingEffort.js';
 import type { ChatMessage, ContentBlock, ToolDefinition, ToolUseContentBlock, StreamEvent } from './types.js';
 import { sidecarFetch } from './sidecarFetch.js';
 import { prunePrompt, formatPruneStats } from './promptPruner.js';
@@ -89,6 +95,12 @@ const toolCapabilityCache = new Map<string, boolean>();
  * baked into the GGUF. null = /api/show didn't report a value.
  */
 const numCtxCache = new Map<string, number | null>();
+/**
+ * The `think` values each model accepts, per host and model, from the same
+ * `/api/show` payloads that fill numCtxCache (#655). null = the payload had no
+ * `thinking.values` (an older Ollama, or a model that can't think).
+ */
+const thinkingValuesCache = new Map<string, (string | boolean)[] | null>();
 /**
  * Pull a context window out of an `/api/show` payload. Prefers the runtime
  * `num_ctx` (which reflects Modelfile overrides) over the native GGUF
@@ -191,6 +203,7 @@ async function ensureNumCtxProbed(baseUrl: string, model: string): Promise<void>
         }
         const data = (await response.json()) as { parameters?: string; model_info?: Record<string, unknown> };
         numCtxCache.set(key, readNumCtx(data));
+        thinkingValuesCache.set(key, readOllamaThinkingValues(data));
         numCtxProbeFailedAt.delete(key);
       } catch {
         // Unreachable Ollama, timeout, malformed payload: fall back to the
@@ -208,8 +221,21 @@ async function ensureNumCtxProbed(baseUrl: string, model: string): Promise<void>
 /** Test seam: drop probe state so a case can exercise the cold path. */
 export function __resetNumCtxProbesForTests(): void {
   numCtxCache.clear();
+  thinkingValuesCache.clear();
   numCtxProbes.clear();
   numCtxProbeFailedAt.clear();
+}
+
+/**
+ * The `think` values a model accepts (#655), from the `/api/show` probe that
+ * also finds the context window (probed here if it hasn't run). Null when
+ * Ollama doesn't report them or can't be reached.
+ */
+export async function getOllamaThinkingValues(baseUrl: string, model: string): Promise<(string | boolean)[] | null> {
+  const root = ollamaApiRoot(baseUrl);
+  const key = hostModelKey(root, model);
+  if (!thinkingValuesCache.has(key)) await ensureNumCtxProbed(root, model);
+  return thinkingValuesCache.get(key) ?? null;
 }
 
 /** Return the cached context length for a model on the last host used, or null if not yet probed. */
@@ -284,6 +310,7 @@ export async function probeModelToolSupport(baseUrl: string, model: string): Pro
     // Prefer the runtime num_ctx (reflects Modelfile overrides); fall back to
     // the native GGUF context_length for stock pulls.
     numCtxCache.set(key, readNumCtx(data));
+    thinkingValuesCache.set(key, readOllamaThinkingValues(data));
 
     return hasTools;
   } catch {
@@ -313,6 +340,7 @@ export async function deleteOllamaModel(baseUrl: string, model: string): Promise
   const key = hostModelKey(baseUrl, model);
   toolCapabilityCache.delete(key);
   numCtxCache.delete(key);
+  thinkingValuesCache.delete(key);
   numCtxProbes.delete(key);
   numCtxProbeFailedAt.delete(key);
   toolSupportFailures.delete(model);
@@ -556,6 +584,12 @@ export class OllamaBackend implements ApiBackend {
     return `${this.baseUrl}/api/chat`;
   }
 
+  /** The `think` value for this request (#655); undefined sends none. */
+  private async resolveThink(model: string, effort: ThinkingEffort): Promise<boolean | string | undefined> {
+    if (effort === 'default') return undefined;
+    return resolveOllamaThink(effort, await getOllamaThinkingValues(this.baseUrl, model), model);
+  }
+
   async *streamChat(
     model: string,
     systemPrompt: string,
@@ -568,11 +602,13 @@ export class OllamaBackend implements ApiBackend {
       agentSeed,
       ollamaNumCtx,
       ollamaDisableThinking,
+      thinkingEffort,
       promptPruningEnabled,
       promptPruningMaxToolResultTokens,
       maxOutputTokens = AGENT_MAX_OUTPUT_TOKENS,
     } = getConfig();
     const numCtx = await this.resolveNumCtx(model, ollamaNumCtx);
+    const think = await this.resolveThink(model, effectiveThinkingEffort({ thinkingEffort, ollamaDisableThinking }));
     // Neutralize presence/frequency penalties. Some models ship aggressive
     // penalty defaults in their Ollama Modelfile (e.g. qwen3.5's `presence_penalty
     // 1.5`), which sabotage structured tool-call generation: the XML tool format
@@ -645,7 +681,8 @@ export class OllamaBackend implements ApiBackend {
       // header switch). `think` is a TOP-LEVEL /api/chat field -- Ollama
       // ignores option keys it doesn't recognise, so `options.think` never
       // turned anything off (#469).
-      ...(ollamaDisableThinking ? { think: false } : {}),
+      // #655: or a thinking level, sent only when the model lists it.
+      ...(think !== undefined ? { think } : {}),
       // Keep the model warm between requests — every request refreshes the
       // TTL, so an active session never pays the 10-60s cold-reload penalty
       // (Ollama's default unload is only 5 min idle). BOUNDED, never -1:
@@ -958,7 +995,8 @@ export class OllamaBackend implements ApiBackend {
     // `maxTokens` is sent only with thinking off: num_predict covers the
     // thinking too, so with thinking on a 256-token cap can leave no answer
     // (#421).
-    const completeNumPredict = completeCfg.ollamaDisableThinking ? maxTokens : null;
+    const completeThink = await this.resolveThink(model, effectiveThinkingEffort(completeCfg));
+    const completeNumPredict = completeThink === false ? maxTokens : null;
     if (completeNumCtx !== null || completeNumGpu !== null || completeNumPredict !== null) {
       body.options = {
         ...(completeNumCtx !== null ? { num_ctx: completeNumCtx } : {}),
@@ -968,7 +1006,7 @@ export class OllamaBackend implements ApiBackend {
     }
     // The user's thinking switch, which these calls skipped. `think` is a
     // top-level /api/chat field, not a model option.
-    if (completeCfg.ollamaDisableThinking) body.think = false;
+    if (completeThink !== undefined) body.think = completeThink;
     // V3: Ollama enforces structured output via the `format` field — 'json'
     // for any valid JSON, or a JSON-schema object to constrain the shape.
     if (responseFormat !== undefined) {

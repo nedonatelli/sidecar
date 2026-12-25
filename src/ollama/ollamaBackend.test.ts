@@ -1288,25 +1288,46 @@ describe('runtime tool failure tracking', () => {
 });
 
 describe('thinking mode', () => {
-  /** Run one streamChat and return the request body we sent to Ollama. */
-  async function capturedBody(model: string, config: Record<string, unknown>): Promise<Record<string, unknown>> {
+  beforeEach(() => {
+    mockFetch.mockReset();
+    __resetNumCtxProbesForTests();
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  /**
+   * Run one streamChat and return the request body sent to /api/chat. The
+   * model's `/api/show` payload (its `thinking.values`) answers any probe.
+   */
+  async function capturedBody(
+    model: string,
+    config: Record<string, unknown>,
+    show: Record<string, unknown> = { thinking: { values: [false, true], default: true } },
+  ): Promise<Record<string, unknown>> {
     const settings = await import('../config/settings.js');
     vi.spyOn(settings, 'getConfig').mockReturnValue({
       agentTemperature: 0,
       agentSeed: null,
       ollamaNumCtx: 0,
       ollamaDisableThinking: false,
+      thinkingEffort: 'default',
       ...config,
     } as never);
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      body: ndjsonBody([{ model, message: { role: 'assistant', content: 'x' }, done: true, done_reason: 'stop' }]),
-    });
+    mockFetch.mockImplementation(async (url: string) =>
+      String(url).endsWith('/api/show')
+        ? { ok: true, json: async () => show }
+        : {
+            ok: true,
+            body: ndjsonBody([
+              { model, message: { role: 'assistant', content: 'x' }, done: true, done_reason: 'stop' },
+            ]),
+          },
+    );
     const b = new OllamaBackend('http://localhost:11434');
     for await (const _ of b.streamChat(model, '', [{ role: 'user', content: 'hi' }])) {
       // drain
     }
-    return JSON.parse(mockFetch.mock.calls.at(-1)![1].body as string) as Record<string, unknown>;
+    const chat = mockFetch.mock.calls.filter((c) => String(c[0]).endsWith('/api/chat')).at(-1)!;
+    return JSON.parse(chat[1].body as string) as Record<string, unknown>;
   }
 
   // Includes qwen3:8b and glm-4.7-flash: they were on a per-model suppression
@@ -1322,6 +1343,11 @@ describe('thinking mode', () => {
     }
   });
 
+  it('the default level probes nothing: the request is the one sent before #655', async () => {
+    await capturedBody('qwen3.5:latest', {});
+    expect(mockFetch.mock.calls.some((c) => String(c[0]).endsWith('/api/show'))).toBe(false);
+  });
+
   it('sends think:false at the TOP LEVEL, never inside options, when the user opts out (#469)', async () => {
     // Ollama reads `think` beside model/messages/options and ignores option
     // keys it doesn't recognise, so `options.think` never turned thinking off.
@@ -1330,6 +1356,46 @@ describe('thinking mode', () => {
       expect({ model, think: body.think }).toEqual({ model, think: false });
       expect({ model, optThink: 'think' in (body.options as object) }).toEqual({ model, optThink: false });
     }
+  });
+
+  it('still sends think:false when Ollama does not report the levels (the behavior before #655)', async () => {
+    expect((await capturedBody('old:1b', { ollamaDisableThinking: true }, {})).think).toBe(false);
+  });
+
+  // #655: thinking levels, sent only where the model lists them.
+  const MUSE15 = { thinking: { values: ['low', 'medium', 'high', 'xhigh'], default: 'xhigh' } };
+
+  it('sends a level the model lists', async () => {
+    expect((await capturedBody('muse-glimmer-1.5:30b', { thinkingEffort: 'medium' }, MUSE15)).think).toBe('medium');
+  });
+
+  it('sends nothing for a level the model does not list (Ollama would silently run its default)', async () => {
+    const body = await capturedBody('muse-glimmer-1.5:30b', { thinkingEffort: 'max' }, MUSE15);
+    expect('think' in body).toBe(false);
+    const onOff = await capturedBody('qwen3.5:9b', { thinkingEffort: 'high' });
+    expect('think' in onOff).toBe(false);
+  });
+
+  it('off on a model that cannot stop thinking sends its lowest level, not false', async () => {
+    expect((await capturedBody('muse-glimmer-1.5:30b', { thinkingEffort: 'off' }, MUSE15)).think).toBe('low');
+    expect((await capturedBody('muse-glimmer-1.5:30b', { ollamaDisableThinking: true }, MUSE15)).think).toBe('low');
+  });
+
+  it('a level set in thinking.effort wins over the older on/off setting', async () => {
+    const body = await capturedBody(
+      'muse-glimmer-1.5:30b',
+      { thinkingEffort: 'high', ollamaDisableThinking: true },
+      MUSE15,
+    );
+    expect(body.think).toBe('high');
+  });
+
+  it('probes /api/show once per model, then uses what it learned', async () => {
+    await capturedBody('muse-glimmer-1.5:30b', { thinkingEffort: 'medium' }, MUSE15);
+    // A second request to the same model (the config spy is still in place).
+    const b = new OllamaBackend('http://localhost:11434');
+    for await (const _ of b.streamChat('muse-glimmer-1.5:30b', '', [{ role: 'user', content: 'hi' }])) void _;
+    expect(mockFetch.mock.calls.filter((c) => String(c[0]).endsWith('/api/show'))).toHaveLength(1);
   });
 });
 
@@ -1366,9 +1432,15 @@ describe('complete() and completeFIM() request options (#421)', () => {
   }
 
   async function completeBody(model: string, maxTokens: number): Promise<Record<string, unknown>> {
-    mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ message: { content: 'ok' } }) });
+    // With thinking off, the model's /api/show is read for its levels (#655).
+    mockFetch.mockImplementation(async (url: string) =>
+      String(url).endsWith('/api/show')
+        ? { ok: true, json: async () => ({ thinking: { values: [false, true], default: true } }) }
+        : { ok: true, json: async () => ({ message: { content: 'ok' } }) },
+    );
     await new OllamaBackend('http://localhost:11434').complete(model, '', [{ role: 'user', content: 'hi' }], maxTokens);
-    return JSON.parse(mockFetch.mock.calls.at(-1)![1].body as string);
+    const chat = mockFetch.mock.calls.filter((c) => String(c[0]).endsWith('/api/chat')).at(-1)!;
+    return JSON.parse(chat[1].body as string);
   }
 
   it('sends no think field while thinking is left on, whatever the model', async () => {

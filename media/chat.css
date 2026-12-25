@@ -2367,24 +2367,37 @@ body {
   background: var(--vscode-toolbar-hoverBackground);
 }
 
-/* Thinking switch: a toggle, styled like VS Code's own option toggles
-   (search's regex / match-case buttons). Off is the plain header button with
-   the icon dimmed -- on the icon, not the button, so the tooltip stays solid. */
-#thinking-btn[aria-pressed='true'] {
-  background: var(--vscode-inputOption-activeBackground, rgba(0, 127, 212, 0.4));
-  border-color: var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder, #007acc));
-  color: var(--vscode-inputOption-activeForeground, var(--vscode-editor-foreground));
+/* Thinking picker (#655): the 💭 icon and a compact level dropdown, sized
+   like the header buttons and colored like VS Code's own dropdowns. */
+#thinking-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  position: relative;
+  min-height: 32px;
 }
 
-#thinking-btn[aria-pressed='false'] .thinking-icon {
-  opacity: 0.5;
-  filter: grayscale(1);
+#thinking-picker.hidden {
+  display: none;
 }
 
-/* The tooltip is longer than the others. Centred, it ran off the left edge of a
-   240px panel; anchored to the button's left edge and wrapped, it fits from
-   240px up, since the switch never sits closer than ~200px to the right edge. */
-#thinking-btn[data-tooltip]::after {
+#thinking-level {
+  background: var(--vscode-dropdown-background);
+  color: var(--vscode-dropdown-foreground);
+  border: 1px solid var(--vscode-dropdown-border, transparent);
+  border-radius: 2px;
+  font-size: 12px;
+  padding: 2px 2px;
+  max-width: 96px;
+}
+
+#thinking-level:focus {
+  outline: 1px solid var(--vscode-focusBorder);
+}
+
+/* The tooltip is longer than the others: anchored to the picker's left edge
+   and wrapped, so it doesn't run off the left of a narrow panel. */
+#thinking-picker[data-tooltip]::after {
   left: 0;
   transform: none;
   width: 160px;

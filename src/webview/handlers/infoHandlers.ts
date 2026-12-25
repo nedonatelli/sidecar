@@ -11,7 +11,8 @@
 import { window, workspace } from 'vscode';
 import type { ChatState } from '../chatState.js';
 import { getConfig, updateSettingWhereSet } from '../../config/settings.js';
-import { buildThinkingStateMessage } from '../chatViewLifecycle.js';
+import { currentThinkingState } from '../chatViewLifecycle.js';
+import { parseThinkingEffort } from '../../ollama/thinkingEffort.js';
 import { generateInsightReport } from '../../agent/insightReport.js';
 import { generateUsageReport } from '../../agent/usageReport.js';
 import { generateContextReport } from '../../agent/contextReport.js';
@@ -308,19 +309,19 @@ export async function handleToggleVerbose(state: ChatState): Promise<void> {
 }
 
 /**
- * The chat header's Thinking switch. On = thinking on = `ollama.disableThinking`
- * false. The setting's change event re-syncs the switch in every window, and
- * the backend reads the setting per request, so the next turn uses it.
+ * The chat header's Thinking picker (#655): writes `thinking.effort`, and
+ * turns the older `ollama.disableThinking` off so it can't override the
+ * choice. The settings' change events re-sync the picker in every window.
  */
-export async function handleSetThinking(state: ChatState, enabled: boolean): Promise<void> {
+export async function handleSetThinkingLevel(state: ChatState, level: string): Promise<void> {
   try {
-    await updateSettingWhereSet('ollama.disableThinking', !enabled);
+    await updateSettingWhereSet('thinking.effort', parseThinkingEffort(level));
+    if (getConfig().ollamaDisableThinking) await updateSettingWhereSet('ollama.disableThinking', false);
   } catch (err) {
-    // No change event will come, so put the switch back where the setting is.
-    state.postMessage(buildThinkingStateMessage(getConfig()));
+    state.postMessage(await currentThinkingState(getConfig()));
     state.postMessage({
       command: 'error',
-      content: `Could not change the thinking setting: ${err instanceof Error ? err.message : String(err)}`,
+      content: `Could not change the thinking level: ${err instanceof Error ? err.message : String(err)}`,
     });
   }
 }

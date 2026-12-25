@@ -9,6 +9,13 @@ import { openAiApiRoot, contextLengthFromModelsList } from '../config/settings/b
 import { RateLimitStore } from './rateLimitState.js';
 import { parseOpenAIRateLimitHeaders } from './rateLimitHeaders.js';
 import { sidecarFetch } from './sidecarFetch.js';
+import {
+  EFFORT_REJECTED,
+  effectiveThinkingEffort,
+  effortRefusedFor,
+  recordEffortRefused,
+  resolveReasoningEffort,
+} from './thinkingEffort.js';
 import { prunePrompt, formatPruneStats } from './promptPruner.js';
 import { charsToTokens, estimateTokensFromText, estimateRequestTokens } from '../config/tokenEstimation.js';
 import { OllamaBackend } from './ollamaBackend.js';
@@ -417,10 +424,18 @@ export class OpenAIBackend implements ApiBackend {
       // numbers instead of heuristic estimates.
       stream_options: { include_usage: true },
       ...(tools && tools.length > 0 && supportsTemperature(model) ? { temperature: cfg.agentTemperature } : {}),
-      // Without it, gpt-6-sol/luna reject the tools (see needsReasoningNoneForTools).
-      ...(functionTools && needsReasoningNoneForTools(model) ? { reasoning_effort: 'none' } : {}),
       ...this.extraBodyFields(),
     };
+    // Without `none`, gpt-6-sol/luna reject the tools (see
+    // needsReasoningNoneForTools), so that wins over the thinking level.
+    // Otherwise the level (#655), unless this server refused it before.
+    const reasoningEffort =
+      functionTools && needsReasoningNoneForTools(model)
+        ? 'none'
+        : effortRefusedFor(this.baseUrl, model)
+          ? undefined
+          : resolveReasoningEffort(effectiveThinkingEffort({ thinkingEffort: cfg.thinkingEffort }), model);
+    if (reasoningEffort !== undefined) body.reasoning_effort = reasoningEffort;
 
     if (functionTools) {
       body.tools = functionTools;
@@ -454,6 +469,21 @@ export class OpenAIBackend implements ApiBackend {
       if (response.status === 400 && !isOfficialOpenAI(this.baseUrl) && OUTPUT_CAP_REJECTED.test(errorText)) {
         logger.info(`[SideCar] ${model}: server rejected max output ${outputCap}; retrying without a cap`);
         delete body[maxTokensKey(model)];
+        response = await send();
+        if (!response.ok) errorText = await response.text().catch(() => '');
+      }
+      // A server or model that takes no reasoning_effort (#655): once more
+      // without it, and none to this model from now on. The forced `none`
+      // for gpt-6-sol/luna is not dropped: without it the tools fail.
+      if (
+        !response.ok &&
+        response.status === 400 &&
+        body.reasoning_effort !== undefined &&
+        !(functionTools && needsReasoningNoneForTools(model)) &&
+        EFFORT_REJECTED.test(errorText)
+      ) {
+        recordEffortRefused(this.baseUrl, model, 'reasoning_effort');
+        delete body.reasoning_effort;
         response = await send();
         if (!response.ok) errorText = await response.text().catch(() => '');
       }

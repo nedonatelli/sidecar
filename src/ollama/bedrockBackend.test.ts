@@ -3,6 +3,7 @@ import { BedrockBackend, bedrockRuntimeOrigin, bedrockControlOrigin, bedrockErro
 import type { ChatMessage } from './types.js';
 import { workspace } from 'vscode';
 import { invalidateConfigCache } from '../config/settings.js';
+import { __resetEffortRefusedForTests } from './thinkingEffort.js';
 
 const CREDS = { accessKeyId: 'AKID', secretAccessKey: 'secret' };
 
@@ -164,6 +165,51 @@ describe('BedrockBackend', () => {
     }
     expect(events).toContainEqual({ type: 'text', text: 'Hello' });
     expect(events.some((e) => e.type === 'usage')).toBe(true);
+  });
+
+  // #655: the thinking level, as output_config.effort, like Anthropic.
+  describe('thinking level (#655)', () => {
+    beforeEach(() => __resetEffortRefusedForTests());
+    afterEach(() => invalidateConfigCache());
+
+    const ok = () =>
+      streamResponse([
+        chunkFrame({ type: 'message_start', message: { usage: { input_tokens: 3, output_tokens: 0 } } }),
+        chunkFrame({ type: 'message_stop' }),
+      ]);
+    async function bodiesFor(level: string, responses: Response[]): Promise<Record<string, unknown>[]> {
+      vi.stubEnv('SIDECAR_THINKING_EFFORT', level);
+      invalidateConfigCache();
+      const bodies: Record<string, unknown>[] = [];
+      vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+        bodies.push(JSON.parse(init.body as string));
+        return responses.shift()!;
+      });
+      const backend = new BedrockBackend('us-east-1', { credentials: CREDS });
+      for await (const _ of backend.streamChat('us.anthropic.claude-opus-5-5', 'sys', messages)) void _;
+      return bodies;
+    }
+
+    it('sends nothing at the default level', async () => {
+      expect((await bodiesFor('default', [ok()]))[0]).not.toHaveProperty('output_config');
+    });
+
+    it('sends the level as output_config.effort', async () => {
+      expect((await bodiesFor('medium', [ok()]))[0].output_config).toEqual({ effort: 'medium' });
+    });
+
+    it('a model that refuses effort gets the request again without it', async () => {
+      const refused = new Response(
+        '{"message":"Malformed input request: extraneous key [output_config] is not permitted"}',
+        {
+          status: 400,
+        },
+      );
+      const bodies = await bodiesFor('high', [refused, ok()]);
+      expect(bodies).toHaveLength(2);
+      expect(bodies[0].output_config).toEqual({ effort: 'high' });
+      expect(bodies[1]).not.toHaveProperty('output_config');
+    });
   });
 });
 

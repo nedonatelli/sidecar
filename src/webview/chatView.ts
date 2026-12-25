@@ -34,7 +34,7 @@ import {
   buildUiSettingsMessage,
   buildAgentModeMessage,
   buildActiveFileMessage,
-  buildThinkingStateMessage,
+  currentThinkingState,
   UI_CONFIG_KEYS,
   THINKING_CONFIG_KEYS,
 } from './chatViewLifecycle.js';
@@ -238,9 +238,9 @@ export class ChatViewProvider implements WebviewViewProvider {
     this.pushThinkingState();
   }
 
-  /** The header's Thinking switch: shown for Ollama, set from `ollama.disableThinking`. */
+  /** The header's Thinking picker: the backend's (on Ollama, the model's) levels and the one in force. */
   private pushThinkingState(): void {
-    this.postMessage(buildThinkingStateMessage(getConfig()));
+    void currentThinkingState(getConfig()).then((msg) => this.postMessage(msg));
   }
 
   public clearChat(): void {

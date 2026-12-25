@@ -13,6 +13,13 @@ import { translateAnthropicStream } from './anthropicStreamTranslate.js';
 import { signRequest, canonicalizePath, type AwsCredentials, canonicalizeQuery } from './awsSigV4.js';
 import { resolveAwsCredentials } from './awsCredentials.js';
 import { streamBedrockChunks } from './awsEventStream.js';
+import {
+  EFFORT_REJECTED,
+  effectiveThinkingEffort,
+  effortRefusedFor,
+  recordEffortRefused,
+  resolveAnthropicEffort,
+} from './thinkingEffort.js';
 
 /**
  * AWS Bedrock backend for Claude models. Bedrock accepts the **native Anthropic
@@ -194,17 +201,36 @@ export class BedrockBackend implements ApiBackend {
     if (pruned.systemPrompt) body.system = pruned.systemPrompt;
     const cleanTools = this.cleanTools(tools);
     if (cleanTools) body.tools = cleanTools;
+    // #655: the thinking level as `output_config.effort`, as on Anthropic.
+    const effort = effortRefusedFor(this.region, model)
+      ? undefined
+      : resolveAnthropicEffort(effectiveThinkingEffort({ thinkingEffort: cfg.thinkingEffort }), model);
+    if (effort !== undefined) body.output_config = { effort };
 
-    const bodyStr = JSON.stringify(body);
-    const response = await this.authedFetch(
-      `/model/${model}/invoke-with-response-stream`,
-      bodyStr,
-      signal,
-      charsToTokens(bodyStr.length) + maxOutputTokens,
-    );
+    const send = () => {
+      const bodyStr = JSON.stringify(body);
+      return this.authedFetch(
+        `/model/${model}/invoke-with-response-stream`,
+        bodyStr,
+        signal,
+        charsToTokens(bodyStr.length) + maxOutputTokens,
+      );
+    };
+    let response = await send();
+    // A model that takes no effort: once more without it, and none from now on.
+    let readError: string | undefined;
+    if (!response.ok && response.status === 400 && body.output_config !== undefined) {
+      readError = await response.text().catch(() => '');
+      if (EFFORT_REJECTED.test(readError)) {
+        recordEffortRefused(this.region, model, 'effort');
+        delete body.output_config;
+        response = await send();
+        readError = undefined;
+      }
+    }
 
     if (!response.ok) {
-      const errorText = await response.text().catch(() => '');
+      const errorText = readError ?? (await response.text().catch(() => ''));
       throw new Error(bedrockErrorMessage(response.status, response.statusText, errorText, model, this.region));
     }
     if (!response.body) throw new Error('Bedrock returned an empty response body');

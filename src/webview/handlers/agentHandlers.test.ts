@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { handleResume, handleCompactContext, handleGenerateDoc, handleGenerateTests } from './agentHandlers.js';
 import {
   handleMcpStatus,
@@ -6,9 +6,10 @@ import {
   handleSearchMemories,
   handleGetSkillsForMenu,
   handleToggleVerbose,
-  handleSetThinking,
+  handleSetThinkingLevel,
 } from './infoHandlers.js';
 import { window, workspace, ConfigurationTarget } from 'vscode';
+import { invalidateConfigCache } from '../../config/settings.js';
 
 // Mock dependent modules so agentHandlers can call them without real LLM/filesystem
 const { mockGenerateDocumentation } = vi.hoisted(() => ({
@@ -1170,43 +1171,56 @@ describe('handleToggleVerbose', () => {
   });
 });
 
-describe('handleSetThinking (header Thinking switch)', () => {
+describe('handleSetThinkingLevel (header Thinking picker, #655)', () => {
   let update: ReturnType<typeof vi.fn>;
   let inspected: Record<string, unknown> | undefined;
+  let values: Record<string, unknown>;
   beforeEach(() => {
     update = vi.fn().mockResolvedValue(undefined);
     inspected = undefined;
+    values = {};
+    invalidateConfigCache();
     vi.spyOn(workspace, 'getConfiguration').mockReturnValue({
-      get: (_key: string, def?: unknown) => def,
+      get: (key: string, def?: unknown) => (key in values ? values[key] : def),
       update,
       has: () => false,
       inspect: () => inspected,
     } as unknown as ReturnType<typeof workspace.getConfiguration>);
   });
+  afterEach(() => vi.unstubAllGlobals());
 
-  it('switch on writes disableThinking false; switch off writes true', async () => {
-    await handleSetThinking({ postMessage: vi.fn() } as never, true);
-    expect(update).toHaveBeenLastCalledWith('ollama.disableThinking', false, ConfigurationTarget.Global);
-    await handleSetThinking({ postMessage: vi.fn() } as never, false);
-    expect(update).toHaveBeenLastCalledWith('ollama.disableThinking', true, ConfigurationTarget.Global);
+  it('writes the chosen level to thinking.effort', async () => {
+    await handleSetThinkingLevel({ postMessage: vi.fn() } as never, 'medium');
+    expect(update).toHaveBeenLastCalledWith('thinking.effort', 'medium', ConfigurationTarget.Global);
+  });
+
+  it('writes default for a value it does not know', async () => {
+    await handleSetThinkingLevel({ postMessage: vi.fn() } as never, 'turbo');
+    expect(update).toHaveBeenLastCalledWith('thinking.effort', 'default', ConfigurationTarget.Global);
+  });
+
+  it('turns the older on/off setting off, so it cannot override the pick', async () => {
+    values = { 'ollama.disableThinking': true };
+    await handleSetThinkingLevel({ postMessage: vi.fn() } as never, 'high');
+    expect(update).toHaveBeenCalledWith('thinking.effort', 'high', ConfigurationTarget.Global);
+    expect(update).toHaveBeenCalledWith('ollama.disableThinking', false, ConfigurationTarget.Global);
   });
 
   it('writes the scope that already holds the value, like /verbose (#419)', async () => {
-    inspected = { workspaceValue: true };
-    await handleSetThinking({ postMessage: vi.fn() } as never, true);
-    expect(update).toHaveBeenCalledWith('ollama.disableThinking', false, ConfigurationTarget.Workspace);
-    inspected = { workspaceFolderValue: true };
-    await handleSetThinking({ postMessage: vi.fn() } as never, true);
-    expect(update).toHaveBeenLastCalledWith('ollama.disableThinking', false, ConfigurationTarget.WorkspaceFolder);
+    inspected = { workspaceValue: 'low' };
+    await handleSetThinkingLevel({ postMessage: vi.fn() } as never, 'high');
+    expect(update).toHaveBeenCalledWith('thinking.effort', 'high', ConfigurationTarget.Workspace);
   });
 
-  it('a failed write sends the switch back to the stored state and reports it', async () => {
+  it('a failed write sends the picker back to the stored state and reports it', async () => {
+    // No Ollama to ask for the model's levels.
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
     update.mockRejectedValueOnce(new Error('read-only settings'));
     const state = { postMessage: vi.fn() };
-    await handleSetThinking(state as never, false);
+    await handleSetThinkingLevel(state as never, 'off');
     const sent = state.postMessage.mock.calls.map((c: unknown[]) => c[0] as { command: string });
     expect(sent.map((m) => m.command)).toEqual(['thinkingState', 'error']);
-    expect(sent[0]).toMatchObject({ thinkingEnabled: true });
+    expect(sent[0]).toMatchObject({ thinkingLevel: 'default' });
   });
 });
 

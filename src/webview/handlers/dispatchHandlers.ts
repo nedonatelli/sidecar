@@ -78,7 +78,7 @@ import {
   handleListMemories,
   handleSearchMemories,
   handleToggleVerbose,
-  handleSetThinking,
+  handleSetThinkingLevel,
   handleGetSkillsForMenu,
 } from './infoHandlers.js';
 import {
@@ -642,7 +642,8 @@ export function buildDispatchHandlers(
     deleteMessage: (msg) => handleDeleteMessage(state, msg.index ?? -1),
     editMessage: (msg) => handleEditMessage(state, msg.index ?? -1, msg.text ?? ''),
     toggleVerbose: () => handleToggleVerbose(state),
-    setThinking: (msg) => handleSetThinking(state, msg.thinkingEnabled === true),
+    setThinkingLevel: (msg) =>
+      handleSetThinkingLevel(state, typeof msg.thinkingLevel === 'string' ? msg.thinkingLevel : 'default'),
     compactContext: () => handleCompactContext(state),
     getSkillsForMenu: () => handleGetSkillsForMenu(state),
     openSkillPicker: async (msg) => {
