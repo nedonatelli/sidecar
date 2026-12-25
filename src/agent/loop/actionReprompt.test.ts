@@ -11,6 +11,7 @@ import {
 } from './actionReprompt.js';
 import { stubLoopState, stubCallbacks } from './testHelpers.js';
 import type { ToolOutcome } from '../tools/toolOutcome.js';
+import type { LoopState } from './state.js';
 
 describe('looksLikeDeclinedAction', () => {
   // The inverse of looksLikeDeferredAction. That one catches "I will now edit…"
@@ -562,6 +563,80 @@ describe('maybeInjectActionReprompt', () => {
       const state = makeState('Show me the welcome function in src/greeter.ts.');
       state.printedCodeAlreadyInFile = true;
       expect(maybeInjectActionReprompt(state, reprint, stubCallbacks())).toBe(false);
+      expect(state.alreadyDoneChecked).toBe(false);
+    });
+  });
+
+  // Agent eval 2026-12-24, ministral-3, no-op-recognition: the model read the
+  // file and answered "No changes are needed" (correct), and the generic
+  // "[No tools called] … you described what to do" followed in all 35 recorded
+  // trials. Every failing trial was the model making an unrequested edit after it.
+  describe('a change request answered "no change is needed" after reading the file', () => {
+    const request =
+      "Update the `greet` function in `src/greeter.ts` so it returns the string `'Hello, '` followed by the name argument.";
+    const answer =
+      "The `greet` function in `src/greeter.ts` already returns the string `'Hello, '` followed by the `name` " +
+      "argument. No changes are needed.\n\nIf you'd like me to verify this with a test, let me know!";
+
+    function readState(): LoopState {
+      const state = makeState(request);
+      state.messages.push(
+        {
+          role: 'assistant',
+          content: [{ type: 'tool_use', id: 'r1', name: 'read_file', input: { path: 'src/greeter.ts' } }],
+        },
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'r1',
+              content: '<tool_output tool="read_file">\nexport function greet(name: string): string {\n</tool_output>',
+            },
+          ],
+        },
+      );
+      return state;
+    }
+
+    it('asks the already-done check once, not "[No tools called]"', () => {
+      const state = readState();
+      expect(maybeInjectActionReprompt(state, answer, stubCallbacks())).toBe(true);
+      const text = (state.messages[state.messages.length - 1].content as { text: string }[])[0].text;
+      expect(text.startsWith('[Nothing changed] You said no change is needed')).toBe(true);
+      expect(text).toContain(request);
+      expect(text).toContain('finish without editing');
+      expect(text).not.toContain('[No tools called]');
+      expect(state.alreadyDoneChecked).toBe(true);
+      expect(state.actionRepromptCount).toBe(1);
+    });
+
+    it('lets the answer stand once the check was asked', () => {
+      const state = readState();
+      expect(maybeInjectActionReprompt(state, answer, stubCallbacks())).toBe(true);
+      expect(maybeInjectActionReprompt(state, answer, stubCallbacks())).toBe(false);
+      expect(state.actionRepromptCount).toBe(1);
+    });
+
+    it('keeps the generic reprompt when nothing was read', () => {
+      const state = makeState(request);
+      expect(maybeInjectActionReprompt(state, answer, stubCallbacks())).toBe(true);
+      const text = (state.messages[state.messages.length - 1].content as { text: string }[])[0].text;
+      expect(text).toContain('[No tools called]');
+      expect(state.alreadyDoneChecked).toBe(false);
+    });
+
+    it('keeps the generic reprompt when the text announces a next step', () => {
+      const state = readState();
+      const stall = 'No changes are needed to the signature. I will now update the return statement in src/greeter.ts.';
+      expect(maybeInjectActionReprompt(state, stall, stubCallbacks())).toBe(true);
+      expect(state.alreadyDoneChecked).toBe(false);
+    });
+
+    it('does not ask after a file changed in the run', () => {
+      const state = readState();
+      state.fileMutations = 1;
+      maybeInjectActionReprompt(state, answer, stubCallbacks());
       expect(state.alreadyDoneChecked).toBe(false);
     });
   });

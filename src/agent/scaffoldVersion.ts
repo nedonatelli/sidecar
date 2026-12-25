@@ -80,6 +80,11 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **8.1.13** (2026-12) — a text-only turn that says no change is needed,
+ *   after reading and with nothing changed, gets the already-done check
+ *   instead of "[No tools called]"; the unapplied-edit hint skips code that is
+ *   the file as read (#653). PATCH: only runs where the model declines a
+ *   change request, or quotes unchanged code, change.
  * - **8.1.12** (2026-12) — an absolute path inside the workspace, given to
  *   read_file, write_file, edit_file, delete_file or list_directory, is read
  *   as the relative path it names, Git Bash forms included (#503). PATCH: only
@@ -721,7 +726,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '8.1.12';
+export const SCAFFOLD_VERSION = '8.1.13';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */

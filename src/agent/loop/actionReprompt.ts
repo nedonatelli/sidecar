@@ -494,42 +494,69 @@ export function maybeInjectActionReprompt(state: LoopState, fullText: string, ca
   // JSDoc, and the run ended). Ask once, naming the request: make the change, or
   // cite the lines that already satisfy it. Not "the code was NOT saved": it is,
   // and "no change needed" can be the right answer (no-op-recognition).
-  if (state.printedCodeAlreadyInFile) {
+  //
+  // A model that read the file and SAID no change is needed, without printing
+  // the code, gets the same check. The generic "[No tools called] … you
+  // described what to do" was false for it: it had called read_file, and
+  // described nothing to do. In no-op-recognition on ministral-3 that nudge
+  // followed a correct "No changes are needed" in all 35 recorded trials, and
+  // the 6 that failed were the model talking itself into an edit after it.
+  const declined =
+    !state.printedCodeAlreadyInFile &&
+    looksLikeDeclinedAction(fullText) &&
+    !looksLikeIntentStall(fullText) &&
+    answeredFromReadsSinceUserMessage(state.messages, requestText);
+  if (state.printedCodeAlreadyInFile || declined) {
     // A shell command the tree check couldn't cover may have made the change;
     // then "nothing changed" isn't known, and the check stays silent.
     const changed =
       state.fileMutations > 0 ||
       state.shellRanUnchecked === true ||
       changeLandedSinceUserMessage(state.messages, state.toolOutcomes, requestText);
-    if (!changed && !state.alreadyDoneChecked && isMutationRequest(userText)) {
-      state.alreadyDoneChecked = true;
-      state.actionRepromptCount++;
-      state.logger?.info(
-        `Action-request reprompt fired (#${state.actionRepromptCount}/${maxActionReprompts}, already-done check): ` +
-          'printed code is already in the file and nothing changed since a change request',
-      );
-      callbacks.onText('\n\n⚙️ Nothing was changed — checking whether the request is already met...\n');
-      const request = userText.length > 300 ? `${userText.slice(0, 300)}…` : userText;
-      const target = extractTargetPath(state.fileReferenceText ?? userText);
-      injectNudge(
-        state,
-        'action-already-done',
-        [
-          {
-            type: 'text' as const,
-            text:
-              `[Nothing changed] The code you printed is what ${target ?? 'the file'} already contains, and no ` +
-              `file has been changed since the request. The request was: "${request}". If the file does not do ` +
-              'that yet, make the change now with a tool call (edit_file). If it already does, quote the existing ' +
-              'lines that satisfy each part of the request, and finish without editing.',
-          },
-        ],
-        target ? [target] : undefined,
-      );
-      return true;
+    if (!changed && isMutationRequest(userText)) {
+      if (!state.alreadyDoneChecked) {
+        state.alreadyDoneChecked = true;
+        state.actionRepromptCount++;
+        state.logger?.info(
+          `Action-request reprompt fired (#${state.actionRepromptCount}/${maxActionReprompts}, already-done check): ` +
+            (declined
+              ? 'the model said no change is needed and nothing changed since a change request'
+              : 'printed code is already in the file and nothing changed since a change request'),
+        );
+        callbacks.onText('\n\n⚙️ Nothing was changed — checking whether the request is already met...\n');
+        const request = userText.length > 300 ? `${userText.slice(0, 300)}…` : userText;
+        const target = extractTargetPath(state.fileReferenceText ?? userText);
+        const opening = declined
+          ? 'You said no change is needed'
+          : `The code you printed is what ${target ?? 'the file'} already contains`;
+        injectNudge(
+          state,
+          'action-already-done',
+          [
+            {
+              type: 'text' as const,
+              text:
+                `[Nothing changed] ${opening}, and no file has been changed since the request. The request was: ` +
+                `"${request}". If the file does not do that yet, make the change now with a tool call ` +
+                '(edit_file). If it already does, quote the existing lines that satisfy each part of the request, ' +
+                'and finish without editing.',
+            },
+          ],
+          target ? [target] : undefined,
+        );
+        return true;
+      }
+      // The check was asked and answered: the model stands by it. Asking
+      // again, or telling it to "use tools", is what pushes a correct
+      // no-change answer into an unrequested edit.
+      state.logger?.info('Action-request reprompt suppressed: the already-done check was already answered');
+      return false;
     }
-    state.logger?.info('Action-request reprompt suppressed: the printed code is already in the file');
-    return false;
+    if (state.printedCodeAlreadyInFile) {
+      state.logger?.info('Action-request reprompt suppressed: the printed code is already in the file');
+      return false;
+    }
+    // Declined after a change landed: the usual escapes below decide.
   }
 
   // Intent-aware escapes — keyed on run state, not request phrasing. Text that

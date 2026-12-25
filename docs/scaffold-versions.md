@@ -40,6 +40,22 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 8.1.13 — A "no change needed" answer is checked, not told to use tools (2026-12)
+
+PATCH: only runs where the model declines a change request, or quotes code
+the file already holds, change.
+
+- **What changed:** a text-only turn that says no change is needed, after the
+  model read files and with nothing changed since a change request, gets the
+  already-done check (make the change, or quote the lines that already do it)
+  instead of "[No tools called] … you described what to do". Once: the answer
+  after it stands. The unapplied-edit hint is skipped when every code block it
+  would flag is already in a file the model read since the request and nothing
+  has changed.
+- **Why:** in `no-op-recognition` on ministral-3 the generic reprompt followed
+  a correct "No changes are needed" in all 35 recorded trials, and the 6 that
+  failed were the model making an unrequested edit after a nudge (#653).
+
 ### 8.1.12 — Absolute paths inside the workspace are read as relative (2026-12)
 
 PATCH: only file-tool calls that were refused with "absolute paths are not
