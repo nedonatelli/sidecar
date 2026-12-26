@@ -16,6 +16,12 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **Asking for a change that's already made no longer gets your code changed anyway**
+  ([#653](https://github.com/nedonatelli/sidecar/issues/653)). When the agent read the file and
+  answered that no change was needed, it was told it had failed to use tools, and some models then
+  made an edit nobody asked for. It's now asked once to confirm, by quoting the lines that already
+  do what you asked, and its answer stands.
+
 - **File tools accept an absolute path inside the workspace**
   ([#503](https://github.com/nedonatelli/sidecar/issues/503)). A path like
   `/c/Users/me/project/src/app.py`, often copied from the shell, was refused with "absolute paths

@@ -87,6 +87,11 @@
  *   which sends what was sent before. One default change: with thinking off,
  *   an Ollama model that can't stop thinking gets its lowest level, not
  *   `false`.
+ * - **8.1.13** (2026-12) — a text-only turn that says no change is needed,
+ *   after reading and with nothing changed, gets the already-done check
+ *   instead of "[No tools called]"; the unapplied-edit hint skips code that is
+ *   the file as read (#653). PATCH: only runs where the model declines a
+ *   change request, or quotes unchanged code, change.
  * - **8.1.12** (2026-12) — an absolute path inside the workspace, given to
  *   read_file, write_file, edit_file, delete_file or list_directory, is read
  *   as the relative path it names, Git Bash forms included (#503). PATCH: only
