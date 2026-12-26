@@ -196,6 +196,89 @@ export function coerceArgValue(raw: string): unknown {
 }
 
 /**
+ * Strip the leftover XML closing tags that Ollama's qwen3.5 parser leaves on a
+ * call-expression name (#657): `read_file(path="x")\n</parameter`. Only tags
+ * from the tool-call formats (`parameter`, `function`, `tool_call`, `invoke`)
+ * at the very END of the name are removed, with or without the closing `>`,
+ * and then a list bracket around the call (`write_file(...)]`).
+ */
+export function stripTrailingCallTags(rawName: string): string {
+  const untagged = rawName.replace(/(?:\s*<\/?(?:parameter|function|tool_call|invoke)\b[^<>]*>?)+\s*$/i, '');
+  // A list-of-calls bracket: `[write_file(...)]`, or just the closing `)]`.
+  return untagged.replace(/^(\s*)\[(?=\s*[A-Za-z_]\w*\s*\()/, '$1').replace(/\)\s*\]\s*$/, ')');
+}
+
+/** First words that mark a tool NAME as a shell command line (#657). */
+const SHELL_COMMAND_WORDS = new Set([
+  'awk',
+  'cargo',
+  'cat',
+  'cd',
+  'cp',
+  'diff',
+  'echo',
+  'find',
+  'git',
+  'go',
+  'grep',
+  'head',
+  'jest',
+  'ls',
+  'make',
+  'mkdir',
+  'mv',
+  'node',
+  'npm',
+  'npx',
+  'pip',
+  'pnpm',
+  'pytest',
+  'python',
+  'python3',
+  'rg',
+  'rm',
+  'sed',
+  'tail',
+  'touch',
+  'tsc',
+  'vitest',
+  'wc',
+  'yarn',
+]);
+
+/**
+ * A specific error for a tool NAME that holds a whole call the salvage can't
+ * recover (#657), or null when the name isn't one of these shapes:
+ *
+ *   - a call to an offered tool whose arguments can't be read, e.g. one cut
+ *     off before its closing `)` -- nothing is guessed;
+ *   - a shell command line, e.g. `grep -rn "x" .`, when `run_command` is
+ *     offered -- it is not run as a command, the model is told how.
+ *
+ * Without this the model got the generic "not in the tool catalog" error and,
+ * measured on qwen3.5:9b, repeated the same malformed call 140 of 159 times.
+ */
+export function malformedToolNameHint(rawName: string, isOffered: (name: string) => boolean): string | null {
+  const name = stripTrailingCallTags(rawName).trim();
+  const call = name.match(/^([A-Za-z_]\w*)\s*\(/);
+  if (call && isOffered(call[1])) {
+    return (
+      `Your call to \`${call[1]}\` was written into the tool name, and its arguments could not be read ` +
+      `from there, so it was not run. Call \`${call[1]}\` again with its arguments in the arguments ` +
+      `object, not in the name.`
+    );
+  }
+  const firstWord = name.split(/\s+/)[0];
+  if (/\s/.test(name) && SHELL_COMMAND_WORDS.has(firstWord) && isOffered('run_command')) {
+    return (
+      `"${name}" is a shell command, not a tool name, so it was not run. To run it, call \`run_command\` ` +
+      `with \`command\` set to that command line.`
+    );
+  }
+  return null;
+}
+
+/**
  * Salvage a tool call whose NAME captured the whole call expression — e.g.
  * name=`read_file(path="src/x.ts")` with empty args. Some model runtimes
  * (notably Ollama's native qwen3.5 tool parser) occasionally fail to split the
@@ -212,7 +295,7 @@ export function coerceArgValue(raw: string): unknown {
  * never fires on a legitimate call.
  */
 export function parseMangledToolName(rawName: string): { name: string; input: Record<string, unknown> } | null {
-  const m = rawName.match(/^\s*([A-Za-z_]\w*)\s*\(([\s\S]*)\)\s*$/);
+  const m = stripTrailingCallTags(rawName).match(/^\s*([A-Za-z_]\w*)\s*\(([\s\S]*)\)\s*$/);
   if (!m) return null;
   const name = m[1];
   const argStr = m[2].trim();

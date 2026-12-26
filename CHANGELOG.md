@@ -16,6 +16,14 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **Tool calls from qwen3.5 that arrive garbled now run, or get a useful error**
+  ([#657](https://github.com/nedonatelli/sidecar/issues/657)). Ollama sometimes passes `qwen3.5`
+  calls with the whole call, plus a stray `</parameter` tag, in the tool's name. SideCar now reads
+  the tool and its arguments out of the name and runs it. A call that was cut off, or a shell
+  command sent as a tool name, gets an error that says how to make the call, so the model can
+  retry it correctly instead of repeating it until the run stops. This happened more often with
+  thinking off.
+
 - **Asking for a change that's already made no longer gets your code changed anyway**
   ([#653](https://github.com/nedonatelli/sidecar/issues/653)). When the agent read the file and
   answered that no change was needed, it was told it had failed to use tools, and some models then

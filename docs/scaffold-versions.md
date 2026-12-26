@@ -40,6 +40,21 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 8.2.2 — Malformed tool names salvaged (2026-12)
+
+PATCH: the existing salvage of call-expression tool names recognizes more shapes.
+
+- **What changed:** Ollama's parser sometimes hands `qwen3.5` calls with the
+  whole call in the name and empty arguments (#657). The bare form
+  (`read_file(path="x")`) was already salvaged. Now the same form with
+  leftover closing tags (`\n</parameter`) is too. A name cut off mid-call,
+  or holding a shell command line, still doesn't run, but its error now says
+  how to make the call (arguments in the arguments object; shell commands
+  through `run_command`) instead of "not in the tool catalog".
+- **Evals:** agent eval on `qwen3.5:9b` with thinking off, against 8.2.1:
+  runs with a malformed name that still fail (6/258 on main), and the full
+  score (242/258 on main).
+
 ### 8.2.1 — Kickstand removed (2026-12)
 
 PATCH: one name dropped from the system prompt.

@@ -721,6 +721,41 @@ describe('executeToolUses — catalog gate', () => {
     expect(executeTool).toHaveBeenCalledTimes(1);
   });
 
+  // #657: Ollama's qwen3.5 parser leaves `\n</parameter` on the name.
+  it('judges a mangled name with a trailing </parameter tag by its salvaged base name', async () => {
+    vi.mocked(executeTool).mockResolvedValueOnce({
+      type: 'tool_result',
+      tool_use_id: 'x',
+      content: 'ok',
+      is_error: false,
+    });
+    await run(catalogState(), use('read_file(path="a.py")\n</parameter'));
+    expect(executeTool).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a call whose arguments cannot be read from the name, saying how to call the tool', async () => {
+    const results = await run(catalogState(), use('edit_file(path="a.py", search="x'));
+    expect(executeTool).not.toHaveBeenCalled();
+    expect(results[0].is_error).toBe(true);
+    expect(results[0].content).toMatch(/call to `edit_file` was written into the tool name/);
+    expect(results[0].content).toMatch(/arguments object/);
+  });
+
+  it('refuses a shell command used as the name, pointing at run_command when it is offered', async () => {
+    const state = catalogState({ tools: catalog([...CATALOG_NAMES, 'run_command']) });
+    const results = await run(state, use('grep -rn "field13" .\n</parameter'));
+    expect(executeTool).not.toHaveBeenCalled();
+    expect(results[0].is_error).toBe(true);
+    expect(results[0].content).toMatch(/"grep -rn "field13" \." is a shell command/);
+    expect(results[0].content).toMatch(/call `run_command` with `command`/);
+  });
+
+  it('keeps the generic error for a shell command when run_command is not offered', async () => {
+    const results = await run(catalogState(), use('grep -rn "field13" .'));
+    expect(executeTool).not.toHaveBeenCalled();
+    expect(results[0].content).toMatch(/is not available in this session/);
+  });
+
   it('follows the per-iteration catalog, so the read tier blocks write tools', async () => {
     const results = await run(catalogState({ tools: catalog(['read_file', 'grep']) }), use('edit_file'));
     expect(executeTool).not.toHaveBeenCalled();

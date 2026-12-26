@@ -80,6 +80,12 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **8.2.2** (2026-12) — malformed tool names from Ollama's qwen3.5 parser
+ *   (#657). A call-expression name with leftover closing tags
+ *   (`read_file(path="x")\n</parameter`) is now salvaged like the bare form,
+ *   and a name cut off mid-call or holding a shell command line gets an error
+ *   that says how to call it, in place of the generic catalog error. PATCH:
+ *   the existing salvage recognizes more shapes; no mechanism added.
  * - **8.2.1** (2026-12) — Kickstand removed (#658). The base system prompt's
  *   "Backends" line no longer names it. PATCH: one name dropped from a
  *   capability list. Its three tools were offered only on a Kickstand
@@ -737,7 +743,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '8.2.1';
+export const SCAFFOLD_VERSION = '8.2.2';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */
