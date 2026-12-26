@@ -40,6 +40,18 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 8.2.1 — Kickstand removed (2026-12)
+
+PATCH: one name dropped from the system prompt.
+
+- **What changed:** the base system prompt's "Backends" line no longer lists
+  Kickstand, which SideCar no longer supports (#658). Its three LoRA tools
+  were offered only when the backend was Kickstand, so no eval's tool list
+  changes.
+- **Evals:** none. The prompt loses one name from a capability list, which
+  only the `backends-list` identity case asks about; that case's pattern
+  is updated.
+
 ### 8.2.0 — Thinking levels, sent where the model accepts them (2026-12)
 
 MINOR: a new setting whose default sends the requests sent before.

@@ -25,7 +25,6 @@ import { shapeConsistencyTools } from './tools/shapeConsistency.js';
 import { propertyTestTools } from './tools/propertyTest.js';
 import { codeGraphQueryTools } from './tools/codeGraphQuery.js';
 import { settingsTools } from './tools/settings.js';
-import { kickstandTools } from './tools/kickstand.js';
 import { githubTools } from './tools/github.js';
 import { vizSpecTools } from './tools/vizSpec.js';
 import { pdfTools } from './tools/pdf.js';
@@ -82,7 +81,6 @@ export const TOOL_REGISTRY: RegisteredTool[] = [
   ...propertyTestTools,
   ...codeGraphQueryTools,
   ...settingsTools,
-  ...kickstandTools,
   ...githubTools,
   ...vizSpecTools,
   ...pdfTools,
@@ -208,7 +206,7 @@ const GATED_TOOL_GROUPS: ReadonlyArray<{ names: ReadonlySet<string>; enabled: (c
  * Relevance gates: always-on tool groups that are only *useful* in a specific
  * context, so we hide them when that context is absent to keep the catalog
  * tight for the common case (a local-model coding session shouldn't carry
- * Kickstand LoRA, database, or Zotero tools it can never use). Unlike
+ * database or Zotero tools it can never use). Unlike
  * GATED_TOOL_GROUPS these have no user enable-flag — relevance is inferred
  * from config. All predicates are null-safe so minimal/partial configs (tests)
  * never throw. Signals are intentionally synchronous (no async git probes), so
@@ -216,7 +214,6 @@ const GATED_TOOL_GROUPS: ReadonlyArray<{ names: ReadonlySet<string>; enabled: (c
  */
 const RELEVANCE_GATED_GROUPS: ReadonlyArray<{ names: ReadonlySet<string>; relevant: (cfg: SideCarConfig) => boolean }> =
   [
-    { names: namesOf(kickstandTools), relevant: (c) => detectProvider(c.baseUrl, c.provider) === 'kickstand' },
     { names: namesOf(databaseTools), relevant: (c) => (c.databaseProfiles?.length ?? 0) > 0 },
     { names: namesOf(zoteroTools), relevant: (c) => !!(c.zoteroUserId && c.zoteroApiKey) },
   ];
@@ -456,7 +453,7 @@ const CORE_FULL_TIER_TOOL_NAMES = new Set<string>([
 ]);
 
 /**
- * The minimal full-schema tool set for LOCAL models (Ollama/Kickstand). Small
+ * The minimal full-schema tool set for LOCAL models (Ollama). Small
  * local models pay a per-turn prefill cost proportional to prompt size AND get
  * confused choosing among 51 tools, so the local 'full' tier keeps only the core
  * coding loop at full schema and stubs everything else (git mutations, web
@@ -487,7 +484,7 @@ const LOCAL_CORE_TOOL_NAMES = new Set<string>([
 /** Providers that run locally, where the prompt-size / tool-count cost bites hardest. */
 function isLocalProviderConfig(cfg: SideCarConfig): boolean {
   const p = detectProvider(cfg.baseUrl, cfg.provider);
-  return p === 'ollama' || p === 'kickstand' || isLocalOpenAiCompatible(cfg.baseUrl, cfg.provider);
+  return p === 'ollama' || isLocalOpenAiCompatible(cfg.baseUrl, cfg.provider);
 }
 
 /**

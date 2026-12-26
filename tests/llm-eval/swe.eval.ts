@@ -83,7 +83,7 @@ const N = parseInt(process.env.SIDECAR_SWE_N ?? '5', 10);
 const MODEL = process.env.SIDECAR_SWE_MODEL || 'gemma4:e4b';
 // Which backend the harness speaks. Never inferred from the URL: SideCarClient
 // sniffs PORTS, so the second Ollama instance of every sharded matrix (:11435)
-// was classified as Kickstand -- no seed, max_tokens 4096 -- and half of each
+// was classified as another backend -- no seed, max_tokens 4096 -- and half of each
 // paired design ran unseeded on a path nobody ships (found 2026-10-04 with a
 // logging proxy). An API key means the token-authed /v1 edge, whose URL is
 // meant to be sniffed; otherwise this is Ollama. SIDECAR_SWE_PROVIDER overrides.
@@ -1171,7 +1171,7 @@ describe('SWE-bench Lite — prediction generation', () => {
       const manifest = {
         model: MODEL,
         // Was the literal 'ollama' -- written into every shard-B manifest whose
-        // client was actually speaking Kickstand. Now the resolved value.
+        // client was actually speaking another backend. Now the resolved value.
         backend: detectProvider(ollamaHost, SWE_PROVIDER),
         providerSetting: SWE_PROVIDER,
         ollamaHost,

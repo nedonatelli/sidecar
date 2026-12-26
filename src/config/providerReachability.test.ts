@@ -7,16 +7,7 @@ vi.stubGlobal('fetch', mockFetch);
 const spawnMock = vi.hoisted(() => vi.fn(() => ({ unref: vi.fn() })));
 vi.mock('child_process', () => ({ spawn: spawnMock }));
 
-// Stub the kickstand token file so the test is deterministic regardless of
-// whether the machine running it has ~/.config/kickstand/token set up.
-// Centralized in v0.65 — previously inline here AND in kickstandBackend.test.ts.
-vi.mock('fs', async () => {
-  const { buildKickstandTokenFsMock } = await import('../__tests__/helpers/kickstandToken.js');
-  const actual = await vi.importActual<typeof import('fs')>('fs');
-  return buildKickstandTokenFsMock(actual);
-});
-
-import { isProviderReachable, ensureOllamaRunning, ensureKickstandRunning } from './providerReachability.js';
+import { isProviderReachable, ensureOllamaRunning } from './providerReachability.js';
 
 function cfg(over: Partial<SideCarConfig> = {}): SideCarConfig {
   return { baseUrl: 'https://api.test', apiKey: 'sk-1', ...over } as unknown as SideCarConfig;
@@ -67,13 +58,6 @@ describe('isProviderReachable', () => {
     const headers = mockFetch.mock.calls[0][1].headers;
     expect(headers['x-api-key']).toBeDefined();
     expect(headers['anthropic-version']).toBe('2023-06-01');
-  });
-
-  it('sends Authorization header for kickstand', async () => {
-    mockFetch.mockResolvedValueOnce({ ok: true });
-    await isProviderReachable('kickstand');
-    const headers = mockFetch.mock.calls[0][1].headers;
-    expect(headers['Authorization']).toContain('Bearer');
   });
 
   it('checks /v1/models for anthropic (not the bare root URL)', async () => {
@@ -167,12 +151,6 @@ describe('ensure*Running', () => {
   it('ensureOllamaRunning returns true immediately when already up (no spawn)', async () => {
     mockFetch.mockResolvedValueOnce(ok(200));
     expect(await ensureOllamaRunning()).toBe(true);
-    expect(spawnMock).not.toHaveBeenCalled();
-  });
-
-  it('ensureKickstandRunning returns true immediately when already up (no spawn)', async () => {
-    mockFetch.mockResolvedValueOnce(ok(200));
-    expect(await ensureKickstandRunning()).toBe(true);
     expect(spawnMock).not.toHaveBeenCalled();
   });
 

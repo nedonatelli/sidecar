@@ -2332,8 +2332,8 @@ describe('handleReconnect', () => {
       chatGeneration: 0,
       client: {
         // Use anthropic by default so ensureProviderRunning takes the
-        // non-local / non-kickstand early-return branch without trying
-        // to spawn a child process.
+        // non-local early-return branch without trying to spawn a child
+        // process.
         getProviderType: vi.fn().mockReturnValue(overrides.providerType ?? 'anthropic'),
         isLocalOllama: vi.fn().mockReturnValue(overrides.isLocalOllama ?? false),
         isLocalEndpoint: vi.fn().mockReturnValue(overrides.isLocalOllama ?? false),
@@ -3137,44 +3137,6 @@ describe('handleUserMessage — budget-blocked path', () => {
     );
     expect(steerUpdates.length).toBeGreaterThan(0);
     expect(state.pendingSteerSnapshot).toBeNull();
-
-    vi.restoreAllMocks();
-  });
-});
-
-// ---------------------------------------------------------------------------
-// ensureProviderRunning — kickstand branch
-// ---------------------------------------------------------------------------
-describe('ensureProviderRunning — kickstand path', () => {
-  it('calls ensureKickstandRunning when provider is kickstand and isProviderReachable is false', async () => {
-    const providerReachability = await import('../../config/providerReachability.js');
-    vi.spyOn(providerReachability, 'isProviderReachable').mockResolvedValue(false);
-    const ensureKickstandSpy = vi.spyOn(providerReachability, 'ensureKickstandRunning').mockResolvedValue(true);
-
-    const state = {
-      postMessage: vi.fn(),
-      saveHistory: vi.fn(),
-      autoSave: vi.fn(),
-      trimHistory: vi.fn(),
-      messages: [],
-      abortController: null as AbortController | null,
-      chatGeneration: 0,
-      currentSteerQueue: null,
-      currentSteerDisposer: null,
-      cancelCallbacks: null,
-      pendingSteerSnapshot: null,
-      metricsCollector: { getCurrentRunTokens: vi.fn().mockReturnValue(0), endRun: vi.fn() },
-      client: {
-        getProviderType: vi.fn().mockReturnValue('kickstand'),
-        isLocalOllama: vi.fn().mockReturnValue(false),
-        isLocalEndpoint: vi.fn().mockReturnValue(false),
-      },
-    };
-
-    // handleReconnect calls ensureProviderRunning internally
-    await handleReconnect(state as never);
-
-    expect(ensureKickstandSpy).toHaveBeenCalled();
 
     vi.restoreAllMocks();
   });

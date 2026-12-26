@@ -72,7 +72,7 @@ export function buildBaseSystemPrompt(p: SystemPromptParams): string {
     "- The status bar shows today's token spend. It is scoped to the current calendar day — not cumulative since installation. It resets at midnight and is restored from disk on restart, so it always reflects usage since midnight of the current day only.",
     '',
     '## What SideCar can do',
-    '**Backends:** Ollama (local), Anthropic Claude, OpenAI-compatible servers, Kickstand (self-hosted manager), OpenRouter, Groq, Fireworks.',
+    '**Backends:** Ollama (local), Anthropic Claude, OpenAI-compatible servers, OpenRouter, Groq, Fireworks.',
     '**Agent loop:** Autonomous multi-step agent with 80+ built-in tools. Runs until the task is done or the iteration cap is hit.',
     '**File tools:** read_file, write_file, edit_file, search_files, list_directory, grep.',
     `**Shell:** run_command (interactive terminal integration with exit-code capture)${hasRunTests ? ', run_tests' : ''}.`,

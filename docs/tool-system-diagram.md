@@ -15,7 +15,7 @@ The tool system exposes the agent's full capability surface as a flat list of `R
 flowchart LR
     subgraph reg ["Tool catalog sent to the model"]
         direction TB
-        BuiltIn[TOOL_REGISTRY<br/>in tools.ts<br/>87 built-ins]
+        BuiltIn[TOOL_REGISTRY<br/>in tools.ts<br/>84 built-ins]
         Paid{Paid backend?}
         Delegate[DELEGATE_TASK_DEFINITION<br/>read-only Ollama worker]
         Spawn[SPAWN_AGENT_DEFINITION<br/>sub-agent, max depth 3]
@@ -157,10 +157,10 @@ See [`agent-mode.md`](agent-mode.md) for the full matrix.
 
 ## Tool categories
 
-> The table below shows the **core** groups only. The full 87-tool catalog spans ~34 group files (git, github, database, diagnostics, knowledge, settings, vision, pdf, zotero, citation, deps, ci, research, latex, notebook, profiling, impact, codeGraphQuery, mutationTest, propertyTest, mcpDelegate, and more) — see [tools-reference](tools-reference) for the complete list.
+> The table below shows the **core** groups only. The full 84-tool catalog spans ~34 group files (git, github, database, diagnostics, knowledge, settings, vision, pdf, zotero, citation, deps, ci, research, latex, notebook, profiling, impact, codeGraphQuery, mutationTest, propertyTest, mcpDelegate, and more) — see [tools-reference](tools-reference) for the complete list.
 
-| File                                                            | Tools                                                                                                             | Approval                                          |
-| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| File                                                                                                          | Tools                                                                                                             | Approval                                          |
+| ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
 | [`fs.ts`](https://github.com/nedonatelli/sidecar/blob/main/src/agent/tools/fs.ts)                             | `read_file`, `write_file`, `edit_file`, `delete_file`, `list_directory`                                           | writes require approval                           |
 | [`search.ts`](https://github.com/nedonatelli/sidecar/blob/main/src/agent/tools/search.ts)                     | `search_files`, `grep`, `find_references`                                                                         | none                                              |
 | [`shell.ts`](https://github.com/nedonatelli/sidecar/blob/main/src/agent/tools/shell.ts)                       | `run_command`, `run_tests`                                                                                        | always require approval                           |
@@ -170,7 +170,7 @@ See [`agent-mode.md`](agent-mode.md) for the full matrix.
 | [`projectKnowledge.ts`](https://github.com/nedonatelli/sidecar/blob/main/src/agent/tools/projectKnowledge.ts) | `project_knowledge_search` — PKI symbol-level RAG                                                                 | none                                              |
 | [`systemMonitor.ts`](https://github.com/nedonatelli/sidecar/blob/main/src/agent/tools/systemMonitor.ts)       | `system_monitor`                                                                                                  | none                                              |
 | [`settings.ts`](https://github.com/nedonatelli/sidecar/blob/main/src/agent/tools/settings.ts)                 | `get_setting`, `update_setting`, `switch_backend`                                                                 | update/switch always require approval             |
-| (inline in tools.ts)                                            | `ask_user` — clarifying prompt                                                                                    | handled by executor, not the normal dispatch path |
-| (inline)                                                        | `spawn_agent`, `delegate_task`                                                                                    | special-cased in `executeToolUses`                |
+| (inline in tools.ts)                                                                                          | `ask_user` — clarifying prompt                                                                                    | handled by executor, not the normal dispatch path |
+| (inline)                                                                                                      | `spawn_agent`, `delegate_task`                                                                                    | special-cased in `executeToolUses`                |
 
 Adding a tool usually means extending the relevant category file and re-exporting; the slim composition layer in [`tools.ts`](https://github.com/nedonatelli/sidecar/blob/main/src/agent/tools.ts) then picks it up automatically.

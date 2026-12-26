@@ -50,7 +50,7 @@ export interface ApiBackend {
    * URL + auth. `SideCarClient` delegates here rather than probing a hardcoded
    * `${baseUrl}/v1/models`, which is what lets Gemini's non-standard models
    * endpoint be listed at all. Providers without this method (Ollama, Anthropic,
-   * Bedrock, Kickstand, Copilot) are listed via their own paths in the client.
+   * Bedrock, Copilot) are listed via their own paths in the client.
    * Callers check `backend.listModels` before calling.
    */
   listModels?(): Promise<{ id: string; owned_by?: string }[]>;
@@ -140,62 +140,5 @@ export interface BackendCapabilities {
       maxTokens: number,
       signal?: AbortSignal,
     ): Promise<string>;
-  };
-
-  /**
-   * Model-lifecycle management. Canonical implementation
-   * is Kickstand — its `/api/v1/models/{id}/load` and `/unload`
-   * endpoints let users hot-swap which model is loaded without
-   * leaving VS Code. The abstraction leaves room for Ollama
-   * (`ollama run` / `ollama stop`) and future backends with
-   * similar semantics.
-   *
-   * Not every lifecycle method is available on every backend that
-   * has SOME lifecycle support — `listLoadable` is optional because
-   * some backends can only load by exact ID without a discovery API.
-   */
-  lifecycle?: {
-    /**
-     * Load a model into memory / make it ready to serve. Returns
-     * a human-readable status line the caller can surface in the
-     * UI (e.g., "Loaded qwen3-coder:30b in 2.3s"). Implementations
-     * throw on failure — the caller wraps in vscode.window.withProgress
-     * and catches for toast / log display.
-     */
-    loadModel(id: string, opts?: { timeoutMs?: number }): Promise<string>;
-    /** Unload a model to free memory / GPU resources. */
-    unloadModel(id: string): Promise<string>;
-    /**
-     * Optional: enumerate models known to the backend that can be
-     * loaded on demand. When present, the command-palette flow shows
-     * these in a QuickPick; when absent, the flow falls back to
-     * free-text model-ID input.
-     */
-    listLoadable?(): Promise<{ id: string; loaded: boolean; sizeBytes?: number }[]>;
-  };
-
-  /**
-   * LoRA adapter management. Lets users hot-swap fine-tuning
-   * adapters on a loaded model without leaving VS Code.
-   * Currently implemented by Kickstand via its /api/v1/models/{id}/lora endpoints.
-   */
-  loraAdapters?: {
-    /** List adapters currently loaded on a model. */
-    listAdapters(modelId: string): Promise<{ id: string; path: string; scale: number }[]>;
-    /** Load a LoRA adapter onto a loaded model. Returns a human-readable status. */
-    loadAdapter(modelId: string, adapterPath: string, scale?: number): Promise<string>;
-    /** Unload a LoRA adapter from a model. */
-    unloadAdapter(modelId: string, adapterId: string): Promise<string>;
-  };
-
-  /**
-   * Model browser / discovery. Search HuggingFace and pull
-   * models directly from VS Code. Kickstand wraps HuggingFace Hub.
-   */
-  modelBrowser?: {
-    /** Browse files in a HuggingFace repo. */
-    browseRepo(repo: string): Promise<{ filename: string; sizeBytes: number; quant?: string; format: string }[]>;
-    /** Search HuggingFace for models. */
-    searchModels?(query: string): Promise<{ id: string; downloads: number; description?: string }[]>;
   };
 }

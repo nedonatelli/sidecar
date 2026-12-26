@@ -71,7 +71,6 @@ const KNOWN_DEBT = new Set([
   'docTests.ts',
   'history.ts',
   'impact.ts',
-  'kickstand.ts',
   'knowledge.ts',
   'latex.ts',
   'notebook.ts',

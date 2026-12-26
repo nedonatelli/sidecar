@@ -1,8 +1,8 @@
 // ---------------------------------------------------------------------------
 // Runtime rate-limit tracking for remote LLM backends.
 //
-// Every major provider (Anthropic, OpenAI, Kickstand's OpenAI-compatible
-// servers) returns rate-limit state in response headers on every request:
+// Every major provider (Anthropic, OpenAI, OpenAI-compatible servers)
+// returns rate-limit state in response headers on every request:
 // current tokens-per-minute budget, remaining tokens, and when the pool
 // resets. We capture those headers into a RateLimitStore, and pre-check
 // the estimated cost of the next request before issuing it. That turns
@@ -13,7 +13,7 @@
 //
 // Limits themselves are NEVER hardcoded — the store is empty until the
 // first response populates it, and it reports null until it has real
-// data. Providers that don't emit headers (Ollama, Kickstand without
+// data. Providers that don't emit headers (Ollama, servers without
 // rate-limiting enabled) simply never populate the store and `waitMs`
 // always returns 0 for them.
 // ---------------------------------------------------------------------------

@@ -67,8 +67,6 @@ vi.mock('./githubHandlers.js', () => ({ handleGitHubCommand: vi.fn() }));
 vi.mock('./modelHandlers.js', () => ({
   loadModels: vi.fn(),
   handleInstallModel: vi.fn().mockResolvedValue(undefined),
-  handleKickstandLoadModel: vi.fn().mockResolvedValue(undefined),
-  handleKickstandUnloadModel: vi.fn().mockResolvedValue(undefined),
   handleDeleteModel: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('./sessionHandlers.js', () => ({

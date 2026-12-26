@@ -27,7 +27,6 @@ export {
   OLLAMA_DEFAULT_MODEL,
   ANTHROPIC_DEFAULT_MODEL,
   BUILT_IN_BACKEND_PROFILES,
-  MENU_BACKEND_PROFILES,
   detectActiveProfile,
   detectActiveProfileId,
   CUSTOM_ENDPOINT_ENTRY,
@@ -39,7 +38,6 @@ export {
   onOllamaPort,
   identifyOllamaServer,
   isAnthropic,
-  isKickstand,
   isOpenRouter,
   isGroq,
   isFireworks,
@@ -78,7 +76,6 @@ export interface SideCarConfig {
     | 'ollama'
     | 'anthropic'
     | 'openai'
-    | 'kickstand'
     | 'openrouter'
     | 'groq'
     | 'fireworks'
@@ -197,12 +194,6 @@ export interface SideCarConfig {
   forkMaxConcurrent: number;
   arenaEnabled: boolean;
   arenaDefaultModels: string[];
-  kickstandNCtx: number;
-  kickstandRopeFreqBase: number;
-  kickstandRopeFreqScale: number;
-  kickstandYarnExtFactor: number;
-  kickstandYarnOrigCtx: number;
-  kickstandFlashAttn: boolean;
   adaptiveScaffoldingEnabled: boolean;
   /** Learn each model's capability tier from how it actually performs (see modelPerformance.ts). */
   modelLearningEnabled: boolean;
@@ -546,25 +537,32 @@ export function clampRange(value: number | undefined, min: number, max: number, 
   return Math.min(max, Math.max(min, value));
 }
 
+/** Every value `sidecar.provider` accepts. */
+const KNOWN_PROVIDER_SETTINGS = [
+  'auto',
+  'ollama',
+  'anthropic',
+  'openai',
+  'openrouter',
+  'groq',
+  'fireworks',
+  'gemini',
+  'copilot',
+  'bedrock',
+  'openai-compat',
+] as const satisfies readonly SideCarConfig['provider'][];
+
 function readConfig(): SideCarConfig {
   // Sensitive keys read through the trust filter: a workspace value the user
   // has not allowed falls back to their own setting or the default.
   const cfg = trustFilteredConfig(workspace.getConfiguration('sidecar'));
   const rawModel = cfg.get<string>('model', OLLAMA_DEFAULT_MODEL) || OLLAMA_DEFAULT_MODEL;
-  const rawProvider = cfg.get<
-    | 'auto'
-    | 'ollama'
-    | 'anthropic'
-    | 'openai'
-    | 'kickstand'
-    | 'openrouter'
-    | 'groq'
-    | 'fireworks'
-    | 'gemini'
-    | 'copilot'
-    | 'bedrock'
-    | 'openai-compat'
-  >('provider', 'auto');
+  // A value outside the known list (such as `kickstand`, removed in #658)
+  // falls back to `auto`, so the backend is chosen from the URL.
+  const configuredProvider = cfg.get<string>('provider', 'auto');
+  const rawProvider = (KNOWN_PROVIDER_SETTINGS as readonly string[]).includes(configuredProvider)
+    ? (configuredProvider as SideCarConfig['provider'])
+    : 'auto';
   const rawBaseUrl = cfg.get<string>('baseUrl', 'http://localhost:11434') || 'http://localhost:11434';
   // Provider-aware default: if the user switched provider to Anthropic but left
   // the model field at the shipped Ollama default, use Haiku (cheapest valid
@@ -674,12 +672,6 @@ function readConfig(): SideCarConfig {
     forkMaxConcurrent: clampRange(cfg.get<number>('fork.maxConcurrent', 3), 1, 10, 3),
     arenaEnabled: cfg.get<boolean>('arena.enabled', true),
     arenaDefaultModels: cfg.get<string[]>('arena.defaultModels', []),
-    kickstandNCtx: clampRange(cfg.get<number>('kickstand.nCtx', 32768), 512, 1_000_000, 32768),
-    kickstandRopeFreqBase: Math.max(cfg.get<number>('kickstand.ropeFreqBase', 0), 0),
-    kickstandRopeFreqScale: Math.max(cfg.get<number>('kickstand.ropeFreqScale', 0), 0),
-    kickstandYarnExtFactor: cfg.get<number>('kickstand.yarnExtFactor', -1),
-    kickstandYarnOrigCtx: Math.max(cfg.get<number>('kickstand.yarnOrigCtx', 0), 0),
-    kickstandFlashAttn: cfg.get<boolean>('kickstand.flashAttn', false),
     adaptiveScaffoldingEnabled: cfg.get<boolean>('adaptiveScaffolding.enabled', true),
     modelLearningEnabled: cfg.get<boolean>('modelLearning.enabled', true),
     modelTierOverrides: cfg.get<Record<string, CapabilityTier>>('modelTier', {}),

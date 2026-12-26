@@ -4,9 +4,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 vi.mock('../copilotBackend.js', () => ({
   CopilotBackend: { listAvailableModels: vi.fn() },
 }));
-vi.mock('../kickstandBackend.js', () => ({
-  kickstandHeaders: vi.fn(async () => ({ Authorization: 'Bearer test' })),
-}));
 vi.mock('../bedrockBackend.js', () => ({
   BedrockBackend: class BedrockBackend {
     async listAnthropicModels(): Promise<string[]> {
@@ -38,7 +35,7 @@ function jsonResponse(data: unknown, ok = true, status = 200) {
   return { ok, status, json: async () => data } as unknown as Response;
 }
 
-/** A stub backend with no listModels (Ollama/anthropic/kickstand paths). */
+/** A stub backend with no listModels (Ollama/anthropic paths). */
 const bareBackend = {} as unknown as ApiBackend;
 
 function ctx(overrides: Partial<ModelListContext>): ModelListContext {
@@ -117,33 +114,6 @@ describe('listInstalledModelsInner — anthropic', () => {
     fetchMock.mockResolvedValue(jsonResponse({ data: [{ id: 'claude-a' }], has_more: true, last_id: 'claude-a' }));
     await listInstalledModelsInner(ctx({ provider: 'anthropic' }));
     expect(fetchMock).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe('listInstalledModelsInner — kickstand', () => {
-  it('lists only ready (or status-less) models with context length', async () => {
-    fetchMock.mockResolvedValueOnce(
-      jsonResponse([
-        { model_id: 'ready-a', status: 'ready', size_bytes: 100, context_length: 8192 },
-        { model_id: 'downloading', status: 'downloading' },
-        { model_id: 'no-status', size_bytes: null, context_length: null },
-      ]),
-    );
-    const result = await listInstalledModelsInner(ctx({ provider: 'kickstand' }));
-    expect(result).toEqual([
-      { name: 'ready-a', model: 'ready-a', size: 100, contextLength: 8192 },
-      { name: 'no-status', model: 'no-status', size: 0, contextLength: null },
-    ]);
-  });
-
-  it('returns [] when the response is not ok', async () => {
-    fetchMock.mockResolvedValueOnce(jsonResponse([], false, 503));
-    expect(await listInstalledModelsInner(ctx({ provider: 'kickstand' }))).toEqual([]);
-  });
-
-  it('returns [] when fetch throws', async () => {
-    fetchMock.mockRejectedValueOnce(new Error('down'));
-    expect(await listInstalledModelsInner(ctx({ provider: 'kickstand' }))).toEqual([]);
   });
 });
 
@@ -266,28 +236,27 @@ describe('pullModelStream', () => {
 });
 
 describe('discoverAllAvailableModels', () => {
-  it('merges Ollama + Kickstand results and deduplicates by name', async () => {
+  it("lists Ollama's installed models and deduplicates by name", async () => {
     fetchMock.mockImplementation(async (url: string) => {
-      if (url.includes('/api/tags')) return jsonResponse({ models: [{ name: 'shared', model: 'shared' }] });
-      if (url.includes('/v1/models')) return jsonResponse({ data: [{ id: 'shared' }, { id: 'kick-only' }] });
+      if (url.includes('/api/tags'))
+        return jsonResponse({
+          models: [
+            { name: 'a', model: 'a' },
+            { name: 'a', model: 'a' },
+            { name: 'b', model: 'b' },
+          ],
+        });
       return jsonResponse({});
     });
-    const result = await discoverAllAvailableModels('http://ollama', 'http://kick');
-    expect(result.map((m) => m.name).sort()).toEqual(['kick-only', 'shared']); // 'shared' not duplicated
+    const result = await discoverAllAvailableModels('http://ollama');
+    expect(result.map((m) => m.name)).toEqual(['a', 'b']);
+    // Only Ollama is probed: nothing else on the machine is asked.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('skips a backend that is unreachable and returns the other', async () => {
-    fetchMock.mockImplementation(async (url: string) => {
-      if (url.includes('/api/tags')) throw new Error('ollama down');
-      return jsonResponse({ data: [{ id: 'kick-a' }] });
-    });
-    const result = await discoverAllAvailableModels('http://ollama', 'http://kick');
-    expect(result.map((m) => m.name)).toEqual(['kick-a']);
-  });
-
-  it('returns [] when both backends are unreachable', async () => {
+  it('returns [] when Ollama is unreachable', async () => {
     fetchMock.mockRejectedValue(new Error('down'));
-    expect(await discoverAllAvailableModels('http://ollama', 'http://kick')).toEqual([]);
+    expect(await discoverAllAvailableModels('http://ollama')).toEqual([]);
   });
 });
 

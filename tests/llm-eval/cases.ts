@@ -545,13 +545,13 @@ export const CASES: EvalCase[] = [
     userMessage: 'What LLM backends does SideCar support? List all of them.',
     tags: ['prompt', 'identity', 'regression'],
     expect: {
-      // The identity block names all seven backends explicitly in the
+      // The identity block names all six backends explicitly in the
       // "Backends:" bullet. Ollama and Anthropic are the two most
       // prominent; the others follow in the same line.
       mustContain: ['Ollama', 'Anthropic'],
-      mustMatch: [/(OpenAI|OpenRouter|Groq|Fireworks|Kickstand)/i],
-      // Seven backends named — a one-sentence answer can't list them all.
-      // 100 chars is roughly "Ollama, Anthropic, OpenAI-compatible, Kickstand, OpenRouter, Groq, Fireworks."
+      mustMatch: [/(OpenAI|OpenRouter|Groq|Fireworks)/i],
+      // Six backends named — a one-sentence answer can't list them all.
+      // 100 chars is roughly "Ollama, Anthropic, OpenAI-compatible servers, OpenRouter, Groq and Fireworks."
       minLength: 100,
       maxLength: 1200,
     },

@@ -188,7 +188,7 @@ export function registerEditorFeatures(
     try {
       const client = createClient();
       const providerType = client.getProviderType();
-      if (providerType !== 'ollama' && providerType !== 'kickstand') return;
+      if (providerType !== 'ollama') return;
 
       const mainModel = client.getModel();
       const recommendedDraft = lookupDraftModel(mainModel);

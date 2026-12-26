@@ -234,22 +234,6 @@ describe('SideCarCompletionProvider', () => {
     expect(vi.mocked(client.completeFIM).mock.calls[0][2]).toBeUndefined();
   });
 
-  it('supports Kickstand provider in the racing path', async () => {
-    vi.mocked(lookupDraftModel).mockReturnValue('qwen2.5-coder:0.5b');
-    const client = makeClient({ isLocalOllama: false, providerType: 'kickstand' });
-    const provider = new SideCarCompletionProvider(client, 64, 0);
-
-    await provider.provideInlineCompletionItems(
-      makeDocument() as never,
-      makePosition() as never,
-      makeContext() as never,
-      makeToken() as never,
-    );
-
-    const modelArgs = vi.mocked(client.completeFIM).mock.calls.map((c) => c[2]);
-    expect(modelArgs).toContain('qwen2.5-coder:0.5b');
-  });
-
   it('auto-disables speculative decoding when draft win rate drops below threshold', async () => {
     vi.mocked(lookupDraftModel).mockReturnValue('draft:1b');
     // Draft always loses — completeFIM for draft returns empty, target returns text

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { lm, workspace } from 'vscode';
 
 // Covers the profile-application surface (config writes + SecretStorage copy +
-// Kickstand model probe) and providerDisplayLabel. secrets.js / settings.js /
+// Copilot model pick) and providerDisplayLabel. secrets.js / settings.js /
 // the workspace config are mocked so we assert the writes without a live host.
 
 const secrets = vi.hoisted(() => ({
@@ -62,7 +62,6 @@ describe('providerDisplayLabel', () => {
       ['ollama', 'Ollama'],
       ['anthropic', 'Anthropic'],
       ['openai', 'OpenAI'],
-      ['kickstand', 'Kickstand'],
       ['openrouter', 'OpenRouter'],
       ['groq', 'Groq'],
       ['fireworks', 'Fireworks'],
@@ -110,41 +109,6 @@ describe('applyBackendProfile', () => {
 
     expect(result.status).toBe('applied');
     expect(secrets.storeActiveApiKey).toHaveBeenCalledWith('ollama');
-  });
-
-  it('probes Kickstand for its first loaded model when the profile has no default', async () => {
-    secrets.getSecretContext.mockReturnValue(fakeCtx());
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValue({ ok: true, json: async () => ({ data: [{ id: 'qwen3-coder:30b' }] }) });
-    vi.stubGlobal('fetch', fetchMock);
-
-    const result = await applyBackendProfile(
-      makeProfile({
-        id: 'kickstand',
-        provider: 'kickstand',
-        baseUrl: 'http://localhost:11435',
-        defaultModel: '',
-        secretKey: null,
-      }),
-    );
-
-    expect(fetchMock).toHaveBeenCalledWith('http://localhost:11435/v1/models', expect.any(Object));
-    expect(updateSpy).toHaveBeenCalledWith('model', 'qwen3-coder:30b', true);
-    expect(result.message).toContain('qwen3-coder:30b');
-    vi.unstubAllGlobals();
-  });
-
-  it('tolerates a failed Kickstand probe (no model set, still applied)', async () => {
-    secrets.getSecretContext.mockReturnValue(fakeCtx());
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('connection refused')));
-    const result = await applyBackendProfile(
-      makeProfile({ provider: 'kickstand', baseUrl: 'http://localhost:11435', defaultModel: '', secretKey: null }),
-    );
-    expect(result.status).toBe('applied');
-    // no model → the 'model' key is never written
-    expect(updateSpy).not.toHaveBeenCalledWith('model', expect.anything(), true);
-    vi.unstubAllGlobals();
   });
 
   it('takes the first model Copilot offers, since the Copilot profile has no fixed default', async () => {

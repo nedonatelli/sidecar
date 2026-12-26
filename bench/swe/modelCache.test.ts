@@ -9,7 +9,7 @@ describe('coldStartPerTask', () => {
   });
 
   it('never sends the Ollama-native unload to another backend (vLLM, OpenAI-compatible, hosted)', () => {
-    for (const backend of ['openai-compat', 'openai', 'kickstand', 'anthropic', 'openrouter']) {
+    for (const backend of ['openai-compat', 'openai', 'anthropic', 'openrouter']) {
       expect(coldStartPerTask(backend, undefined)).toBe(false);
     }
   });

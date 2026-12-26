@@ -35,8 +35,8 @@ export interface TurnLoopInput {
   apiKey: string;
   /**
    * The backend to speak. Omit to let SideCarClient infer it from the URL --
-   * which matches PORTS, so an Ollama server on :11435 became Kickstand (no
-   * seed, max_tokens 4096). Eval callers that know the server pass it.
+   * which matches PORTS, so an Ollama server on any port but :11434 is read
+   * as OpenAI-compatible. Eval callers that know the server pass it.
    */
   provider?: ProviderSetting;
   systemPrompt: string;

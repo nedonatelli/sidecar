@@ -17,7 +17,7 @@ describe('Ollama detection beyond localhost:11434', () => {
   it("treats Ollama's port on any host as Ollama", () => {
     expect(onOllamaPort('http://gpu-box:11434')).toBe(true);
     expect(detectProvider('http://192.168.1.20:11434', 'auto')).toBe('ollama');
-    expect(detectProvider('http://localhost:11435', 'auto')).toBe('kickstand'); // unchanged
+    expect(detectProvider('http://localhost:11435', 'auto')).toBe('openai'); // not Ollama's port
     expect(detectProvider('http://gpu-box:11434', 'openai')).toBe('openai'); // explicit wins
   });
 

@@ -9,7 +9,7 @@ import {
   ProgressLocation,
 } from 'vscode';
 import { logger } from '../system/logger.js';
-import { getConfig, isLocalOllama, isKickstand, providerDisplayLabel } from '../config/settings.js';
+import { getConfig, isLocalOllama, providerDisplayLabel } from '../config/settings.js';
 import { SideCarClient } from '../ollama/client.js';
 import type { ChatViewProvider } from '../webview/chatView.js';
 import { reviewCurrentChanges } from '../review/reviewer.js';
@@ -349,11 +349,10 @@ export function registerPrAndReviewCommands(context: ExtensionContext, deps: PrA
       try {
         const cfg = getConfig();
         const ollamaUrl = isLocalOllama(cfg.baseUrl) ? cfg.baseUrl : 'http://localhost:11434';
-        const kickstandUrl = isKickstand(cfg.baseUrl) ? cfg.baseUrl : 'http://localhost:11435';
-        const models = await SideCarClient.discoverAllAvailableModels(ollamaUrl, kickstandUrl);
+        const models = await SideCarClient.discoverAllAvailableModels(ollamaUrl);
 
         if (models.length === 0) {
-          window.showInformationMessage('SideCar: No models found. Make sure Ollama or Kickstand is running.');
+          window.showInformationMessage('SideCar: No models found. Make sure Ollama is running.');
         } else {
           const modelList = models.map((m) => m.name).join(', ');
           window.showInformationMessage(`SideCar: Discovered ${models.length} models: ${modelList}`);

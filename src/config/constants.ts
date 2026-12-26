@@ -213,7 +213,7 @@ export const FIRST_TOKEN_PREFILL_MS_PER_TOKEN = 30;
 // Each pair shares the same tokenizer vocabulary so acceptance rates stay
 // high. The main model generates the authoritative result; the draft model
 // races it and wins when it finishes first (typical for short completions).
-// Keys use the canonical Ollama/Kickstand model-id prefix without quant
+// Keys use the canonical Ollama model-id prefix without quant
 // suffix so lookupDraftModel() can match tagged variants like
 // `qwen2.5-coder:32b-instruct-q4_k_m`.
 // ---------------------------------------------------------------------------

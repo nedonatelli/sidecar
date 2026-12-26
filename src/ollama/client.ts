@@ -4,7 +4,6 @@ import type { ApiBackend, ResponseFormat } from './backend.js';
 import { AnthropicBackend } from './anthropicBackend.js';
 import { OllamaBackend } from './ollamaBackend.js';
 import { OpenAIBackend } from './openaiBackend.js';
-import { KickstandBackend } from './kickstandBackend.js';
 import { OpenRouterBackend } from './openrouterBackend.js';
 import { GroqBackend } from './groqBackend.js';
 import { FireworksBackend } from './fireworksBackend.js';
@@ -41,7 +40,7 @@ const DEFAULT_BASE_URL = 'http://localhost:11434';
 /** A `sidecar.provider` value: a concrete backend, or 'auto' to infer it from the URL. */
 export type ProviderSetting = Parameters<typeof detectProvider>[1];
 
-/** Returns true when a URL targets a local host (Ollama/Kickstand pattern). */
+/** Returns true when a URL targets a local host. */
 function isLocalUrl(url: string): boolean {
   try {
     const { hostname } = new URL(url);
@@ -134,7 +133,6 @@ export class SideCarClient {
     | 'ollama'
     | 'anthropic'
     | 'openai'
-    | 'kickstand'
     | 'openrouter'
     | 'groq'
     | 'fireworks'
@@ -170,9 +168,9 @@ export class SideCarClient {
    * @param provider  Which backend to speak, overriding `sidecar.provider` and
    *   URL sniffing. Omit it to keep the configured behaviour. Callers that KNOW
    *   the server pass it: the URL rules match ports, so an Ollama server on
-   *   :11435 was classified as Kickstand (its default port) and any other
-   *   non-:11434 URL as generic OpenAI -- unseeded, max_tokens 4096 -- which is
-   *   how half of every sharded SWE matrix ran a backend nobody chose.
+   *   any port but :11434 was classified as generic OpenAI -- unseeded,
+   *   max_tokens 4096 -- which is how half of every sharded SWE matrix ran a
+   *   backend nobody chose.
    */
   constructor(model: string, baseUrl?: string, apiKey?: string, provider?: ProviderSetting) {
     this.model = model;
@@ -206,16 +204,6 @@ export class SideCarClient {
         return new OllamaBackend(this.baseUrl);
       case 'anthropic':
         return new AnthropicBackend(this.baseUrl, this.apiKey, this.rateLimitsFor('anthropic'));
-      case 'kickstand': {
-        const cfg = getConfig();
-        return new KickstandBackend(this.baseUrl, this.rateLimitsFor('kickstand'), cfg.kickstandNCtx, {
-          rope_freq_base: cfg.kickstandRopeFreqBase || undefined,
-          rope_freq_scale: cfg.kickstandRopeFreqScale || undefined,
-          yarn_ext_factor: cfg.kickstandYarnExtFactor !== -1 ? cfg.kickstandYarnExtFactor : undefined,
-          yarn_orig_ctx: cfg.kickstandYarnOrigCtx || undefined,
-          flash_attn: cfg.kickstandFlashAttn || undefined,
-        });
-      }
       case 'openrouter':
         return new OpenRouterBackend(this.baseUrl, this.apiKey, this.rateLimitsFor('openrouter'));
       case 'groq':
@@ -248,7 +236,6 @@ export class SideCarClient {
       | 'ollama'
       | 'anthropic'
       | 'openai'
-      | 'kickstand'
       | 'openrouter'
       | 'groq'
       | 'fireworks'
@@ -536,7 +523,7 @@ export class SideCarClient {
    * Try switching to the fallback backend after consecutive failures.
    * Returns true if switched (caller should retry), false if no fallback available.
    *
-   * For local fallback URLs (Ollama/Kickstand on localhost) a lightweight
+   * For local fallback URLs (Ollama on localhost) a lightweight
    * connectivity probe fires first — if the fallback is also unreachable we
    * skip the switch immediately rather than wasting a full round-trip.
    */
@@ -821,28 +808,6 @@ export class SideCarClient {
       return CopilotBackend.getModelContextLength(this.model);
     }
 
-    if (provider === 'kickstand') {
-      // Kickstand reports the loaded handle's n_ctx on the OAI card
-      // (post-v0.6 patch). Query /v1/models, find our model, return
-      // context_length. Returns null for models not currently loaded.
-      try {
-        const kickstandTimeout = AbortSignal.timeout(10_000);
-        const response = await fetch(`${this.baseUrl}/v1/models`, {
-          signal: signal ? AbortSignal.any([signal, kickstandTimeout]) : kickstandTimeout,
-        });
-        if (!response.ok) return MODEL_CONTEXT_LENGTHS[this.model] ?? null;
-        const data = (await response.json()) as {
-          data?: { id: string; context_length?: number | null }[];
-        };
-        const entry = (data.data || []).find((m) => m.id === this.model);
-        return typeof entry?.context_length === 'number'
-          ? entry.context_length
-          : (MODEL_CONTEXT_LENGTHS[this.model] ?? null);
-      } catch {
-        return MODEL_CONTEXT_LENGTHS[this.model] ?? null;
-      }
-    }
-
     // Ollama: exactly the num_ctx the backend will send, from the backend
     // itself, so the budget and the request read one value (#558).
     if (provider === 'ollama' && this.backend instanceof OllamaBackend) {
@@ -902,7 +867,6 @@ export class SideCarClient {
     | 'ollama'
     | 'anthropic'
     | 'openai'
-    | 'kickstand'
     | 'openrouter'
     | 'groq'
     | 'fireworks'
@@ -951,17 +915,12 @@ export class SideCarClient {
   }
 
   /**
-   * Discover and merge available models from both Ollama and Kickstand backends.
-   * Probes each at its base URL with a 2-second timeout; an unreachable backend
-   * is skipped silently. Deduplicates by model name.
+   * Discover the models a local Ollama server has installed. Probes its base
+   * URL with a 2-second timeout; an unreachable server yields an empty list.
    *
    * @param ollamaUrl   Base URL for Ollama (default: http://localhost:11434)
-   * @param kickstandUrl Base URL for Kickstand (default: http://localhost:11435)
    */
-  static discoverAllAvailableModels(
-    ollamaUrl = 'http://localhost:11434',
-    kickstandUrl = 'http://localhost:11435',
-  ): Promise<InstalledModel[]> {
-    return discoverAllModels(ollamaUrl, kickstandUrl);
+  static discoverAllAvailableModels(ollamaUrl = 'http://localhost:11434'): Promise<InstalledModel[]> {
+    return discoverAllModels(ollamaUrl);
   }
 }

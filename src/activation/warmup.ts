@@ -1,4 +1,4 @@
-import { isLocalOllama, isKickstand, detectProvider } from '../config/settings.js';
+import { isLocalOllama, detectProvider } from '../config/settings.js';
 import { logger } from '../system/logger.js';
 import { SideCarClient } from '../ollama/client.js';
 import type { SideCarConfig } from '../config/settings.js';
@@ -30,17 +30,16 @@ export function initWarmup(config: SideCarConfig): void {
   }
 
   const provider = detectProvider(config.baseUrl, config.provider);
-  if (provider === 'ollama' || provider === 'kickstand') {
+  if (provider === 'ollama') {
     setImmediate(() => {
       const ollamaUrl = isLocalOllama(config.baseUrl) ? config.baseUrl : 'http://localhost:11434';
-      const kickstandUrl = isKickstand(config.baseUrl) ? config.baseUrl : 'http://localhost:11435';
-      SideCarClient.discoverAllAvailableModels(ollamaUrl, kickstandUrl)
+      SideCarClient.discoverAllAvailableModels(ollamaUrl)
         .then((models) => {
           if (models.length > 0) {
             const modelNames = models.map((m) => m.name).join(', ');
             logger.info(`[SideCar] Discovered ${models.length} available models: ${modelNames}`);
           } else {
-            logger.info('[SideCar] No models discovered from Ollama or Kickstand');
+            logger.info('[SideCar] No models discovered from Ollama');
           }
         })
         .catch((err) => {

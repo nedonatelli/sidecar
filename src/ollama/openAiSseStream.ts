@@ -15,7 +15,7 @@ import { getConfig } from '../config/settings.js';
  * Shared OpenAI-compatible SSE stream reader.
  *
  * Factored out of OpenAIBackend.streamChat so every backend that speaks
- * the `/v1/chat/completions` dialect (OpenAI, Kickstand, OpenRouter,
+ * the `/v1/chat/completions` dialect (OpenAI, OpenRouter,
  * LM Studio, vLLM, llama.cpp, text-generation-webui) can delegate the
  * tricky parts of stream parsing to one place. Handles:
  *

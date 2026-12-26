@@ -9,8 +9,8 @@ import { logger } from '../system/logger.js';
  *   `/api/show` lists the values a model accepts (`thinking.values`), and a
  *   level it doesn't list is silently replaced by its default, so a level is
  *   sent only when the model lists it.
- * - OpenAI-compatible servers (OpenAI, Gemini, Groq, Fireworks, OpenRouter,
- *   Kickstand): `reasoning_effort`. A server that refuses it gets the request
+ * - OpenAI-compatible servers (OpenAI, Gemini, Groq, Fireworks, OpenRouter):
+ *   `reasoning_effort`. A server that refuses it gets the request
  *   again without it, once, and that model isn't sent it again.
  * - Anthropic and Bedrock: `output_config.effort`, with the same fallback.
  *   Thinking itself is left at the model's own setting: SideCar doesn't replay

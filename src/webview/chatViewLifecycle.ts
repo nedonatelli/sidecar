@@ -55,7 +55,7 @@ export const THINKING_CONFIG_KEYS = [
 
 /**
  * The levels the header's Thinking picker offers on a backend (#655), or null
- * where SideCar sends no level (Copilot, Kickstand). On Ollama they are the
+ * where SideCar sends no level (Copilot). On Ollama they are the
  * current model's, from `/api/show`; pass them as `ollamaValues`.
  */
 export function thinkingPickerLevels(

@@ -6,7 +6,6 @@ import { ChatViewProvider } from './webview/chatView.js';
 import { registerAutoModeCommands } from './commands/autoModeCommands.js';
 import { getConfig, initSecrets, initConfigWatcher } from './config/settings.js';
 import { createClient } from './ollama/factory.js';
-import { registerBackendCommands } from './commands/backendCommands.js';
 import { registerPrAndReviewCommands } from './commands/prAndReviewCommands.js';
 import { registerSettingsCommands } from './commands/settingsCommands.js';
 import { registerAgentCommands } from './commands/agentCommands.js';
@@ -160,7 +159,6 @@ export function activate(context: ExtensionContext) {
     mcpManager,
   });
   registerHandoffCommands(context, { getChatProvider: () => chatProvider });
-  registerBackendCommands(context, () => chatProvider!.client);
   registerLmTools(context);
   registerDelegateTool(context, () => chatProvider!.client, mcpManager);
   registerArenaCommands(context, createClient, sidecarDir, mcpManager);

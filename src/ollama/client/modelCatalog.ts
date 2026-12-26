@@ -2,11 +2,10 @@
  * Model catalog + discovery — the provider-aware "what models exist?" layer of
  * SideCarClient, extracted as free functions so the client class stays focused
  * on the chat/completion path. Covers the installed-model listing per provider,
- * the Ollama pull stream, and cross-backend (Ollama + Kickstand) discovery.
+ * the Ollama pull stream, and local Ollama model discovery.
  */
 
 import type { ApiBackend } from '../backend.js';
-import { kickstandHeaders } from '../kickstandBackend.js';
 import { CopilotBackend } from '../copilotBackend.js';
 import { BedrockBackend } from '../bedrockBackend.js';
 
@@ -15,7 +14,6 @@ export type ProviderType =
   | 'ollama'
   | 'anthropic'
   | 'openai'
-  | 'kickstand'
   | 'openrouter'
   | 'groq'
   | 'fireworks'
@@ -30,10 +28,9 @@ export interface InstalledModel {
   size?: number;
   digest?: string;
   /**
-   * Model context window in tokens, when the backend exposes it. Kickstand
-   * reports the loaded `n_ctx` for loaded models and the native GGUF
-   * `<arch>.context_length` for unloaded models; Ollama and others leave
-   * this undefined (chat-path sizing goes through `getModelContextLength()`).
+   * Model context window in tokens, when the model list reports it. Most
+   * backends leave this undefined (chat-path sizing goes through
+   * `getModelContextLength()`).
    */
   contextLength?: number | null;
 }
@@ -167,37 +164,6 @@ export async function listInstalledModelsInner(ctx: ModelListContext): Promise<I
     return fetched.length > 0 ? fetched : fallback();
   }
 
-  if (provider === 'kickstand') {
-    // Kickstand's full registry — `/api/v1/models` — surfaces every
-    // downloaded model (loaded or not) plus GGUF-derived
-    // `context_length` for unloaded entries. The OAI `/v1/models`
-    // only reports loaded models, which would hide the user's real
-    // library in the picker. We filter on `status === 'ready'` so
-    // in-flight downloads don't pollute the dropdown.
-    try {
-      const response = await fetch(`${baseUrl}/api/v1/models`, {
-        headers: await kickstandHeaders(),
-      });
-      if (!response.ok) return [];
-      const data = (await response.json()) as Array<{
-        model_id: string;
-        size_bytes?: number | null;
-        status?: string;
-        context_length?: number | null;
-      }>;
-      return (data || [])
-        .filter((m) => m.status === 'ready' || m.status === undefined)
-        .map((m) => ({
-          name: m.model_id,
-          model: m.model_id,
-          size: m.size_bytes ?? 0,
-          contextLength: typeof m.context_length === 'number' ? m.context_length : null,
-        }));
-    } catch {
-      return [];
-    }
-  }
-
   if (provider === 'bedrock') {
     // Prefer a live query of the Bedrock control plane (ListInferenceProfiles
     // + ListFoundationModels, Anthropic-only). Falls back to a static list
@@ -318,17 +284,13 @@ export async function* pullModelStream(
 }
 
 /**
- * Discover and merge available models from both Ollama and Kickstand backends.
- * Probes each at its base URL with a 2-second timeout; an unreachable backend
- * is skipped silently. Deduplicates by model name.
+ * Discover the models a local Ollama server has installed. Probes its base
+ * URL with a 2-second timeout; an unreachable server yields an empty list.
+ * Deduplicates by model name.
  *
  * @param ollamaUrl   Base URL for Ollama (default: http://localhost:11434)
- * @param kickstandUrl Base URL for Kickstand (default: http://localhost:11435)
  */
-export async function discoverAllAvailableModels(
-  ollamaUrl = 'http://localhost:11434',
-  kickstandUrl = 'http://localhost:11435',
-): Promise<InstalledModel[]> {
+export async function discoverAllAvailableModels(ollamaUrl = 'http://localhost:11434'): Promise<InstalledModel[]> {
   const models: InstalledModel[] = [];
   const seen = new Set<string>();
 
@@ -349,30 +311,6 @@ export async function discoverAllAvailableModels(
     }
   } catch {
     // Ollama not available, continue
-  }
-
-  // Try Kickstand
-  try {
-    const url = kickstandUrl.replace(/\/+$/, '');
-    const llmmResponse = await fetch(`${url}/v1/models`, {
-      signal: AbortSignal.timeout(2000),
-    });
-    if (llmmResponse.ok) {
-      const data = (await llmmResponse.json()) as { data: { id: string; owned_by?: string }[] };
-      if (data.data) {
-        for (const m of data.data) {
-          if (!seen.has(m.id)) {
-            models.push({
-              name: m.id,
-              model: m.id,
-            });
-            seen.add(m.id);
-          }
-        }
-      }
-    }
-  } catch {
-    // Kickstand not available, continue
   }
 
   return models;
