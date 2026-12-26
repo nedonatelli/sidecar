@@ -6,6 +6,7 @@ import { OLLAMA_DEFAULT_MODEL, ANTHROPIC_DEFAULT_MODEL, detectProvider } from '.
 import type { RoutingRule } from '../ollama/modelRouter.js';
 import type { CapabilityTier } from '../ollama/modelCapability.js';
 import type { ScaffoldingOverrides } from '../agent/scaffoldingProfile.js';
+import { parseThinkingEffort, type ThinkingEffort } from '../ollama/thinkingEffort.js';
 
 // Re-export the public SecretStorage API from its extracted module so
 // every existing `import { initSecrets, ... } from '../config/settings.js'`
@@ -104,6 +105,8 @@ export interface SideCarConfig {
   agentSeed: number | null;
   ollamaNumCtx: number | null;
   ollamaDisableThinking: boolean;
+  /** `sidecar.thinking.effort` (#655); env `SIDECAR_THINKING_EFFORT` for headless runs. */
+  thinkingEffort: ThinkingEffort;
   agentMaxIterations: number;
   /**
    * True when the user set `sidecar.agentMaxIterations` themselves (user,
@@ -588,6 +591,9 @@ function readConfig(): SideCarConfig {
     agentSeed: cfg.get<number | null>('agentSeed', null),
     ollamaNumCtx: cfg.get<number | null>('ollama.numCtx', null),
     ollamaDisableThinking: cfg.get<boolean>('ollama.disableThinking', process.env.SIDECAR_DISABLE_THINKING === 'true'),
+    thinkingEffort: parseThinkingEffort(
+      cfg.get<string>('thinking.effort', process.env.SIDECAR_THINKING_EFFORT ?? 'default'),
+    ),
     agentMaxIterations: clampMin(cfg.get<number>('agentMaxIterations'), 1, 50),
     agentMaxIterationsSet: isUserSet(cfg.inspect<number>('agentMaxIterations')),
     agentMaxMessages: clampMin(cfg.get<number>('agentMaxMessages'), 5, 100),

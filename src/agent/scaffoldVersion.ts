@@ -80,6 +80,13 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **8.2.0** (2026-12) — a thinking level (`sidecar.thinking.effort`, env
+ *   `SIDECAR_THINKING_EFFORT`) is sent where the model accepts it: Ollama
+ *   `think`, `reasoning_effort` on OpenAI-compatible servers, `effort` on
+ *   Anthropic and Bedrock (#655). MINOR: a new setting, default `default`,
+ *   which sends what was sent before. One default change: with thinking off,
+ *   an Ollama model that can't stop thinking gets its lowest level, not
+ *   `false`.
  * - **8.1.13** (2026-12) — a text-only turn that says no change is needed,
  *   after reading and with nothing changed, gets the already-done check
  *   instead of "[No tools called]"; the unapplied-edit hint skips code that is
@@ -726,7 +733,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '8.1.13';
+export const SCAFFOLD_VERSION = '8.2.0';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */

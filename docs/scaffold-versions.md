@@ -40,6 +40,24 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 8.2.0 — Thinking levels, sent where the model accepts them (2026-12)
+
+MINOR: a new setting whose default sends the requests sent before.
+
+- **What changed:** `sidecar.thinking.effort` (env `SIDECAR_THINKING_EFFORT`
+  for headless runs) sets how much the model thinks. On Ollama it is sent as
+  `think`, only when the model's `/api/show` lists the level; on
+  OpenAI-compatible servers as `reasoning_effort`; on Anthropic and Bedrock as
+  `output_config.effort`. A server that refuses the field gets the request again
+  without it, and that model isn't sent it again. The chat header's on/off
+  switch is now a level picker that offers the current model's levels.
+- **Default change:** with thinking off (`off`, or `ollama.disableThinking`),
+  an Ollama model that can't stop thinking, such as Muse Glimmer 1.5, gets its
+  lowest level instead of `false`, which it takes without an error but keeps
+  thinking.
+- **Why:** every Muse Glimmer 1.5 result was at its highest level, xhigh, its
+  default, with no way to try lower levels (#655).
+
 ### 8.1.13 — A "no change needed" answer is checked, not told to use tools (2026-12)
 
 PATCH: only runs where the model declines a change request, or quotes code

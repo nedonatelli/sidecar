@@ -1,5 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { OpenAIBackend, ModelListError, apiFailureMessage, outputCapFor } from './openaiBackend.js';
+import { __resetEffortRefusedForTests } from './thinkingEffort.js';
+import { invalidateConfigCache } from '../config/settings.js';
 
 const mockFetch = vi.fn();
 vi.stubGlobal('fetch', mockFetch);
@@ -862,6 +864,60 @@ describe('OpenAIBackend GPT-6 request bodies (#229)', () => {
     for (const model of ['gpt-5', 'gpt-4o', 'o3-mini']) {
       expect(await bodyFor(model, { tools: true }), model).not.toHaveProperty('reasoning_effort');
     }
+  });
+
+  // #655: the thinking level, as reasoning_effort.
+  describe('thinking level (#655)', () => {
+    // getConfig caches; the env fallback is read when the cache is rebuilt.
+    const setLevel = (level: string) => {
+      process.env.SIDECAR_THINKING_EFFORT = level;
+      invalidateConfigCache();
+    };
+    beforeEach(() => __resetEffortRefusedForTests());
+    afterEach(() => {
+      delete process.env.SIDECAR_THINKING_EFFORT;
+      invalidateConfigCache();
+    });
+
+    it('sends the level as reasoning_effort, and off as none', async () => {
+      setLevel('high');
+      expect((await bodyFor('gpt-5', { tools: true })).reasoning_effort).toBe('high');
+      setLevel('off');
+      expect((await bodyFor('gpt-5')).reasoning_effort).toBe('none');
+    });
+
+    it('keeps the forced none for gpt-6-sol/luna with tools, whatever the level', async () => {
+      setLevel('xhigh');
+      expect((await bodyFor('gpt-6-sol', { tools: true })).reasoning_effort).toBe('none');
+      expect((await bodyFor('gpt-6-sol')).reasoning_effort).toBe('xhigh');
+    });
+
+    it('a server that refuses it gets the request again without it, and never again for that model', async () => {
+      setLevel('low');
+      const backend = new OpenAIBackend('https://groq.example/openai', 'k');
+      const run = async () => {
+        for await (const _e of backend.streamChat('llama-x', '', [{ role: 'user', content: 'hi' }])) {
+          // consume
+        }
+      };
+      mockFetch
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 400,
+          statusText: 'Bad Request',
+          text: async () => '{"error":{"message":"reasoning_effort is not supported with this model"}}',
+        })
+        .mockResolvedValueOnce({ ok: true, body: sseBody([chunk('ok', true), '[DONE]']) });
+      await run();
+      const sent = mockFetch.mock.calls.map((c) => JSON.parse(c[1].body));
+      expect(sent).toHaveLength(2);
+      expect(sent[0].reasoning_effort).toBe('low');
+      expect(sent[1]).not.toHaveProperty('reasoning_effort');
+
+      mockFetch.mockResolvedValueOnce({ ok: true, body: sseBody([chunk('ok', true), '[DONE]']) });
+      await run();
+      expect(JSON.parse(mockFetch.mock.calls.at(-1)![1].body)).not.toHaveProperty('reasoning_effort');
+    });
   });
 
   it('caps gpt-6 output at its 128K limit on the official API', () => {

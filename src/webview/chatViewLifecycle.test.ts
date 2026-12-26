@@ -85,28 +85,86 @@ describe('UI_CONFIG_KEYS', () => {
   });
 });
 
-describe('buildThinkingStateMessage (header Thinking switch)', () => {
-  it('shows the switch only when the active backend is Ollama', () => {
-    const msg = (baseUrl: string, provider: string) =>
-      buildThinkingStateMessage({ baseUrl, provider, ollamaDisableThinking: false } as never);
+describe('buildThinkingStateMessage (header Thinking picker, #655)', () => {
+  const msg = (baseUrl: string, provider: string, values: (string | boolean)[] | null = null) =>
+    buildThinkingStateMessage(
+      { baseUrl, provider, ollamaDisableThinking: false, thinkingEffort: 'default' } as never,
+      values,
+    );
+
+  it('is shown on every backend that takes a level, and hidden on the ones that do not', () => {
     expect(msg('http://localhost:11434', 'auto').thinkingSupported).toBe(true);
     expect(msg('http://gpu-box:8080', 'ollama').thinkingSupported).toBe(true);
-    expect(msg('https://api.anthropic.com', 'auto').thinkingSupported).toBe(false);
-    expect(msg('http://localhost:11435', 'auto').thinkingSupported).toBe(false);
-    expect(msg('http://localhost:11434', 'openai').thinkingSupported).toBe(false);
+    expect(msg('https://api.anthropic.com', 'auto').thinkingSupported).toBe(true);
+    expect(msg('http://localhost:11434', 'openai').thinkingSupported).toBe(true);
+    expect(msg('x', 'bedrock').thinkingSupported).toBe(true);
+    expect(msg('x', 'gemini').thinkingSupported).toBe(true);
+    expect(msg('x', 'copilot').thinkingSupported).toBe(false);
+    expect(msg('x', 'kickstand').thinkingSupported).toBe(false);
   });
 
-  it('switch on means disableThinking is false', () => {
+  it("offers an Ollama model's own levels", () => {
+    expect(msg('http://localhost:11434', 'auto', [false, true]).thinkingLevels).toEqual(['default', 'off']);
+    expect(msg('http://localhost:11434', 'auto', ['low', 'medium', 'high', 'xhigh']).thinkingLevels).toEqual([
+      'default',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+    ]);
+  });
+
+  it('offers effort levels on Anthropic and reasoning levels on OpenAI-compatible servers', () => {
+    expect(msg('https://api.anthropic.com', 'auto').thinkingLevels).toEqual([
+      'default',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ]);
+    expect(msg('x', 'openai').thinkingLevels).toEqual([
+      'default',
+      'off',
+      'minimal',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ]);
+  });
+
+  it('shows the level in force, reading the older setting as off', () => {
     const base = { baseUrl: 'http://localhost:11434', provider: 'auto' } as const;
-    expect(buildThinkingStateMessage({ ...base, ollamaDisableThinking: false })).toEqual({
+    expect(buildThinkingStateMessage({ ...base, ollamaDisableThinking: false, thinkingEffort: 'default' })).toEqual({
       command: 'thinkingState',
       thinkingSupported: true,
+      thinkingLevels: ['default', 'off'],
+      thinkingLevel: 'default',
       thinkingEnabled: true,
     });
-    expect(buildThinkingStateMessage({ ...base, ollamaDisableThinking: true }).thinkingEnabled).toBe(false);
+    const off = buildThinkingStateMessage({ ...base, ollamaDisableThinking: true, thinkingEffort: 'default' });
+    expect(off.thinkingLevel).toBe('off');
+    expect(off.thinkingEnabled).toBe(false);
   });
 
-  it('re-syncs on the setting itself and on a backend switch', () => {
-    expect(THINKING_CONFIG_KEYS).toEqual(['sidecar.ollama.disableThinking', 'sidecar.baseUrl', 'sidecar.provider']);
+  it('keeps a set level the list lacks, so the picker shows what is set', () => {
+    const m = buildThinkingStateMessage(
+      { baseUrl: 'http://localhost:11434', provider: 'auto', ollamaDisableThinking: false, thinkingEffort: 'max' },
+      [false, true],
+    );
+    expect(m.thinkingLevels).toEqual(['default', 'off', 'max']);
+    expect(m.thinkingLevel).toBe('max');
+  });
+
+  it('re-syncs on either setting, a model switch and a backend switch', () => {
+    expect(THINKING_CONFIG_KEYS).toEqual([
+      'sidecar.thinking.effort',
+      'sidecar.ollama.disableThinking',
+      'sidecar.model',
+      'sidecar.baseUrl',
+      'sidecar.provider',
+    ]);
   });
 });

@@ -12,6 +12,7 @@ import {
 } from './anthropicBackend.js';
 import { invalidateConfigCache } from '../config/settings.js';
 import { AGENT_MAX_OUTPUT_TOKENS } from '../config/constants.js';
+import { __resetEffortRefusedForTests } from './thinkingEffort.js';
 
 const mockFetch = vi.fn();
 vi.stubGlobal('fetch', mockFetch);
@@ -884,6 +885,80 @@ describe('output cap and Bedrock ids (#363)', () => {
       void _;
     }
     expect(JSON.parse(mockFetch.mock.calls[0][1].body).max_tokens).toBe(4096);
+  });
+});
+
+// #655: the thinking level, as output_config.effort.
+describe('AnthropicBackend: thinking level (#655)', () => {
+  beforeEach(() => {
+    mockFetch.mockReset();
+    __resetEffortRefusedForTests();
+  });
+  afterEach(() => {
+    delete process.env.SIDECAR_THINKING_EFFORT;
+    invalidateConfigCache();
+  });
+
+  const ok = () => ({
+    ok: true,
+    body: sseBody([sse({ type: 'message_delta', delta: { stop_reason: 'end_turn' } })]),
+  });
+  async function send(level: string | undefined, model = 'claude-opus-5-5'): Promise<void> {
+    if (level === undefined) delete process.env.SIDECAR_THINKING_EFFORT;
+    else process.env.SIDECAR_THINKING_EFFORT = level;
+    invalidateConfigCache();
+    const backend = new AnthropicBackend('https://api.anthropic.com', 'test-key');
+    for await (const _ of backend.streamChat(model, '', [{ role: 'user', content: 'hi' }])) void _;
+  }
+  const bodies = () => mockFetch.mock.calls.map((c) => JSON.parse(c[1].body));
+
+  it('sends no output_config or thinking at the default level', async () => {
+    mockFetch.mockResolvedValueOnce(ok());
+    await send(undefined);
+    expect(bodies()[0]).not.toHaveProperty('output_config');
+    expect(bodies()[0]).not.toHaveProperty('thinking');
+  });
+
+  it('sends the level as output_config.effort, and leaves thinking to the model', async () => {
+    mockFetch.mockResolvedValueOnce(ok());
+    await send('xhigh');
+    expect(bodies()[0].output_config).toEqual({ effort: 'xhigh' });
+    expect(bodies()[0]).not.toHaveProperty('thinking');
+  });
+
+  it('sends off as low, the lowest effort', async () => {
+    mockFetch.mockResolvedValueOnce(ok());
+    await send('off');
+    expect(bodies()[0].output_config).toEqual({ effort: 'low' });
+  });
+
+  it('a model that refuses effort gets the request again without it, and never again', async () => {
+    mockFetch
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 400,
+        statusText: 'Bad Request',
+        text: async () => '{"type":"error","error":{"message":"output_config.effort: not supported on this model"}}',
+      })
+      .mockResolvedValueOnce(ok())
+      .mockResolvedValueOnce(ok());
+    await send('high', 'claude-haiku-4-5');
+    expect(bodies()).toHaveLength(2);
+    expect(bodies()[0].output_config).toEqual({ effort: 'high' });
+    expect(bodies()[1]).not.toHaveProperty('output_config');
+    await send('high', 'claude-haiku-4-5');
+    expect(bodies()[2]).not.toHaveProperty('output_config');
+  });
+
+  it('reports any other 400 as before, without a retry', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 400,
+      statusText: 'Bad Request',
+      text: async () => 'prompt is too long',
+    });
+    await expect(send('high')).rejects.toThrow(/400 Bad Request — prompt is too long/);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 });
 

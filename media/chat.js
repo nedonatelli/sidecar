@@ -1158,21 +1158,32 @@
     vscode.postMessage({ command: 'compactContext' });
   });
 
-  // --- Thinking switch (header, Ollama only) ---
-  // Pressed = thinking on = `sidecar.ollama.disableThinking` false. The
-  // extension owns the value: it sends `thinkingState` at load, on a backend
-  // switch and whenever the setting changes (settings UI, another window).
-  const thinkingBtn = document.getElementById('thinking-btn');
-  function applyThinkingState(supported, enabled) {
-    thinkingBtn.classList.toggle('hidden', !supported);
-    thinkingBtn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+  // --- Thinking picker (header, #655) ---
+  // The extension owns the value (`sidecar.thinking.effort`) and the choices:
+  // it sends `thinkingState` with the levels this backend, and on Ollama this
+  // model, accepts, at load, on a model or backend switch and whenever the
+  // setting changes (settings UI, another window).
+  const thinkingPicker = document.getElementById('thinking-picker');
+  const thinkingSelect = document.getElementById('thinking-level');
+  const THINKING_LABELS = { default: 'Default', off: 'Off', xhigh: 'Extra high' };
+  function thinkingLabel(level) {
+    return THINKING_LABELS[level] || level.charAt(0).toUpperCase() + level.slice(1);
   }
-  thinkingBtn.addEventListener('click', () => {
-    const enabled = thinkingBtn.getAttribute('aria-pressed') !== 'true';
-    // Flip at once; the setting's change event confirms it, and a failed
-    // write sends the old state back.
-    applyThinkingState(true, enabled);
-    vscode.postMessage({ command: 'setThinking', thinkingEnabled: enabled });
+  function applyThinkingState(supported, levels, level) {
+    thinkingPicker.classList.toggle('hidden', !supported);
+    thinkingSelect.textContent = '';
+    for (const value of levels) {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = thinkingLabel(value);
+      thinkingSelect.appendChild(option);
+    }
+    thinkingSelect.value = level;
+  }
+  thinkingSelect.addEventListener('change', () => {
+    // The setting's change event confirms it, and a failed write sends the
+    // old state back.
+    vscode.postMessage({ command: 'setThinkingLevel', thinkingLevel: thinkingSelect.value });
   });
 
   // --- Settings menu (☰ menu button in the header) ---
@@ -4717,7 +4728,11 @@
         break;
 
       case 'thinkingState':
-        applyThinkingState(event.data.thinkingSupported === true, event.data.thinkingEnabled !== false);
+        applyThinkingState(
+          event.data.thinkingSupported === true,
+          Array.isArray(event.data.thinkingLevels) ? event.data.thinkingLevels : [],
+          typeof event.data.thinkingLevel === 'string' ? event.data.thinkingLevel : 'default',
+        );
         break;
 
       case 'indexingStatus':

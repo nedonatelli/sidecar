@@ -49,7 +49,7 @@ export interface WebviewMessage {
     | 'acceptAllChanges'
     | 'deleteMessage'
     | 'toggleVerbose'
-    | 'setThinking'
+    | 'setThinkingLevel'
     | 'compactContext'
     | 'showSystemPrompt'
     | 'reconnect'
@@ -158,8 +158,8 @@ export interface WebviewMessage {
   pcmBase64?: string;
   /** Voice input: 'audio/pcm-f32le' for local path, raw mime for server fallback path. */
   mimeType?: string;
-  /** setThinking: the header Thinking switch's new position (true = thinking on). */
-  thinkingEnabled?: boolean;
+  /** setThinkingLevel: the level chosen in the header's Thinking picker (#655). */
+  thinkingLevel?: string;
 }
 
 export interface ExtensionMessage {
@@ -296,8 +296,11 @@ export interface ExtensionMessage {
   expandThinking?: boolean;
   /** thinkingState: whether the header's Thinking switch applies (Ollama only). */
   thinkingSupported?: boolean;
-  /** thinkingState: switch position; setThinking: the position the user chose. */
+  /** thinkingState: false when the level in force is off (kept for older listeners). */
   thinkingEnabled?: boolean;
+  /** thinkingState: the levels the picker offers, and the one in force (#655). */
+  thinkingLevels?: string[];
+  thinkingLevel?: string;
   chatDensity?: 'compact' | 'normal' | 'comfortable';
   chatFontSize?: number;
   chatAccentColor?: string;
@@ -479,8 +482,8 @@ export function getChatWebviewHtml(webview: Webview, extensionUri: Uri): string 
         </option>
       </select>
       <div id="chat-actions">
-        <!-- Thinking switch: Ollama only; hidden until the extension sends thinkingState. -->
-        <button id="thinking-btn" class="hidden" aria-label="Thinking" aria-pressed="true" data-tooltip="Let the model think before answering (Ollama)"><span class="thinking-icon" aria-hidden="true">&#128173;</span></button>
+        <!-- Thinking picker (#655): hidden until the extension sends thinkingState with this backend's levels. -->
+        <label id="thinking-picker" class="hidden" data-tooltip="How much the model thinks before answering"><span class="thinking-icon" aria-hidden="true">&#128173;</span><select id="thinking-level" aria-label="Thinking level"></select></label>
         <button id="new-chat-btn" data-tooltip="New Chat" aria-label="New Chat">+</button>
         <button id="history-btn" data-tooltip="Conversation History" aria-label="Conversation History">&#128172;</button>
         <button id="compact-btn" data-tooltip="Compact Context" aria-label="Compact Context">&#9986;</button>

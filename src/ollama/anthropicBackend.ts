@@ -13,6 +13,13 @@ import { abortableRead } from './streamUtils.js';
 import { RateLimitStore } from './rateLimitState.js';
 import { parseAnthropicRateLimitHeaders } from './rateLimitHeaders.js';
 import { sidecarFetch } from './sidecarFetch.js';
+import {
+  EFFORT_REJECTED,
+  effectiveThinkingEffort,
+  effortRefusedFor,
+  recordEffortRefused,
+  resolveAnthropicEffort,
+} from './thinkingEffort.js';
 import { translateAnthropicStream } from './anthropicStreamTranslate.js';
 import { repairDanglingToolUses } from './toolPairing.js';
 
@@ -267,35 +274,57 @@ export class AnthropicBackend implements ApiBackend {
       body.tools = prepareToolsForCache(tools);
     }
 
+    // #655: the thinking level as `output_config.effort`. Thinking itself stays
+    // at the model's own setting: an explicitly enabled thinking mode needs
+    // the thinking blocks replayed across a tool loop, which SideCar doesn't do.
+    const effort = effortRefusedFor(this.messagesUrl, model)
+      ? undefined
+      : resolveAnthropicEffort(effectiveThinkingEffort({ thinkingEffort: cfg.thinkingEffort }), model);
+    if (effort !== undefined) body.output_config = { effort };
+
     // Pre-check against the last known rate-limit budget. sidecarFetch
     // waits the computed time (if any), or throws RateLimitWaitTooLongError
     // when the wait would exceed MAX_RATE_LIMIT_WAIT_MS — better than burning
     // a retry on a request the server is guaranteed to reject. The store
     // is refreshed from response headers before we inspect `response.ok`,
     // so a 429 still updates the budget for the next wait.
-    const response = await sidecarFetch(
-      this.messagesUrl,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-api-key': this.apiKey,
-          'anthropic-version': '2023-06-01',
+    const send = () =>
+      sidecarFetch(
+        this.messagesUrl,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-api-key': this.apiKey,
+            'anthropic-version': '2023-06-01',
+          },
+          body: JSON.stringify(body),
+          signal,
         },
-        body: JSON.stringify(body),
-        signal,
-      },
-      {
-        rateLimits: this.rateLimits,
-        estimatedTokens: estimateRequestTokens(systemPrompt, messages, maxOutputTokens),
-        maxRateLimitWaitMs: MAX_RATE_LIMIT_WAIT_MS,
-        parseRateLimitHeaders: parseAnthropicRateLimitHeaders,
-        label: 'anthropic',
-      },
-    );
+        {
+          rateLimits: this.rateLimits,
+          estimatedTokens: estimateRequestTokens(systemPrompt, messages, maxOutputTokens),
+          maxRateLimitWaitMs: MAX_RATE_LIMIT_WAIT_MS,
+          parseRateLimitHeaders: parseAnthropicRateLimitHeaders,
+          label: 'anthropic',
+        },
+      );
+    let response = await send();
+    // A model that takes no effort (#655): once more without it, and none to
+    // this model from now on.
+    let readError: string | undefined;
+    if (!response.ok && response.status === 400 && body.output_config !== undefined) {
+      readError = await response.text().catch(() => '');
+      if (EFFORT_REJECTED.test(readError)) {
+        recordEffortRefused(this.messagesUrl, model, 'effort');
+        delete body.output_config;
+        response = await send();
+        readError = undefined;
+      }
+    }
 
     if (!response.ok) {
-      const errorText = await response.text().catch(() => '');
+      const errorText = readError ?? (await response.text().catch(() => ''));
       throw new Error(
         `Anthropic API request failed: ${response.status} ${response.statusText}${errorText ? ` — ${errorText}` : ''}`,
       );
