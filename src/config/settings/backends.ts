@@ -1,10 +1,10 @@
 // ---------------------------------------------------------------------------
 // Backend profiles — one-click switching between Ollama / Anthropic /
-// Kickstand / OpenAI / OpenRouter / Groq / Fireworks without hand-editing
+// OpenAI / OpenRouter / Groq / Fireworks without hand-editing
 // four separate settings.
 //
 // Also home to the URL-pattern-matching provider detectors (`isLocalOllama`
-// / `isAnthropic` / `isKickstand` / ...) and the router that picks the
+// / `isAnthropic` / ...) and the router that picks the
 // runtime provider when the user leaves `sidecar.provider` on `auto`.
 // ---------------------------------------------------------------------------
 
@@ -23,7 +23,6 @@ export interface BackendProfile {
     | 'ollama'
     | 'anthropic'
     | 'openai'
-    | 'kickstand'
     | 'openrouter'
     | 'groq'
     | 'fireworks'
@@ -39,12 +38,6 @@ export interface BackendProfile {
   secretKey: string | null;
   /** Short description shown in the menu under the name. */
   description: string;
-  /**
-   * Not offered in the backend menus or to `switch_backend`. The profile is
-   * kept so a configuration that already uses it is still recognized and
-   * still works.
-   */
-  hidden?: boolean;
 }
 
 /** Shipped default model (Ollama). Also used as a sentinel: when `sidecar.model`
@@ -119,18 +112,6 @@ export const BUILT_IN_BACKEND_PROFILES: readonly BackendProfile[] = [
       'Fireworks serves open-weight models (GLM, DeepSeek, Kimi, Qwen) via a fast OpenAI-compatible endpoint. Cheaper than OpenAI for comparable capability. Serverless models change often; pick one from the model list. Requires an API key from fireworks.ai.',
   },
   {
-    id: 'kickstand',
-    name: 'Kickstand',
-    provider: 'kickstand',
-    baseUrl: 'http://localhost:11435',
-    defaultModel: '',
-    secretKey: null,
-    description:
-      'Self-hosted Kickstand LLM client backend — manage, load, and run GGUF and MLX models locally with GPU acceleration. No API key required; SideCar reads the auto-generated token automatically.',
-    // Not released: kept working for existing setups, not offered.
-    hidden: true,
-  },
-  {
     id: 'bedrock',
     name: 'AWS Bedrock',
     provider: 'bedrock',
@@ -167,9 +148,6 @@ export const BUILT_IN_BACKEND_PROFILES: readonly BackendProfile[] = [
       'Use SideCar with your existing GitHub Copilot subscription — no separate API key needed. Requires GitHub Copilot extension installed and signed in.',
   },
 ] as const;
-
-/** The profiles the backend menus and `switch_backend` offer. */
-export const MENU_BACKEND_PROFILES: readonly BackendProfile[] = BUILT_IN_BACKEND_PROFILES.filter((p) => !p.hidden);
 
 /** Match the current baseUrl against a built-in profile, if any. */
 export function detectActiveProfile(baseUrl: string): BackendProfile | null {
@@ -249,25 +227,6 @@ export async function applyCustomEndpoint(baseUrl: string, apiKey: string): Prom
 }
 
 /**
- * Query a Kickstand server for its first loaded model.
- * Used when switching to Kickstand to auto-select a model.
- */
-async function queryKickstandFirstModel(baseUrl: string): Promise<string> {
-  try {
-    const resp = await fetch(`${baseUrl}/v1/models`, {
-      method: 'GET',
-      headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(3000),
-    });
-    if (!resp.ok) return '';
-    const data = (await resp.json()) as { data?: Array<{ id: string }> };
-    return data.data?.[0]?.id ?? '';
-  } catch {
-    return '';
-  }
-}
-
-/**
  * The first chat model Copilot offers this user. Used when switching to
  * Copilot, whose profile has no fixed default. Empty when Copilot isn't
  * installed or signed in; the model setting is then left as it was.
@@ -297,11 +256,8 @@ export async function applyBackendProfile(
   await cfg.update('provider', profile.provider, true);
   await cfg.update('baseUrl', profile.baseUrl, true);
 
-  // Determine model to use: explicit default, or query Kickstand for first loaded model
+  // Determine model to use: explicit default, or Copilot's first chat model
   let modelToSet = profile.defaultModel;
-  if (!modelToSet && profile.provider === 'kickstand') {
-    modelToSet = await queryKickstandFirstModel(profile.baseUrl);
-  }
   if (!modelToSet && profile.provider === 'copilot') {
     modelToSet = await queryCopilotFirstModel();
   }
@@ -366,10 +322,6 @@ export function isLocalOllama(baseUrl: string): boolean {
 
 export function isAnthropic(baseUrl: string): boolean {
   return baseUrl.includes('anthropic.com');
-}
-
-export function isKickstand(baseUrl: string): boolean {
-  return baseUrl.includes('localhost:11435') || baseUrl.includes('127.0.0.1:11435');
 }
 
 /**
@@ -478,7 +430,6 @@ export function detectProvider(
     | 'ollama'
     | 'anthropic'
     | 'openai'
-    | 'kickstand'
     | 'openrouter'
     | 'groq'
     | 'fireworks'
@@ -490,7 +441,6 @@ export function detectProvider(
   | 'ollama'
   | 'anthropic'
   | 'openai'
-  | 'kickstand'
   | 'openrouter'
   | 'groq'
   | 'fireworks'
@@ -501,7 +451,6 @@ export function detectProvider(
   if (provider !== 'auto') return provider;
   if (isLocalOllama(baseUrl)) return 'ollama';
   if (isAnthropic(baseUrl)) return 'anthropic';
-  if (isKickstand(baseUrl)) return 'kickstand';
   if (isOpenRouter(baseUrl)) return 'openrouter';
   if (isGroq(baseUrl)) return 'groq';
   if (isFireworks(baseUrl)) return 'fireworks';
@@ -558,7 +507,7 @@ export function isLocalOpenAiCompatible(baseUrl: string, provider: Parameters<ty
 /**
  * Read a model's context window from an OpenAI-style `/v1/models` response.
  * The field is not standard: vLLM reports `max_model_len` (the server's real
- * `--max-model-len` limit), Kickstand / together.ai / OpenRouter report
+ * `--max-model-len` limit), together.ai / OpenRouter report
  * `context_length`. Returns null when the model or the field is absent.
  * llama.cpp's `meta.n_ctx_train` is deliberately ignored — it is the training
  * context, not what the server was started with.
@@ -586,8 +535,6 @@ export function providerDisplayLabel(provider: ReturnType<typeof detectProvider>
       return 'OpenAI';
     case 'openai-compat':
       return 'OpenAI-compatible';
-    case 'kickstand':
-      return 'Kickstand';
     case 'openrouter':
       return 'OpenRouter';
     case 'groq':

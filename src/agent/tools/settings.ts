@@ -2,7 +2,7 @@ import { redactSecrets as patternRedact } from '../securityScanner.js';
 import { workspace, ConfigurationTarget, extensions } from 'vscode';
 import type { ToolDefinition } from '../../ollama/types.js';
 import { formatToolError, type RegisteredTool } from './shared.js';
-import { MENU_BACKEND_PROFILES, applyBackendProfile } from '../../config/settings.js';
+import { BUILT_IN_BACKEND_PROFILES, applyBackendProfile } from '../../config/settings.js';
 
 // Settings tools: read / modify SideCar's own VS Code configuration from
 // within an agent turn. The two mutating tools (`switch_backend`,
@@ -128,9 +128,9 @@ export const switchBackendDef: ToolDefinition = {
 export async function switchBackend(input: Record<string, unknown>): Promise<string> {
   const profileId = (input.profile as string) || '';
   if (!profileId) return 'Error: profile id is required.';
-  const profile = MENU_BACKEND_PROFILES.find((p) => p.id === profileId);
+  const profile = BUILT_IN_BACKEND_PROFILES.find((p) => p.id === profileId);
   if (!profile) {
-    const known = MENU_BACKEND_PROFILES.map((p) => p.id).join(', ');
+    const known = BUILT_IN_BACKEND_PROFILES.map((p) => p.id).join(', ');
     return `Unknown backend profile "${profileId}". Known profiles: ${known}.`;
   }
   try {

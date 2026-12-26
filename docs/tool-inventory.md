@@ -14,7 +14,7 @@ nav_section: 'Extend'
 
 ## TL;DR
 
-SideCar ships **87 built-in agent tools** (pinned by `tools.test.ts`) across ~34 tool-group files in `src/agent/tools/` (plus the inline tools in `tools.ts`). The original review flagged this as feature sprawl threatening a small-team project. The data says the situation is **better than it looks** — two mitigations already exist:
+SideCar ships **84 built-in agent tools** (pinned by `tools.test.ts`) across ~34 tool-group files in `src/agent/tools/` (plus the inline tools in `tools.ts`). The original review flagged this as feature sprawl threatening a small-team project. The data says the situation is **better than it looks** — two mitigations already exist:
 
 1. **Config gating** — extended tool groups are excluded from the LLM catalog when their `sidecar.*.enabled` flag is off. `TOOL_REGISTRY` is a complete static catalog; the gate is applied **dynamically per request** by `getEnabledBuiltInTools(cfg)` (see `GATED_TOOL_GROUPS` in [tools.ts](https://github.com/nedonatelli/sidecar/blob/main/src/agent/tools.ts)).
 2. **Tier stubbing** — `getToolDefinitionsForTier('full', …)` sends non-core built-ins as one-line stubs (name + first sentence + `describe_tool` pointer) instead of full schemas, so extended tools cost ~1 line of catalog each.

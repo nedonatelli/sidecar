@@ -1052,8 +1052,8 @@ describe('complete() on reasoning models (#421)', () => {
 });
 
 // #642: the exact messages an OpenAI-compatible request carries for a tool
-// exchange. OpenAI, Groq, Fireworks, OpenRouter, Gemini and Kickstand all
-// build their messages here.
+// exchange. OpenAI, Groq, Fireworks, OpenRouter and Gemini all build their
+// messages here.
 describe('toOpenAIMessages: tool exchanges (#642)', () => {
   it('sends a two-turn exchange with parallel calls exactly', async () => {
     const { toOpenAIMessages } = await import('./openaiBackend.js');

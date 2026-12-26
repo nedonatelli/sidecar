@@ -275,7 +275,7 @@ export interface PruneResult {
 /**
  * Top-level pruner entry point used by the Anthropic and OpenAI backends.
  * When `opts.enabled` is false, this is a no-op and returns the inputs
- * unchanged so the Ollama/Kickstand path can share the code.
+ * unchanged so the Ollama path can share the code.
  */
 export function prunePrompt(systemPrompt: string, messages: ChatMessage[], opts: PrunerOptions): PruneResult {
   if (!opts.enabled) {

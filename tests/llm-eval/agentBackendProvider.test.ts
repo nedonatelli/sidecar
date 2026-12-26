@@ -4,7 +4,7 @@ import { detectProvider } from '../../src/config/settings/backends.js';
 
 // #578 item 10: the harness passes its backend's name as the client's provider.
 // Left to the URL, SideCarClient sniffs ports, so SIDECAR_EVAL_BASE_URL pointing
-// at a second Ollama on :11435 was run as Kickstand: no seed, max_tokens 4096.
+// at a second Ollama on :11435 was run as another backend: no seed, max_tokens 4096.
 describe('agent-eval backend provider', () => {
   beforeEach(() => vi.stubEnv('SIDECAR_EVAL_BASE_URL', ''));
   afterEach(() => vi.unstubAllEnvs());
@@ -17,8 +17,8 @@ describe('agent-eval backend provider', () => {
     }
   });
 
-  it('keeps Ollama on a second port, where the URL alone says Kickstand', () => {
-    expect(detectProvider('http://localhost:11435', 'auto')).toBe('kickstand');
+  it('keeps Ollama on a second port, where the URL alone says OpenAI', () => {
+    expect(detectProvider('http://localhost:11435', 'auto')).toBe('openai');
     expect(detectProvider('http://localhost:11435', AGENT_BACKENDS.ollama.name)).toBe('ollama');
   });
 });

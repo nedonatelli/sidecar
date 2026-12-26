@@ -1260,7 +1260,7 @@ export async function runAgentLoop(
 
       // Cap tool results before accounting so totalChars reflects what
       // the model will actually see. Without this a single broad grep
-      // (e.g. "grep kickstand") can return hundreds of KB and exhaust
+      // (e.g. "grep client") can return hundreds of KB and exhaust
       // the token budget even in a fresh conversation, because the raw
       // size is counted even though the backend truncates it anyway.
       // run_command is exempt from the pruner's dedup (nondeterministicOutput),

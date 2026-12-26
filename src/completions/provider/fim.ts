@@ -176,7 +176,7 @@ export class SideCarCompletionProvider implements InlineCompletionItemProvider {
 
       this.client.routeForDispatch({ role: 'completion' });
       const providerType = this.client.getProviderType();
-      const isLocalFim = this.client.isLocalOllama() || providerType === 'kickstand';
+      const isLocalFim = this.client.isLocalOllama();
 
       if (isLocalFim) {
         const cfg = getConfig();

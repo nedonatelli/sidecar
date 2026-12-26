@@ -159,8 +159,8 @@ describe('tools.ts', () => {
       expect(TOOL_REGISTRY.length).toBeGreaterThan(0);
     });
 
-    it('ships exactly 87 distinct built-in tools (the published count)', () => {
-      // The headline "87 built-in tools" in README + docs is this number:
+    it('ships exactly 84 distinct built-in tools (the published count)', () => {
+      // The headline "84 built-in tools" in README + docs is this number:
       // every registry tool, plus the two definitions getToolDefinitions
       // appends outside the registry — spawn_agent (always advertised) and
       // delegate_task (cloud + opt-in). Pinned so the docs can't silently
@@ -170,12 +170,13 @@ describe('tools.ts', () => {
       // v0.116: +mutation_test (verify-the-verifier), +synthesize_property_test (§5 pillar 3),
       // +query_code_graph (code-graph query interface).
       // v0.119: +update_plan (S1 externalized planning).
+      // #658: -kickstand_list_loras, -kickstand_attach_lora, -kickstand_detach_lora (Kickstand removed).
       const builtInNames = new Set([
         ...TOOL_REGISTRY.map((t) => t.definition.name),
         SPAWN_AGENT_DEFINITION.name,
         DELEGATE_TASK_DEFINITION.name,
       ]);
-      expect(builtInNames.size).toBe(87);
+      expect(builtInNames.size).toBe(84);
     });
 
     it('every registry tool name is unique', () => {
@@ -332,9 +333,9 @@ describe('tools.ts', () => {
 
     it('includes delegate_task when delegateTaskEnabled and provider is anthropic', async () => {
       const settings = await import('../config/settings.js');
-      // Persistent (not Once): detectProvider is consulted more than once now —
-      // also by the kickstand relevance gate — so a single queued return would
-      // be consumed before the delegate_task check.
+      // Persistent (not Once): detectProvider may be consulted more than once,
+      // so a single queued return could be consumed before the delegate_task
+      // check.
       vi.mocked(settings.detectProvider).mockReturnValue('anthropic');
       try {
         const defs = getToolDefinitions(undefined, {
@@ -371,19 +372,6 @@ describe('tools.ts', () => {
       const on = getToolDefinitions(undefined, { ...base, zoteroUserId: '123', zoteroApiKey: 'key' } as never);
       expect(off.some((d) => d.name === 'zotero_search')).toBe(false);
       expect(on.some((d) => d.name === 'zotero_search')).toBe(true);
-    });
-
-    it('relevance-gates kickstand tools on the active provider', async () => {
-      const settings = await import('../config/settings.js');
-      const base = { baseUrl: 'http://localhost:11434', provider: 'auto', customTools: [], delegateTaskEnabled: false };
-      // Default mock provider is 'ollama' → kickstand tools hidden.
-      expect(getToolDefinitions(undefined, base as never).some((d) => d.name === 'kickstand_list_loras')).toBe(false);
-      vi.mocked(settings.detectProvider).mockReturnValue('kickstand');
-      try {
-        expect(getToolDefinitions(undefined, base as never).some((d) => d.name === 'kickstand_list_loras')).toBe(true);
-      } finally {
-        vi.mocked(settings.detectProvider).mockReturnValue('ollama');
-      }
     });
   });
 

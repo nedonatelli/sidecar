@@ -10,7 +10,6 @@ import {
   contextLengthFromModelsList,
   isLocalOllama,
   isAnthropic,
-  isKickstand,
   isOpenRouter,
   isGroq,
   isFireworks,
@@ -20,7 +19,6 @@ import {
   BUILT_IN_BACKEND_PROFILES,
   OLLAMA_DEFAULT_MODEL,
   ANTHROPIC_DEFAULT_MODEL,
-  MENU_BACKEND_PROFILES,
 } from './backends.js';
 
 describe('detectActiveProfile', () => {
@@ -130,18 +128,6 @@ describe('URL detector helpers', () => {
     });
   });
 
-  describe('isKickstand', () => {
-    it('returns true for localhost:11435', () => {
-      expect(isKickstand('http://localhost:11435')).toBe(true);
-    });
-    it('returns true for 127.0.0.1:11435', () => {
-      expect(isKickstand('http://127.0.0.1:11435')).toBe(true);
-    });
-    it('returns false for ollama port', () => {
-      expect(isKickstand('http://localhost:11434')).toBe(false);
-    });
-  });
-
   describe('isOpenRouter', () => {
     it('returns true for openrouter.ai', () => {
       expect(isOpenRouter('https://openrouter.ai/api/v1')).toBe(true);
@@ -181,10 +167,6 @@ describe('detectProvider', () => {
 
   it('detects anthropic from URL', () => {
     expect(detectProvider('https://api.anthropic.com', 'auto')).toBe('anthropic');
-  });
-
-  it('detects kickstand from URL', () => {
-    expect(detectProvider('http://localhost:11435', 'auto')).toBe('kickstand');
   });
 
   it('detects openrouter from URL', () => {
@@ -281,12 +263,18 @@ describe('openai-compat provider', () => {
   });
 });
 
-// Kickstand is not released: kept for setups that already use it, not offered.
-describe('hidden backend profiles', () => {
-  it('are left out of the menu list but still recognized', () => {
-    expect(BUILT_IN_BACKEND_PROFILES.some((p) => p.id === 'kickstand')).toBe(true);
-    expect(MENU_BACKEND_PROFILES.some((p) => p.id === 'kickstand')).toBe(false);
-    expect(MENU_BACKEND_PROFILES.length).toBe(BUILT_IN_BACKEND_PROFILES.length - 1);
-    expect(detectActiveProfile('http://localhost:11435')?.id).toBe('kickstand');
+// Kickstand was removed (#658): no profile, and its URL matches none.
+describe('removed Kickstand profile', () => {
+  it('is gone from the profile list and its URL matches no profile', () => {
+    expect(BUILT_IN_BACKEND_PROFILES.some((p) => (p.id as string) === 'kickstand')).toBe(false);
+    expect(detectActiveProfile('http://localhost:11435')).toBeNull();
+  });
+  it('is gone from the provider setting', () => {
+    const pkg = JSON.parse(readFileSync(resolve(process.cwd(), 'package.json'), 'utf8'));
+    const props = Object.assign(
+      {},
+      ...pkg.contributes.configuration.map((b: never) => (b as { properties?: object }).properties ?? {}),
+    );
+    expect(props['sidecar.provider'].enum).not.toContain('kickstand');
   });
 });

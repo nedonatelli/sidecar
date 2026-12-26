@@ -80,6 +80,10 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **8.2.1** (2026-12) — Kickstand removed (#658). The base system prompt's
+ *   "Backends" line no longer names it. PATCH: one name dropped from a
+ *   capability list. Its three tools were offered only on a Kickstand
+ *   backend, so no eval's tool list changes.
  * - **8.2.0** (2026-12) — a thinking level (`sidecar.thinking.effort`, env
  *   `SIDECAR_THINKING_EFFORT`) is sent where the model accepts it: Ollama
  *   `think`, `reasoning_effort` on OpenAI-compatible servers, `effort` on
@@ -733,7 +737,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '8.2.0';
+export const SCAFFOLD_VERSION = '8.2.1';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */

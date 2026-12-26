@@ -3,16 +3,8 @@ import type { ChatState } from '../chatState.js';
 import { getConfig } from '../../config/settings.js';
 import { probeModelToolSupport, deleteOllamaModel } from '../../ollama/ollamaBackend.js';
 import { parseHuggingFaceRef } from '../../ollama/huggingface.js';
-import {
-  kickstandPullModel,
-  normalizeHfRepo,
-  kickstandLoadModel,
-  kickstandListRegistry,
-  kickstandUnloadModel,
-} from '../../ollama/kickstandBackend.js';
 import { loadModels } from './modelLoader.js';
 import { handleHuggingFaceInstall } from './hfInstallFlow.js';
-import { checkMemoryPreflight } from '../../system/memoryMonitor.js';
 
 export { loadModels } from './modelLoader.js';
 
@@ -56,12 +48,6 @@ async function installModel(state: ChatState, modelName: string): Promise<void> 
     return;
   }
 
-  // Kickstand: pull from HuggingFace via Kickstand's API, then load into GPU.
-  if (state.client.getProviderType() === 'kickstand') {
-    await runKickstandInstall(state, modelName);
-    return;
-  }
-
   // Other non-Ollama backends: pass the model name directly.
   state.client.updateModel(modelName);
   state.postMessage({ command: 'setCurrentModel', currentModel: modelName });
@@ -98,182 +84,6 @@ async function verifyModelLoads(baseUrl: string, model: string): Promise<string 
   } catch {
     return null;
   }
-}
-
-async function runKickstandInstall(state: ChatState, modelName: string): Promise<void> {
-  const config = getConfig();
-  const baseUrl = config.baseUrl;
-
-  try {
-    const registry = await kickstandListRegistry(baseUrl);
-    const existing = registry.find((m) => m.model_id === modelName || m.hf_repo === modelName);
-    if (existing && existing.status === 'ready') {
-      if (existing.loaded) {
-        state.postMessage({
-          command: 'assistantMessage',
-          content: `**${existing.model_id}** is already loaded and ready to use.\n\n`,
-        });
-        state.client.updateModel(existing.model_id);
-        state.postMessage({ command: 'setCurrentModel', currentModel: existing.model_id });
-        return;
-      }
-      state.postMessage({
-        command: 'assistantMessage',
-        content: `**${existing.model_id}** is downloaded. Loading into GPU...\n\n`,
-      });
-      try {
-        await kickstandLoadModel(baseUrl, existing.model_id);
-        state.client.updateModel(existing.model_id);
-        state.postMessage({ command: 'setCurrentModel', currentModel: existing.model_id });
-        state.postMessage({
-          command: 'assistantMessage',
-          content: `**${existing.model_id}** loaded successfully.\n\n`,
-        });
-      } catch (err) {
-        state.postMessage({
-          command: 'error',
-          content: `Failed to load ${existing.model_id}: ${err instanceof Error ? err.message : String(err)}`,
-        });
-      }
-      await loadModels(state);
-      return;
-    }
-  } catch {
-    // Registry unreachable — fall through to pull
-  }
-
-  const parts = normalizeHfRepo(modelName).split('/');
-  let repo: string;
-  let filename: string | undefined;
-  if (parts.length >= 3) {
-    repo = `${parts[0]}/${parts[1]}`;
-    filename = parts.slice(2).join('/');
-  } else {
-    repo = normalizeHfRepo(modelName);
-  }
-
-  state.postMessage({
-    command: 'assistantMessage',
-    content: `Pulling **${modelName}** via Kickstand...\n\n`,
-  });
-  state.postMessage({ command: 'installProgress', modelName, progress: 'Starting pull...' });
-
-  state.installAbortController = new AbortController();
-
-  try {
-    let modelId = modelName;
-
-    for await (const event of kickstandPullModel(
-      baseUrl,
-      repo,
-      filename,
-      undefined,
-      state.installAbortController.signal,
-    )) {
-      if (event.status === 'downloading') {
-        state.postMessage({
-          command: 'installProgress',
-          modelName,
-          progress: `Downloading ${event.format ?? ''} from ${event.repo ?? repo}...`,
-        });
-      } else if (event.status === 'progress') {
-        const doneMB = (((event.bytes_done ?? 0) / 1024 / 1024) | 0).toString();
-        const totalMB = event.bytes_total ? ((event.bytes_total / 1024 / 1024) | 0).toString() : '?';
-        state.postMessage({
-          command: 'installProgress',
-          modelName,
-          progress: `${doneMB} MB / ${totalMB} MB`,
-          percent: event.percent ?? 0,
-        });
-      } else if (event.status === 'done') {
-        state.postMessage({ command: 'installProgress', modelName, progress: 'Download complete.' });
-        if (event.local_path) {
-          const registry = await kickstandListRegistry(baseUrl);
-          const pulled = registry.find((m) => m.local_path === event.local_path);
-          if (pulled) modelId = pulled.model_id;
-        }
-      } else if (event.status === 'error') {
-        state.postMessage({ command: 'installComplete', modelName });
-        state.postMessage({
-          command: 'error',
-          content: `Kickstand pull failed: ${event.message ?? 'unknown error'}`,
-        });
-        return;
-      }
-    }
-
-    if (state.installAbortController?.signal.aborted) {
-      state.postMessage({ command: 'installComplete', modelName });
-      return;
-    }
-
-    state.postMessage({ command: 'installProgress', modelName, progress: 'Loading model into GPU...' });
-    try {
-      await kickstandLoadModel(baseUrl, modelId);
-    } catch (err) {
-      state.postMessage({ command: 'installComplete', modelName });
-      state.postMessage({
-        command: 'assistantMessage',
-        content: `**Warning:** Model pulled successfully but failed to load: ${err instanceof Error ? err.message : String(err)}\n\nThe model is downloaded — you can try loading it manually.\n\n`,
-      });
-      await loadModels(state);
-      return;
-    }
-
-    state.client.updateModel(modelId);
-    state.postMessage({ command: 'installComplete', modelName: modelId });
-    state.postMessage({ command: 'setCurrentModel', currentModel: modelId });
-    state.postMessage({
-      command: 'assistantMessage',
-      content: `**${modelId}** installed and loaded.\n\n`,
-    });
-    await loadModels(state);
-  } catch (err) {
-    if (err instanceof Error && (err.name === 'AbortError' || err.message === 'Aborted')) {
-      state.postMessage({ command: 'installComplete', modelName });
-      return;
-    }
-    state.postMessage({ command: 'installComplete', modelName });
-    state.postMessage({
-      command: 'error',
-      content: `Failed to install ${modelName}: ${err instanceof Error ? err.message : String(err)}`,
-    });
-  } finally {
-    state.installAbortController = null;
-  }
-}
-
-export async function handleKickstandLoadModel(state: ChatState, modelId: string): Promise<void> {
-  if (!(await checkMemoryPreflight(`load ${modelId} into GPU`))) return;
-  state.postMessage({ command: 'assistantMessage', content: `Loading **${modelId}** into GPU...\n\n` });
-  try {
-    const caps = state.client.getBackendCapabilities();
-    const summary = await caps?.lifecycle?.loadModel(modelId);
-    state.client.updateModel(modelId);
-    state.postMessage({ command: 'setCurrentModel', currentModel: modelId });
-    state.postMessage({ command: 'assistantMessage', content: `**${summary ?? `${modelId} loaded`}**\n\n` });
-  } catch (err) {
-    state.postMessage({
-      command: 'error',
-      content: `Failed to load ${modelId}: ${err instanceof Error ? err.message : String(err)}`,
-    });
-  }
-  await loadModels(state);
-}
-
-export async function handleKickstandUnloadModel(state: ChatState, modelId: string): Promise<void> {
-  const config = getConfig();
-  state.postMessage({ command: 'assistantMessage', content: `Unloading **${modelId}**...\n\n` });
-  try {
-    await kickstandUnloadModel(config.baseUrl, modelId);
-    state.postMessage({ command: 'assistantMessage', content: `**${modelId}** unloaded.\n\n` });
-  } catch (err) {
-    state.postMessage({
-      command: 'error',
-      content: `Failed to unload ${modelId}: ${err instanceof Error ? err.message : String(err)}`,
-    });
-  }
-  await loadModels(state);
 }
 
 async function runOllamaPull(state: ChatState, pullName: string): Promise<void> {

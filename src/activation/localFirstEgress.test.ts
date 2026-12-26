@@ -61,21 +61,6 @@ describe('local-first egress — activation warmup', () => {
     expect(external, `warmup reached non-local hosts: ${external.join(', ')}`).toEqual([]);
   });
 
-  it('a Kickstand session only ever fetches localhost', async () => {
-    const calls: Array<string | URL | Request> = [];
-    vi.stubGlobal(
-      'fetch',
-      vi.fn((t: string | URL | Request) => {
-        calls.push(t);
-        return Promise.resolve(new Response('{}', { status: 200 }));
-      }),
-    );
-    initWarmup(cfg({ baseUrl: 'http://localhost:11435', provider: 'kickstand' }));
-    await flush();
-    const external = calls.filter((c) => !isLocalHost(c)).map(hostOf);
-    expect(external, `warmup reached non-local hosts: ${external.join(', ')}`).toEqual([]);
-  });
-
   it('choosing a cloud backend triggers NO incidental warmup fetch', async () => {
     // A cloud key is a deliberate choice for the BACKEND CALL; activation must
     // not additionally probe anything. Zero fetches is the guarantee.

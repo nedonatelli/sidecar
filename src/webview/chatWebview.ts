@@ -2,7 +2,12 @@ import type { Webview } from 'vscode';
 import { Uri } from 'vscode';
 import type { GitHubAction } from '../github/types.js';
 import type { ChatMessage } from '../ollama/types.js';
-import { getConfig, MENU_BACKEND_PROFILES, CUSTOM_ENDPOINT_ENTRY, detectActiveProfileId } from '../config/settings.js';
+import {
+  getConfig,
+  BUILT_IN_BACKEND_PROFILES,
+  CUSTOM_ENDPOINT_ENTRY,
+  detectActiveProfileId,
+} from '../config/settings.js';
 import * as crypto from 'crypto';
 
 export interface WebviewMessage {
@@ -405,7 +410,7 @@ export interface LibraryModelUI {
   name: string;
   installed: boolean;
   supportsTools?: boolean;
-  /** Context window in tokens, when the backend exposes it (e.g., Kickstand). */
+  /** Context window in tokens, when the backend exposes it. */
   contextLength?: number | null;
 }
 
@@ -424,7 +429,7 @@ export function getChatWebviewHtml(webview: Webview, extensionUri: Uri): string 
     ? webview.asWebviewUri(Uri.joinPath(extensionUri, 'media', 'mermaid.min.js'))
     : null;
   const backendProfilesJson = JSON.stringify([
-    ...MENU_BACKEND_PROFILES.map((p) => ({ id: p.id, name: p.name, description: p.description })),
+    ...BUILT_IN_BACKEND_PROFILES.map((p) => ({ id: p.id, name: p.name, description: p.description })),
     CUSTOM_ENDPOINT_ENTRY,
   ]);
   const activeProfileId = detectActiveProfileId(cfg.baseUrl, cfg.provider);
@@ -436,9 +441,9 @@ export function getChatWebviewHtml(webview: Webview, extensionUri: Uri): string 
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <!-- CSP: 'unsafe-eval' required by mermaid.js (uses Function() for diagram rendering).
-       connect-src limited to Ollama/Kickstand default ports only. -->
+       connect-src limited to Ollama's default port only. -->
   <meta http-equiv="Content-Security-Policy"
-    content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}' ${webview.cspSource} 'unsafe-eval'; img-src ${webview.cspSource} data: blob:; connect-src http://localhost:11434 http://localhost:11435 http://127.0.0.1:11434 http://127.0.0.1:11435;">
+    content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}' ${webview.cspSource} 'unsafe-eval'; img-src ${webview.cspSource} data: blob:; connect-src http://localhost:11434 http://127.0.0.1:11434;">
   <link rel="stylesheet" href="${stylesUri}">
 </head>
 <body data-nonce="${nonce}">

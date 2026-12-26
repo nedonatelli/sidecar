@@ -3,7 +3,6 @@ import { workspace } from 'vscode';
 import {
   isLocalOllama,
   isAnthropic,
-  isKickstand,
   isOpenRouter,
   isGroq,
   isFireworks,
@@ -68,23 +67,6 @@ describe('isAnthropic', () => {
   });
 });
 
-describe('isKickstand', () => {
-  it('returns true for localhost:11435', () => {
-    expect(isKickstand('http://localhost:11435')).toBe(true);
-    expect(isKickstand('http://127.0.0.1:11435')).toBe(true);
-  });
-
-  it('returns false for other ports', () => {
-    expect(isKickstand('http://localhost:11434')).toBe(false);
-    expect(isKickstand('http://localhost:8080')).toBe(false);
-  });
-
-  it('returns false for other URLs', () => {
-    expect(isKickstand('https://api.anthropic.com')).toBe(false);
-    expect(isKickstand('http://localhost:1234')).toBe(false);
-  });
-});
-
 describe('isOpenRouter', () => {
   it('returns true for openrouter.ai hosts', () => {
     expect(isOpenRouter('https://openrouter.ai/api/v1')).toBe(true);
@@ -129,7 +111,6 @@ describe('detectProvider', () => {
     expect(detectProvider('http://anything.com', 'openai')).toBe('openai');
     expect(detectProvider('http://anything.com', 'anthropic')).toBe('anthropic');
     expect(detectProvider('http://anything.com', 'ollama')).toBe('ollama');
-    expect(detectProvider('http://anything.com', 'kickstand')).toBe('kickstand');
     expect(detectProvider('http://anything.com', 'openrouter')).toBe('openrouter');
     expect(detectProvider('http://anything.com', 'groq')).toBe('groq');
     expect(detectProvider('http://anything.com', 'fireworks')).toBe('fireworks');
@@ -143,9 +124,9 @@ describe('detectProvider', () => {
     expect(detectProvider('https://api.anthropic.com', 'auto')).toBe('anthropic');
   });
 
-  it('auto-detects kickstand from localhost:11435', () => {
-    expect(detectProvider('http://localhost:11435', 'auto')).toBe('kickstand');
-    expect(detectProvider('http://127.0.0.1:11435', 'auto')).toBe('kickstand');
+  it('treats localhost:11435 like any other URL (Kickstand removed, #658)', () => {
+    expect(detectProvider('http://localhost:11435', 'auto')).toBe('openai');
+    expect(detectProvider('http://127.0.0.1:11435', 'auto')).toBe('openai');
   });
 
   it('auto-detects openrouter from openrouter.ai', () => {
@@ -360,6 +341,16 @@ describe('getConfig provider-aware model default', () => {
   it('auto-detects Anthropic from the base URL when provider=auto', () => {
     stubConfig({ provider: 'auto', baseUrl: 'https://api.anthropic.com' });
     expect(getConfig().model).toBe(ANTHROPIC_DEFAULT_MODEL);
+  });
+
+  it('reads a removed provider value such as kickstand as auto (#658)', () => {
+    stubConfig({ provider: 'kickstand', baseUrl: 'http://localhost:11435' });
+    expect(getConfig().provider).toBe('auto');
+  });
+
+  it('keeps every known provider value', () => {
+    stubConfig({ provider: 'openai-compat', baseUrl: 'http://localhost:8000' });
+    expect(getConfig().provider).toBe('openai-compat');
   });
 });
 describe('BUILT_IN_BACKEND_PROFILES', () => {

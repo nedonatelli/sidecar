@@ -26,7 +26,6 @@ export type ProviderType =
   | 'ollama'
   | 'anthropic'
   | 'openai'
-  | 'kickstand'
   | 'openrouter'
   | 'groq'
   | 'fireworks'

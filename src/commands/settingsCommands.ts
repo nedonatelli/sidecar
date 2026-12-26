@@ -361,7 +361,7 @@ export function registerSettingsCommands(context: ExtensionContext, deps: Settin
     }),
     commands.registerCommand('sidecar.bedrock.setRegion', () => promptBedrockRegion()),
     commands.registerCommand('sidecar.switchBackend', async (profileId?: unknown) => {
-      const { BUILT_IN_BACKEND_PROFILES, MENU_BACKEND_PROFILES, CUSTOM_ENDPOINT_ENTRY, applyBackendProfile } =
+      const { BUILT_IN_BACKEND_PROFILES, CUSTOM_ENDPOINT_ENTRY, applyBackendProfile } =
         await import('../config/settings.js');
       let selectedId = typeof profileId === 'string' ? profileId : undefined;
       const isKnownId = (id: string | undefined) =>
@@ -369,7 +369,7 @@ export function registerSettingsCommands(context: ExtensionContext, deps: Settin
       if (!isKnownId(selectedId)) {
         const pick = await window.showQuickPick(
           [
-            ...MENU_BACKEND_PROFILES.map((p) => ({
+            ...BUILT_IN_BACKEND_PROFILES.map((p) => ({
               label: p.name,
               description: p.description,
               detail: p.baseUrl,
@@ -442,11 +442,9 @@ export function registerSettingsCommands(context: ExtensionContext, deps: Settin
             await workspace.getConfiguration('sidecar').update('model', '', true);
             const providerType = chatProvider.client.getProviderType();
             const hint =
-              providerType === 'kickstand'
-                ? 'Paste a HuggingFace repo name (e.g. `Qwen/Qwen2.5-0.5B-Instruct-GGUF`) into the model input to pull and load it.'
-                : providerType === 'ollama'
-                  ? 'Run `ollama pull <model>` from the terminal or paste a model name into the model input.'
-                  : 'Enter a model name in the model input to get started.';
+              providerType === 'ollama'
+                ? 'Run `ollama pull <model>` from the terminal or paste a model name into the model input.'
+                : 'Enter a model name in the model input to get started.';
             window.showInformationMessage(`SideCar: No models available on ${targetName}. ${hint}`);
           }
         } catch {

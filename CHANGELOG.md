@@ -33,7 +33,7 @@ All notable changes to the SideCar extension will be documented in this file.
   away is sent as text. Before, Ollama received the broken pair as if it were real. Anthropic and
   Bedrock already repaired this.
 - **OpenAI-compatible providers and GitHub Copilot no longer refuse a history with a broken tool
-  pair** (#642). OpenAI, Groq, Fireworks, OpenRouter, Gemini, Kickstand and Copilot get the same
+  pair** (#642). OpenAI, Groq, Fireworks, OpenRouter, Gemini and Copilot get the same
   repair, so a stopped run or
   a summarized history no longer ends the chat with a 400 error. A turn that held only thinking is
   sent as empty text, which the API accepts, instead of an empty message, which it refuses.
@@ -44,6 +44,14 @@ All notable changes to the SideCar extension will be documented in this file.
   ([#421](https://github.com/nedonatelli/sidecar/issues/421)). Commit messages, summaries and
   conflict resolutions could run on with no limit. With thinking on they stay unlimited, because
   the thinking counts against the limit.
+
+### Removed
+
+- **The Kickstand backend** ([#658](https://github.com/nedonatelli/sidecar/issues/658)). It was
+  never released, and the backend menus stopped offering it in 0.136.0. Its provider value, its 6
+  `sidecar.kickstand.*` settings, its load/unload and LoRA adapter commands, the HuggingFace model
+  browser and its three agent tools are gone. A `sidecar.provider` still set to `kickstand` is read
+  as `auto`, and `localhost:11435` is now treated like any other OpenAI-compatible URL.
 
 ## [0.139.0] - 2026-12-23
 

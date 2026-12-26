@@ -433,43 +433,6 @@ describe('SideCarClient', () => {
       expect(result).toBe(32_768);
     });
 
-    it('reads context_length from Kickstand /v1/models', async () => {
-      const client = new SideCarClient('qwen3-coder:30b', 'http://127.0.0.1:11435');
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          data: [
-            { id: 'other-model', context_length: 4096 },
-            { id: 'qwen3-coder:30b', context_length: 32768 },
-          ],
-        }),
-      });
-      const result = await client.getModelContextLength();
-      expect(result).toBe(32768);
-      const url = mockFetch.mock.calls[0][0] as string;
-      expect(url).toContain('/v1/models');
-    });
-
-    it('returns null for Kickstand when model is not loaded', async () => {
-      const client = new SideCarClient('qwen3-coder:30b', 'http://127.0.0.1:11435');
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ data: [{ id: 'other-model', context_length: 4096 }] }),
-      });
-      const result = await client.getModelContextLength();
-      expect(result).toBeNull();
-    });
-
-    it('returns null for Kickstand when context_length is missing', async () => {
-      const client = new SideCarClient('qwen3-coder:30b', 'http://127.0.0.1:11435');
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ data: [{ id: 'qwen3-coder:30b' }] }),
-      });
-      const result = await client.getModelContextLength();
-      expect(result).toBeNull();
-    });
-
     it("reads vLLM's max_model_len from /v1/models on a self-hosted OpenAI-compatible server", async () => {
       // A HuggingFace-ID model name is never in the lookup table; without the
       // probe the window was unknown and runs overran --max-model-len.
@@ -618,59 +581,6 @@ describe('SideCarClient', () => {
       expect(calledUrl).toContain('generativelanguage.googleapis.com');
       expect(calledUrl).not.toContain('/api/tags');
     });
-
-    it('fetches models from Kickstand /api/v1/models with context_length', async () => {
-      const client = new SideCarClient('qwen3-coder:30b', 'http://127.0.0.1:11435');
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => [
-          {
-            model_id: 'qwen3-coder:30b',
-            size_bytes: 18_000_000_000,
-            status: 'ready',
-            context_length: 32768,
-            loaded: true,
-          },
-          {
-            model_id: 'qwen2.5-coder:7b',
-            size_bytes: 4_500_000_000,
-            status: 'ready',
-            context_length: 131072,
-            loaded: false,
-          },
-        ],
-      });
-      const models = await client.listInstalledModels();
-      expect(models).toHaveLength(2);
-      expect(models[0]).toMatchObject({ name: 'qwen3-coder:30b', contextLength: 32768 });
-      expect(models[1]).toMatchObject({ name: 'qwen2.5-coder:7b', contextLength: 131072 });
-      const url = mockFetch.mock.calls[0][0] as string;
-      expect(url).toContain('/api/v1/models');
-    });
-
-    it('filters out Kickstand models whose status is not ready', async () => {
-      const client = new SideCarClient('qwen3-coder:30b', 'http://127.0.0.1:11435');
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => [
-          { model_id: 'ready-model', status: 'ready', context_length: 8192 },
-          { model_id: 'downloading-model', status: 'downloading', context_length: null },
-        ],
-      });
-      const models = await client.listInstalledModels();
-      expect(models).toHaveLength(1);
-      expect(models[0].name).toBe('ready-model');
-    });
-
-    it('sets Kickstand contextLength to null when missing', async () => {
-      const client = new SideCarClient('qwen3-coder:30b', 'http://127.0.0.1:11435');
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => [{ model_id: 'no-ctx-model', status: 'ready' }],
-      });
-      const models = await client.listInstalledModels();
-      expect(models[0].contextLength).toBeNull();
-    });
   });
 
   describe('listLibraryModels', () => {
@@ -727,11 +637,11 @@ describe('SideCarClient', () => {
     });
 
     // URL sniffing matches PORTS. An Ollama server on :11435 -- the second
-    // instance of every sharded SWE matrix -- was classified as Kickstand, its
-    // default port, and any other non-:11434 URL as generic OpenAI: unseeded,
-    // max_tokens 4096. A caller that knows the server says so.
-    it('without an override, :11435 is sniffed as Kickstand and :11500 as OpenAI (the old trap)', () => {
-      expect(new SideCarClient('m', 'http://127.0.0.1:11435', 'ollama').getProviderType()).toBe('kickstand');
+    // instance of every sharded SWE matrix -- or any other non-:11434 URL is
+    // classified as generic OpenAI: unseeded, max_tokens 4096. A caller that
+    // knows the server says so.
+    it('without an override, :11435 and :11500 are sniffed as OpenAI (the old trap)', () => {
+      expect(new SideCarClient('m', 'http://127.0.0.1:11435', 'ollama').getProviderType()).toBe('openai');
       expect(new SideCarClient('m', 'http://127.0.0.1:11500', 'ollama').getProviderType()).toBe('openai');
     });
 
@@ -741,7 +651,7 @@ describe('SideCarClient', () => {
     });
 
     it("'auto' as the override still sniffs the URL", () => {
-      expect(new SideCarClient('m', 'http://127.0.0.1:11435', 'ollama', 'auto').getProviderType()).toBe('kickstand');
+      expect(new SideCarClient('m', 'http://127.0.0.1:11435', 'ollama', 'auto').getProviderType()).toBe('openai');
     });
   });
 
@@ -1099,7 +1009,7 @@ describe('SideCarClient', () => {
     it('retries against /api/chat when the OAI-compat layer glitches and the host probes as Ollama', async () => {
       // Use a URL that `detectProvider('auto')` routes to OpenAI
       // (anything not matching localhost:11434 / anthropic.com /
-      // kickstand / etc.). Simulates a user configuring the OpenAI
+      // etc.). Simulates a user configuring the OpenAI
       // profile pointed at an Ollama host on a custom port — a real
       // test-setup scenario where this fallback is valuable.
       const client = new SideCarClient('qwen3-coder:30b', 'http://10.0.0.5:1234', 'sk-test');
@@ -1222,14 +1132,6 @@ describe('SideCarClient', () => {
       const openai = new SideCarClient('gpt-4o', 'http://10.0.0.5:1234', 'sk-test');
       const openaiCaps = openai.getBackendCapabilities();
       expect(openaiCaps?.oaiCompatFallback).toBeDefined();
-      expect(openaiCaps?.lifecycle).toBeUndefined();
-
-      // Kickstand-shaped baseUrl (port 11435) exposes lifecycle,
-      // not oaiCompatFallback.
-      const kick = new SideCarClient('qwen3:30b', 'http://localhost:11435', 'sk-test');
-      const kickCaps = kick.getBackendCapabilities();
-      expect(kickCaps?.lifecycle).toBeDefined();
-      expect(kickCaps?.oaiCompatFallback).toBeUndefined();
 
       // Ollama (localhost:11434) has NO native capabilities — it's
       // already native, nothing to fall back to.

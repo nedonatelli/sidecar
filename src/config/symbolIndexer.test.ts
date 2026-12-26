@@ -384,7 +384,7 @@ describe('SymbolIndexer', () => {
       // span the whole initializer, because content extraction slices on it and
       // a declarator-only range would truncate exactly these objects.
       const graph = await indexed(
-        ['export const BACKENDS = {', '  ollama: 11434,', '  kickstand: 11435,', '};', ''].join('\n'),
+        ['export const BACKENDS = {', '  ollama: 11434,', '  vllm: 8000,', '};', ''].join('\n'),
       );
       const sym = graph.getSymbolsInFile('src/app.ts').find((s) => s.name === 'BACKENDS');
       expect(sym, 'BACKENDS was not indexed').toBeDefined();
@@ -558,7 +558,7 @@ describe('SymbolIndexer', () => {
 
       it('indexes an exported const with a multi-line initializer', async () => {
         const graph = await indexed(
-          ['export const BACKENDS = {', '  ollama: 11434,', '  kickstand: 11435,', '};', ''].join('\n'),
+          ['export const BACKENDS = {', '  ollama: 11434,', '  vllm: 8000,', '};', ''].join('\n'),
           'src/ts-app.ts',
         );
         const sym = graph.getSymbolsInFile('src/ts-app.ts').find((s) => s.name === 'BACKENDS');

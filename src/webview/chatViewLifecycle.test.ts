@@ -100,7 +100,6 @@ describe('buildThinkingStateMessage (header Thinking picker, #655)', () => {
     expect(msg('x', 'bedrock').thinkingSupported).toBe(true);
     expect(msg('x', 'gemini').thinkingSupported).toBe(true);
     expect(msg('x', 'copilot').thinkingSupported).toBe(false);
-    expect(msg('x', 'kickstand').thinkingSupported).toBe(false);
   });
 
   it("offers an Ollama model's own levels", () => {

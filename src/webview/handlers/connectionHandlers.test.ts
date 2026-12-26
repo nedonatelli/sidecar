@@ -51,24 +51,13 @@ describe('ensureProviderRunning', () => {
     expect(providerReachability.isProviderReachable).toHaveBeenCalledOnce();
   });
 
-  it('returns false immediately for non-local, non-kickstand provider when unreachable', async () => {
+  it('returns false immediately for a non-local provider when unreachable', async () => {
     const providerReachability = await import('../../config/providerReachability.js');
     vi.spyOn(providerReachability, 'isProviderReachable').mockResolvedValue(false);
 
     const state = makeState({ providerType: 'anthropic', isLocalOllama: false });
     const result = await ensureProviderRunning(state as never);
     expect(result).toBe(false);
-  });
-
-  it('calls ensureKickstandRunning when provider is kickstand and unreachable', async () => {
-    const providerReachability = await import('../../config/providerReachability.js');
-    vi.spyOn(providerReachability, 'isProviderReachable').mockResolvedValue(false);
-    const kickstandSpy = vi.spyOn(providerReachability, 'ensureKickstandRunning').mockResolvedValue(true);
-
-    const state = makeState({ providerType: 'kickstand', isLocalOllama: false });
-    const result = await ensureProviderRunning(state as never);
-    expect(kickstandSpy).toHaveBeenCalledOnce();
-    expect(result).toBe(true);
   });
 
   it('spawns ollama serve and polls until reachable for local Ollama', async () => {
