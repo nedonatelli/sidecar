@@ -4,6 +4,8 @@ import {
   parseTextToolCallsCleaned,
   stripRepeatedContent,
   parseMangledToolName,
+  stripTrailingCallTags,
+  malformedToolNameHint,
   splitTopLevelArgs,
   coerceArgValue,
   synthesizeFenceWrite,
@@ -404,6 +406,27 @@ describe('stripRepeatedContent', () => {
 });
 
 describe('parseMangledToolName', () => {
+  // #657: the shapes Ollama's qwen3.5 parser produced in the Dec 25 agent eval.
+  it.each([
+    ['read_file(path="src/helpers.ts")\n</parameter', 'read_file', { path: 'src/helpers.ts' }],
+    ['read_file(path="src/dateUtils.ts")</parameter', 'read_file', { path: 'src/dateUtils.ts' }],
+    ['search_files(pattern="**/*config*")\n</parameter', 'search_files', { pattern: '**/*config*' }],
+    [
+      'write_file(path="out/f1.md", content="k4q9-alpha")</parameter>',
+      'write_file',
+      { path: 'out/f1.md', content: 'k4q9-alpha' },
+    ],
+    ['read_file(path="a.ts")\n</parameter>\n</function>', 'read_file', { path: 'a.ts' }],
+    [
+      'write_file(path="out/f1.md", content="k4q9-alpha")]\n</parameter',
+      'write_file',
+      { path: 'out/f1.md', content: 'k4q9-alpha' },
+    ],
+    ['[read_file(path="a.ts")]', 'read_file', { path: 'a.ts' }],
+  ])('recovers %j despite the trailing closing tags', (raw, name, input) => {
+    expect(parseMangledToolName(raw)).toEqual({ name, input });
+  });
+
   it('recovers the base name + kwargs from a call-expression name (the qwen3.5 case)', () => {
     // The exact shape seen in the agent trajectory: name captured the whole call.
     expect(parseMangledToolName('read_file(path="src/greeter.ts")')).toEqual({
@@ -1189,5 +1212,37 @@ describe('call expressions quoted in prose are not dispatched (#244)', () => {
     // Fences are left alone: inside one, "confirms" is part of a code comment, not prose.
     const text = '```\nread_file(path="src/a.ts")  # confirms the path\n```';
     expect(parseTextToolCalls(text, tools, opts)).toHaveLength(1);
+  });
+});
+
+describe('stripTrailingCallTags (#657)', () => {
+  it('removes only tool-call tags at the end of the name', () => {
+    expect(stripTrailingCallTags('read_file(path="x")\n</parameter')).toBe('read_file(path="x")');
+    expect(stripTrailingCallTags('read_file(path="x")</parameter></function>')).toBe('read_file(path="x")');
+    expect(stripTrailingCallTags('read_file')).toBe('read_file');
+    expect(stripTrailingCallTags('read_file(path="<b>")')).toBe('read_file(path="<b>")');
+    expect(stripTrailingCallTags('read_file(path="a[0]")')).toBe('read_file(path="a[0]")');
+  });
+});
+
+describe('malformedToolNameHint (#657)', () => {
+  const offered = (names: string[]) => (n: string) => names.includes(n);
+
+  it('explains a call cut off inside the name, without guessing its arguments', () => {
+    const hint = malformedToolNameHint('write_file(path="out/f1.md", content="k4', offered(['write_file']));
+    expect(hint).toMatch(/call to `write_file` was written into the tool name/);
+  });
+
+  it('points a shell command line at run_command when it is offered', () => {
+    const hint = malformedToolNameHint('grep -rn "field13" .\n</parameter', offered(['run_command']));
+    expect(hint).toMatch(/"grep -rn "field13" \." is a shell command/);
+    expect(hint).toMatch(/`run_command`/);
+  });
+
+  it('returns null when the tool or run_command is not offered, or the name is ordinary', () => {
+    expect(malformedToolNameHint('write_file(path="x', offered([]))).toBeNull();
+    expect(malformedToolNameHint('grep -rn "x" .', offered(['read_file']))).toBeNull();
+    expect(malformedToolNameHint('run_tests', offered(['run_command']))).toBeNull();
+    expect(malformedToolNameHint('grep', offered(['run_command']))).toBeNull();
   });
 });
