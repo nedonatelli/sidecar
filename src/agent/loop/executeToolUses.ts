@@ -10,7 +10,7 @@ import { runLocalWorker } from '../localWorker.js';
 import type { LoopState } from './state.js';
 import { budgetKey, checkToolBudget, recordToolUse } from './toolBudget.js';
 import { resolveIterationTools } from './streamTurn.js';
-import { parseMangledToolName } from './textParsing.js';
+import { malformedToolNameHint, parseMangledToolName } from './textParsing.js';
 import { resolveToolNameAlias } from '../executor/toolNameAlias.js';
 
 // ---------------------------------------------------------------------------
@@ -291,9 +291,13 @@ async function executeOne(ctx: ExecutionContext, toolUse: ToolUseContentBlock): 
     !(salvagedName !== undefined && isOffered(salvagedName)) &&
     !(aliasTarget !== null && isOffered(aliasTarget))
   ) {
+    // A whole call written into the name that the salvage can't recover
+    // (cut off, or a shell command line) gets an error that says how to call
+    // it (#657); anything else gets the generic catalog error.
     const msg =
+      malformedToolNameHint(toolUse.name, isOffered) ??
       `Tool "${toolUse.name}" is not available in this session: it is not in the tool catalog you were given, ` +
-      `so it was not run. Use one of the tools listed in your catalog instead.`;
+        `so it was not run. Use one of the tools listed in your catalog instead.`;
     callbacks.onToolResult(toolUse.name, msg, true, toolUse.id);
     return {
       type: 'tool_result',
