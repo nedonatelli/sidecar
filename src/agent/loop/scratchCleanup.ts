@@ -7,6 +7,9 @@ import type { LoopState } from './state.js';
 import type { ToolUseContentBlock } from '../../ollama/types.js';
 import { changedFiles, fileToolName } from '../tools/toolOutcome.js';
 import { resolveToolNameAlias } from '../executor/toolNameAlias.js';
+import { isScratchCandidate, isTestDirScratchName, madeByRun, selectScratchFiles } from './scratchRules.js';
+
+export { definesTests, isScratchCandidate, madeByRun, selectScratchFiles } from './scratchRules.js';
 
 // ---------------------------------------------------------------------------
 // Scratch cleanup (#387, narrowed by #418).
@@ -31,16 +34,20 @@ import { resolveToolNameAlias } from '../executor/toolNameAlias.js';
 //
 // A created file is scratch when its name marks it AND nothing that stays in
 // the change refers to it (another scratch file being moved doesn't count,
-// #511) AND the user's message doesn't name it:
+// #511; a reference is the file's name, an import or a quoted module path, not
+// a bare word, #662) AND the user's message doesn't name it. The rules are in
+// scratchRules.ts; in short:
 // - only script extensions;
-// - `repro`, `reproduce`, `scratch`, `test_(repro|issue|fix|bug)` followed by
-//   `[_.-]` or the extension, anywhere;
-// - `verify`, `debug`, `check`, `compare`, `test` followed the same way, only
-//   at the workspace root (`auth/verify_token.py` is a module), and not when a
-//   root file with the same prefix was already there (the project keeps such
-//   files at its root);
-// - never under a test directory, where a new file may be the regression test
-//   the change needs; never under `.sidecar/`;
+// - a `repro`, `reproduce`, `reproduction` or `scratch` word anywhere in the
+//   name, or a `test_(repro|issue|fix|bug)` prefix, anywhere;
+// - `verify`, `debug`, `check`, `compare`, `test`, `tmp`, `temp` and other
+//   digging verbs as a prefix, or a `_test` / `_debug` suffix, only at the
+//   workspace root (`auth/verify_token.py` is a module), and not when a root
+//   file with the same prefix was already there (the project keeps such files
+//   at its root);
+// - under a test directory, where a new file may be the regression test the
+//   change needs, only a scratch word in the name and no tests in the file
+//   (#662); never under `.sidecar/`;
 // - never a file that defines tests (`def test_…`, `class Test…`, `describe(`,
 //   `it(`, `test(`) unless its name says `repro`, `reproduce` or `scratch`
 //   outright, when it sits below the root (`src/test_fix_parser.py`) or at the
@@ -52,20 +59,6 @@ import { resolveToolNameAlias } from '../executor/toolNameAlias.js';
 // `conftest.py` and `setup.py` look the same as a throwaway script.
 // ---------------------------------------------------------------------------
 
-const SCRIPT_EXT = /\.(py|js|mjs|cjs|ts|sh)$/i;
-/** Scratch-marking prefixes valid anywhere outside a test directory. Matched against the stem. */
-const SCRATCH_ANYWHERE = /^(repro|reproduce|scratch|test_(repro|issue|fix|bug))([_.-]|$)/i;
-/** Prefixes that mark scratch only at the workspace root. Matched against the stem. */
-const SCRATCH_AT_ROOT = /^(verify|debug|check|compare|test)([_.-]|$)/i;
-/** A name that says scratch outright, whatever the file holds. Matched against the stem. */
-const NAMED_SCRATCH = /(^|[_.-])(repro|reproduce|scratch)([_.-]|$)/i;
-/** Test definitions, by language: a file with one is a test, not scratch (#541). Python follows pytest's `test*` / `Test*` collection. */
-const PY_TESTS = /^[ \t]*(?:async[ \t]+)?def[ \t]+test\w*[ \t]*\(|^[ \t]*class[ \t]+Test\w*/m;
-const JS_TESTS = /^[ \t]*(?:describe|it|test)(?:\.\w+)?[ \t]*\(/m;
-/** What a test file's name says it tests: `app` for `test_app.py`, `app.test.ts`, `app_spec.js`. Matched against the stem. */
-const TESTED_NAME = /^tests?[_-](.+)$|^(.+?)[._-](?:tests?|spec)$/i;
-/** A directory segment that holds tests. */
-const TEST_DIR = /^(tests?|__tests__|testing|specs?|e2e)$|^tests?[_-]|[_-]tests?$/i;
 /** Files larger than this are never read for the reference check — and a file that big isn't scratch. */
 const MAX_SCAN_BYTES = 512 * 1024;
 const SCRATCH_DIR = path.posix.join('.sidecar', 'scratchpad');
@@ -102,109 +95,6 @@ export function noteScratchToolCalls(state: LoopState, toolUses: readonly ToolUs
       if (typeof command === 'string') s.commands.push(command);
     }
   }
-}
-
-function escapeRe(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/** Whether this run's own tools made `rel`: a file tool wrote it, or a command names it. Pure. */
-export function madeByRun(rel: string, written: ReadonlySet<string>, commands: readonly string[]): boolean {
-  for (const w of written) {
-    if (w === rel || w.endsWith(`/${rel}`)) return true;
-  }
-  const base = rel.slice(rel.lastIndexOf('/') + 1);
-  const named = new RegExp(`(^|[^\\w.-])${escapeRe(base)}($|[^\\w.-])`);
-  return commands.some((c) => named.test(c));
-}
-
-/** Whether a created file's name and place mark it as scratch. `rel` is workspace-relative, forward slashes. */
-export function isScratchCandidate(rel: string): boolean {
-  if (rel.startsWith('.sidecar/')) return false;
-  const parts = rel.split('/');
-  const base = parts.pop() ?? '';
-  if (!SCRIPT_EXT.test(base)) return false;
-  if (parts.some((d) => TEST_DIR.test(d))) return false;
-  const stem = base.replace(SCRIPT_EXT, '');
-  if (SCRATCH_ANYWHERE.test(stem)) return true;
-  return parts.length === 0 && SCRATCH_AT_ROOT.test(stem);
-}
-
-/** The root-only prefix a file name starts with, lower-cased, or null. */
-function rootPrefix(base: string): string | null {
-  const m = SCRATCH_AT_ROOT.exec(base.replace(SCRIPT_EXT, ''));
-  return m ? m[1].toLowerCase() : null;
-}
-
-/** Whether a file's text defines tests in its language. Shell scripts never do. Pure. */
-export function definesTests(base: string, text: string): boolean {
-  if (/\.py$/i.test(base)) return PY_TESTS.test(text);
-  if (/\.(js|mjs|cjs|ts)$/i.test(base)) return JS_TESTS.test(text);
-  return false;
-}
-
-/**
- * Of the files the run created, the ones to move. Pure.
- *
- * @param created   workspace-relative paths of files the run created and that still exist
- * @param contents  the text of every other file in the change (created or edited), for the reference check
- * @param userText  the user's request
- * @param rootFiles names of the files at the workspace root that the run did not create, and of its directories
- */
-export function selectScratchFiles(
-  created: readonly string[],
-  contents: ReadonlyMap<string, string>,
-  userText: string,
-  rootFiles: readonly string[] = [],
-): string[] {
-  const rootHas = new Set(rootFiles.filter((b) => SCRIPT_EXT.test(b)).map(rootPrefix));
-  // Everything at the root a test file could be beside: what was there, what the run created, the top of each changed path.
-  const rootNames = new Set(
-    [...rootFiles, ...created, ...contents.keys()].map((p) =>
-      p
-        .split('/')[0]
-        .replace(/\.[^.]+$/, '')
-        .toLowerCase(),
-    ),
-  );
-  // The candidates that pass the name rules, with the pattern that finds a reference to each.
-  const toMove = new Map<string, RegExp>();
-  for (const rel of created) {
-    if (!isScratchCandidate(rel)) continue;
-    const base = rel.slice(rel.lastIndexOf('/') + 1);
-    if (userText.includes(base)) continue;
-    const stem = base.replace(/\.[^.]+$/, '');
-    // A root-only prefix the project already uses at its root (`test_app.py` next to `app.py`).
-    if (!rel.includes('/') && !SCRATCH_ANYWHERE.test(stem) && rootHas.has(rootPrefix(base))) continue;
-    // A file that defines tests is a test, below the root or beside what it names at the root,
-    // unless its name says scratch outright (#541).
-    const text = contents.get(rel);
-    if (text !== undefined && definesTests(base, text) && !NAMED_SCRATCH.test(stem)) {
-      const tested = TESTED_NAME.exec(stem);
-      const named = tested ? (tested[1] ?? tested[2]).toLowerCase() : null;
-      if (rel.includes('/') || (named !== null && rootNames.has(named))) continue;
-    }
-    toMove.set(rel, new RegExp(`(^|[^\\w])${escapeRe(stem)}([^\\w]|$)`));
-  }
-  // A reference keeps a candidate only when it comes from a file that stays
-  // (#511): `repro.py` importing `repro_settings.py` used to keep the helper
-  // while `repro.py` itself was moved. Dropping one candidate can make it keep
-  // others, so repeat until nothing changes. A file that stays includes a
-  // candidate kept by the rules above, and every file the run edited.
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const [rel, ref] of toMove) {
-      for (const [other, text] of contents) {
-        if (other !== rel && !toMove.has(other) && ref.test(text)) {
-          toMove.delete(rel);
-          changed = true;
-          break;
-        }
-      }
-    }
-  }
-  return created.filter((rel) => toMove.has(rel));
 }
 
 /** Where a moved file goes. */
@@ -306,7 +196,7 @@ export async function cleanupScratchAtTermination(
   if (!s?.enabled) return;
   try {
     const created = await createdThisRun(state, s, root);
-    if (!created.some(isScratchCandidate)) return;
+    if (!created.some((p) => isScratchCandidate(p) || isTestDirScratchName(p))) return;
     const contents = new Map<string, string>();
     for (const rel of new Set([...created, ...state.gateState.editedFiles])) {
       const text = await readSmall(uriFor(root, rel));

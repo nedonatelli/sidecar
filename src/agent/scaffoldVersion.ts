@@ -80,6 +80,13 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **8.2.3** (2026-12) — scratch cleanup catches more leftovers (#662). More
+ *   names mark a created script as scratch (a `repro` / `reproduction` word
+ *   anywhere; at the root `tmp_`, digging verbs and a `_test` / `_debug`
+ *   suffix); a reference that keeps one must be its file name, an import or a
+ *   quoted path, not a bare word; and a repro-named script under a test
+ *   directory moves when it defines no tests. PATCH: the existing cleanup's
+ *   rules widen; no mechanism added, and the prompt is unchanged.
  * - **8.2.2** (2026-12) — malformed tool names from Ollama's qwen3.5 parser
  *   (#657). A call-expression name with leftover closing tags
  *   (`read_file(path="x")\n</parameter`) is now salvaged like the bare form,
@@ -743,7 +750,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '8.2.2';
+export const SCAFFOLD_VERSION = '8.2.3';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */
