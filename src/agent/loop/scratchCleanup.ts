@@ -9,13 +9,7 @@ import { changedFiles, fileToolName } from '../tools/toolOutcome.js';
 import { resolveToolNameAlias } from '../executor/toolNameAlias.js';
 import { isScratchCandidate, isTestDirScratchName, madeByRun, selectScratchFiles } from './scratchRules.js';
 
-export {
-  definesTests,
-  isScratchCandidate,
-  isTestDirScratchName,
-  madeByRun,
-  selectScratchFiles,
-} from './scratchRules.js';
+export { definesTests, isScratchCandidate, madeByRun, selectScratchFiles } from './scratchRules.js';
 
 // ---------------------------------------------------------------------------
 // Scratch cleanup (#387, narrowed by #418).
