@@ -318,6 +318,8 @@ export interface AgentCallbacks {
        * returning is not finishing.
        */
       termination?: import('./loop/state.js').LoopState['termination'];
+      /** The run ended naturally on promoted thinking, not a written answer (#666). */
+      endedOnPromotedThinking?: boolean;
     },
   ) => void;
   /** Fired when update_plan changed the externalized plan (S1) — checkpointing hook. */
@@ -1060,8 +1062,18 @@ export async function runAgentLoop(
         // budget, so reaching here means verification is as complete as the
         // gate could make it.
         state.termination = 'natural';
+        if (rawTurn.promotedThinkingChars !== undefined) {
+          state.endedOnPromotedThinking = true;
+          state.logger?.info(
+            `Run ended on promoted thinking (${rawTurn.promotedThinkingChars} chars), not a written answer`,
+          );
+        }
         break;
       }
+
+      // A tool call is action, so the thinking-only re-prompts start over: the
+      // limit bounds reasoning in a row, not over the whole run (#666).
+      state.thinkingOnlyReprompts = 0;
 
       // Model used tools successfully — reset any failure tracking.
       recordToolSuccess(client.getModel());

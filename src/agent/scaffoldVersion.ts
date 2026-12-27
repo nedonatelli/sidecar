@@ -80,6 +80,13 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **8.2.4** (2026-12) — thinking-only re-prompts count reasoning in a row
+ *   (#666). The two re-prompts for a turn that only reasoned now count since
+ *   the last tool call instead of over the whole run, so a long run is not
+ *   ended by a thinking-only turn after its first two were spent. A run that
+ *   still ends on promoted thinking is flagged (`endedOnPromotedThinking`) and
+ *   reported apart. PATCH: the existing re-prompt's budget is re-keyed; no
+ *   mechanism added, and the prompt is unchanged.
  * - **8.2.3** (2026-12) — scratch cleanup catches more leftovers (#662). More
  *   names mark a created script as scratch (a `repro` / `reproduction` word
  *   anywhere; at the root `tmp_`, digging verbs and a `_test` / `_debug`
@@ -750,7 +757,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '8.2.3';
+export const SCAFFOLD_VERSION = '8.2.4';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */

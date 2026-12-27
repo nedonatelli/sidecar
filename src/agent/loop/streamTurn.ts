@@ -84,9 +84,22 @@ export interface TurnResult {
    * `fullText` is empty, and the loop re-prompts the model to act (#506).
    */
   heldBackThinkingChars?: number;
+  /**
+   * Set when the turn was thinking only and that thinking was promoted to the
+   * reply instead of held back: the promoted thinking's length in characters.
+   * A run that ends on such a turn ended on reasoning, often mid-sentence,
+   * not on an answer the model wrote (#666).
+   */
+  promotedThinkingChars?: number;
 }
 
-/** How many thinking-only turns in a run are re-prompted before the thinking is accepted as the reply (#506). */
+/**
+ * How many thinking-only turns in a row are re-prompted before the thinking is
+ * accepted as the reply (#506). "In a row" means since the last turn that made
+ * a tool call: the count resets there (#666). Counted per run, the limit was
+ * used up early in long runs, and a later thinking-only turn ended the run
+ * mid-reasoning (Terminal-Bench pilot, qwen3.8:27b: 9 of 18 runs).
+ */
 export const MAX_THINKING_ONLY_REPROMPTS = 2;
 
 /**
@@ -476,6 +489,7 @@ export async function streamOneTurn(
   // Long or code-bearing thinking in a run with tools is held back instead,
   // and the loop re-prompts the model to act (shouldHoldBackThinking, #506).
   let heldBackThinkingChars: number | undefined;
+  let promotedThinkingChars: number | undefined;
   if (
     terminated === 'none' &&
     fullTextParts.length === 0 &&
@@ -493,6 +507,7 @@ export async function streamOneTurn(
           : promoted;
       // Promoted thinking enters history as the reply, so it now counts.
       state.totalChars += reply.length;
+      promotedThinkingChars = promoted.length;
       fullTextParts.push(reply);
       callbacks.onText(reply);
     }
@@ -504,6 +519,7 @@ export async function streamOneTurn(
     stopReason,
     terminated,
     ...(heldBackThinkingChars !== undefined ? { heldBackThinkingChars } : {}),
+    ...(promotedThinkingChars !== undefined ? { promotedThinkingChars } : {}),
   };
 }
 

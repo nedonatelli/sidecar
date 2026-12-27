@@ -16,6 +16,14 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **Long agent runs no longer stop in the middle of the model's reasoning**
+  ([#666](https://github.com/nedonatelli/sidecar/issues/666)). When a model reasoned without
+  replying or calling a tool, SideCar asked it to act, but only twice per run. Later in a long run,
+  the next such turn ended the run as finished, and its unfinished reasoning, often cut off
+  mid-sentence, was shown as the answer. The two reminders now count since the model's last tool
+  call, so a model that is still working keeps going. A model that only reasons, without using a
+  tool, still stops after two reminders.
+
 - **More of the agent's throwaway scripts are cleared away at the end of a run**
   ([#662](https://github.com/nedonatelli/sidecar/issues/662)). Scripts like
   `tmp_reproduce_issue.py`, `comprehensive_test.py` or `tests/reproduce_issue.py` were left in your

@@ -40,6 +40,27 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 8.2.4 — Thinking-only re-prompts count reasoning in a row (2026-12)
+
+PATCH: the thinking-only re-prompt's budget is re-keyed. The prompt is unchanged.
+
+- **What changed:** a turn that only reasons (no reply, no tool call) is
+  re-prompted to act at most twice in a row, counted since the last turn that
+  made a tool call. It was twice per run, so a long run spent both early and a
+  later thinking-only turn was promoted to the reply and ended the run,
+  usually mid-sentence (#666). A model that reasons without calling a tool
+  still stops after two, as #506 intended. A run that ends naturally on
+  promoted thinking now carries `endedOnPromotedThinking`; the SWE harness adds
+  `promotedThinking=1` to the run's `TERMINATION` line and the field to its
+  prediction record.
+- **Evals:** a replay of the rule over recorded runs, no GPU. Of 1,973 SWE runs
+  that used the #506 rule, 46 end on promoted thinking (qwen3.8:27b 31 of 105);
+  the new rule changes 43. Those runs leave an empty patch in 26 of 46 (57%),
+  against 8% for runs never promoted. In the Terminal-Bench pilot, 9 of 18
+  qwen3.8:27b runs end this way and 8 change. Runs whose promoted turns came
+  after thinking-only turns with no tool call between (8 SWE, 1 TB) stop at the
+  same turn. Measured live by the TB pilot rerun and a Lite harm check.
+
 ### 8.2.3 — Scratch cleanup catches more leftovers (2026-12)
 
 PATCH: the end-of-run scratch cleanup's file rules widen. The prompt is unchanged.
