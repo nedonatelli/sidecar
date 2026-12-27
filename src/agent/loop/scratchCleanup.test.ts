@@ -40,6 +40,25 @@ describe('isScratchCandidate (#387, #418)', () => {
     'test_version.ts',
     'pkg/repro_issue.py',
     'sympy/core/scratch.py',
+    // #662: a scratch word anywhere in the name, below the root too.
+    'tmp_reproduce_issue.py',
+    'simple_repro.py',
+    'bug_reproduction.py',
+    'reproduction_final.py',
+    '_repro_tmp.py',
+    'repro2.py',
+    'sympy/simple_repro.py',
+    // #662: at the root, tmp/temp and more digging verbs as a prefix, or a _test/_debug suffix.
+    'tmp_test_converter.py',
+    'temp_check.py',
+    'inspect_enum.py',
+    'investigate_apart.py',
+    'trace_issue.py',
+    'understand_fix2.py',
+    'comprehensive_test.py',
+    'final_test.py',
+    'deep_debug.py',
+    'final_verification.py',
   ])('marks %s', (rel) => {
     expect(isScratchCandidate(rel)).toBe(true);
   });
@@ -81,6 +100,16 @@ describe('isScratchCandidate (#387, #418)', () => {
     'src/__tests__/repro.test.ts',
     'pkg/testing/scratch.py',
     'spec/repro_spec.ts',
+    // #662: the root-only names are modules below the root, and a scratch word needs a boundary.
+    'sensors/temp_probe.py',
+    'pkg/tmp_utils.py',
+    'pkg/comprehensive_test.py',
+    'sympy/inspect_args.py',
+    'src/trace_utils.ts',
+    'pkg/reproducible.py',
+    'templates.py',
+    'tracer.py',
+    'contest.py',
   ])('leaves %s alone', (rel) => {
     expect(isScratchCandidate(rel)).toBe(false);
   });
@@ -179,6 +208,60 @@ describe('selectScratchFiles (#387)', () => {
   it('does not count a longer name containing the stem as a reference', () => {
     const contents = new Map([['pkg/mod.py', 'reproduce_issue_count = 0\n']]);
     expect(selectScratchFiles(['reproduce_issue.py'], contents, '')).toEqual(['reproduce_issue.py']);
+  });
+
+  // #662: what a reference is. In django-13158, `tmp_reproduce_issue.py` defined `def test_union_issue():`,
+  // which kept `test_union_issue.py`.
+  it('does not count a function of the same name as a reference', () => {
+    const contents = new Map([
+      ['tmp_reproduce_issue.py', 'def test_union_issue():\n    assert qs.union(qs2).none().count() == 0\n'],
+      ['pkg/mod.py', 'def test_union_issue_helper(): ...\n'],
+    ]);
+    expect(selectScratchFiles(['tmp_reproduce_issue.py', 'test_union_issue.py'], contents, '')).toEqual([
+      'tmp_reproduce_issue.py',
+      'test_union_issue.py',
+    ]);
+    // A test function in a kept file has the stem's name too (sympy-22840).
+    const kept = new Map([['sympy/simplify/tests/test_cse.py', 'def test_matrixsymbol_cse():\n    ...\n']]);
+    expect(selectScratchFiles(['test_matrixsymbol_cse.py'], kept, '')).toEqual(['test_matrixsymbol_cse.py']);
+  });
+
+  it.each([
+    ['its file name', 'run.sh', 'python repro_helper.py\n'],
+    ['an import', 'pkg/mod.py', 'import os, repro_helper\n'],
+    ['a from-import', 'pkg/mod.py', 'from repro_helper import make\n'],
+    ['an import from a package', 'pkg/mod.py', 'from pkg import repro_helper\n'],
+    ['a dotted import', 'pkg/mod.py', 'from pkg.repro_helper import make\n'],
+    ['python -m', 'Makefile', 'check:\n\tpython -m repro_helper\n'],
+    ['a quoted module name', 'pkg/settings.py', "os.environ['DJANGO_SETTINGS_MODULE'] = 'repro_helper'\n"],
+    ['a quoted dotted name', 'pkg/urls.py', "ROOT_URLCONF = 'pkg.repro_helper'\n"],
+    ['a quoted relative path', 'src/index.ts', "import { make } from './repro_helper';\n"],
+    ['a reST automodule', 'docs/index.rst', '.. automodule:: repro_helper\n   :members:\n'],
+  ])('counts %s as a reference (#662)', (_what, other, text) => {
+    expect(selectScratchFiles(['repro_helper.py'], new Map([[other, text]]), '')).toEqual([]);
+  });
+
+  // #662: under a test directory, a file named as scratch outright moves when it defines no tests.
+  it('moves a repro-named script under a test directory only when it defines no tests', () => {
+    const contents = new Map([
+      ['tests/reproduce_issue.py', 'from django.conf import settings\nsettings.configure()\nprint(run())\n'],
+      ['tests/delete/repro.py', 'class ReproTests(TestCase):\n    def test_delete_clears_pk(self): ...\n'],
+      ['tests/test_repro_issue.py', 'def test_issue():\n    assert f() == 1\n'],
+      ['tests/test_http_fix.py', 'print(parse_http_date("x"))\n'],
+      ['testing/reproduce_issue_v2.py', 'print(1)\n'],
+    ]);
+    expect(selectScratchFiles([...contents.keys()], contents, '')).toEqual([
+      'tests/reproduce_issue.py',
+      'testing/reproduce_issue_v2.py',
+    ]);
+    // Unread (too big, or gone): it stays.
+    expect(selectScratchFiles(['tests/reproduce_issue.py'], new Map(), '')).toEqual([]);
+    // A test that stays and imports it keeps it.
+    const used = new Map([
+      ['tests/repro_models.py', 'class Thing(models.Model): ...\n'],
+      ['tests/test_thing.py', 'from .repro_models import Thing\n\ndef test_thing(): ...\n'],
+    ]);
+    expect(selectScratchFiles(['tests/repro_models.py'], used, '')).toEqual([]);
   });
 
   it('keeps a file the user asked for by name', () => {
@@ -345,6 +428,18 @@ describe('cleanupScratchAtTermination (#387)', () => {
     // No .sidecar/.gitignore exists here: the run folder ignores itself.
     expect(git('status', '--porcelain', '--untracked-files=all')).not.toContain('.sidecar');
     expect(cb.onText).toHaveBeenCalledWith(expect.stringContaining('reproduce_issue.py'));
+  });
+
+  it('moves a repro script under a test directory when that is all the run left (#662)', async () => {
+    const state = makeState('fix f', ['pkg/mod.py']);
+    await captureScratchBaseline(state, root);
+    fs.writeFileSync(path.join(root, 'pkg/mod.py'), 'def f(): return 1\n');
+    fs.mkdirSync(path.join(root, 'tests'));
+    fs.writeFileSync(path.join(root, 'tests/reproduce_issue.py'), 'from pkg.mod import f\nprint(f())\n');
+    wrote(state, 'tests/reproduce_issue.py');
+    await cleanupScratchAtTermination(state, root, callbacks());
+    expect(fs.existsSync(path.join(root, 'tests/reproduce_issue.py'))).toBe(false);
+    expect(fs.existsSync(path.join(root, scratchDestination('run-1', 'tests/reproduce_issue.py')))).toBe(true);
   });
 
   it('does nothing when it is off', async () => {

@@ -40,6 +40,25 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 8.2.3 — Scratch cleanup catches more leftovers (2026-12)
+
+PATCH: the end-of-run scratch cleanup's file rules widen. The prompt is unchanged.
+
+- **What changed:** three gaps from #662. More names mark a created script as
+  scratch: a `repro`, `reproduction` or `scratch` word anywhere in the name
+  (`tmp_reproduce_issue.py`, `simple_repro.py`), and at the workspace root a
+  `tmp_` / `temp_` prefix, more digging verbs (`inspect_`, `trace_`,
+  `understand_`) and a `_test` / `_debug` / `_verification` suffix
+  (`comprehensive_test.py`). A file that stays keeps a candidate only when it
+  names its file, imports it, or quotes its module path, so a function called
+  `test_union_issue` no longer keeps `test_union_issue.py`. A repro-named
+  script under a test directory now moves when it defines no tests.
+- **Evals:** none on the GPU. A replay of the cleanup's selection over the
+  Lite-300 patches of all 10 models (2,612 patches, 832 resolved): resolved
+  patches leaving a scratch-like script 50 → 32; files moved 46 → 154; of the
+  108 newly moved, none is a file the reference patch creates and none is
+  imported or named by a file that stays.
+
 ### 8.2.2 — Malformed tool names salvaged (2026-12)
 
 PATCH: the existing salvage of call-expression tool names recognizes more shapes.

@@ -16,6 +16,13 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **More of the agent's throwaway scripts are cleared away at the end of a run**
+  ([#662](https://github.com/nedonatelli/sidecar/issues/662)). Scripts like
+  `tmp_reproduce_issue.py`, `comprehensive_test.py` or `tests/reproduce_issue.py` were left in your
+  workspace, and in a commit if you made one. They are now moved to `.sidecar/scratchpad/` with the
+  rest, where you can get them back. A script your change imports or runs still stays, and so does
+  a new file under a test directory that defines tests.
+
 - **Tool calls from qwen3.5 that arrive garbled now run, or get a useful error**
   ([#657](https://github.com/nedonatelli/sidecar/issues/657)). Ollama sometimes passes `qwen3.5`
   calls with the whole call, plus a stray `</parameter` tag, in the tool's name. SideCar now reads
