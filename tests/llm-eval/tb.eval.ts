@@ -83,6 +83,7 @@ describe.skipIf(!INSTRUCTION)('Terminal-Bench — one task', () => {
       let peakInputTokens = 0;
       let termination: string | null = null;
       let failure: string | null = null;
+      let endedOnPromotedThinking = false;
       const trajPath = path.join(OUT, 'trajectory.log');
       fs.writeFileSync(trajPath, '');
       const traj = (line: string): void => {
@@ -157,7 +158,10 @@ describe.skipIf(!INSTRUCTION)('Terminal-Bench — one task', () => {
         onOutcome: (bucket, meta) => {
           flushText();
           termination = sweTerminationBucket(bucket, meta?.aborted);
-          traj(`TERMINATION: ${termination ?? 'natural'} turns=${turns}`);
+          endedOnPromotedThinking = meta?.endedOnPromotedThinking === true;
+          traj(
+            `TERMINATION: ${termination ?? 'natural'} turns=${turns}${endedOnPromotedThinking ? ' promotedThinking=1' : ''}`,
+          );
         },
         onDone: () => flushText(),
       };
@@ -225,6 +229,7 @@ describe.skipIf(!INSTRUCTION)('Terminal-Bench — one task', () => {
         maxIterations,
         toolBudgets: TOOL_BUDGETS ?? null,
         termination,
+        endedOnPromotedThinking,
         failure,
         toolCalls,
         turns,

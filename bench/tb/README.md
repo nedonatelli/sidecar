@@ -41,13 +41,13 @@ The last argument is the agent's cap in minutes (default 40). Harbor's own timeo
 
 Each task writes a Harbor job under `<out>/jobs/<timestamp>/<task>__<id>/`:
 
-| Path                           | What                                                                                                                             |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| `verifier/reward.json`         | Harbor's grade                                                                                                                   |
-| `agent/sidecar/summary.json`   | model, scaffold version, thinking level, turn and tool limits, duration, termination, tool calls, turns, tokens, decision counts |
-| `agent/sidecar/trajectory.log` | the live per-step log                                                                                                            |
-| `agent/runner.log`             | the vitest output                                                                                                                |
-| `result.json`                  | Harbor's record of the trial, with phase timings                                                                                 |
+| Path                           | What                                                                                                                                                                                                     |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `verifier/reward.json`         | Harbor's grade                                                                                                                                                                                           |
+| `agent/sidecar/summary.json`   | model, scaffold version, thinking level, turn and tool limits, duration, termination, whether the run ended on promoted thinking (`endedOnPromotedThinking`), tool calls, turns, tokens, decision counts |
+| `agent/sidecar/trajectory.log` | the live per-step log                                                                                                                                                                                    |
+| `agent/runner.log`             | the vitest output                                                                                                                                                                                        |
+| `result.json`                  | Harbor's record of the trial, with phase timings                                                                                                                                                         |
 
 Runner environment (set by `run_task.sh`, or by hand):
 
