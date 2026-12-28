@@ -60,6 +60,7 @@ export function finalize(state: LoopState, callbacks: AgentCallbacks): ChatMessa
       scaffoldInterventions: countScaffoldInterventions(state),
       ...scaffoldInterventionBreakdown(state),
       termination: state.termination,
+      ...(state.endedOnPromotedThinking ? { endedOnPromotedThinking: true } : {}),
     });
   } catch (e) {
     state.logger?.error(`onOutcome error: ${e}`);

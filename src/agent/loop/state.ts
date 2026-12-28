@@ -212,11 +212,15 @@ export interface LoopState {
   // Count of "you were cut off at the output limit, continue" reprompts.
   // Bounded at 2 in loop.ts. loop.ts is the only writer.
   truncatedTurnContinues: number;
-  // Count of "you reasoned but did not act" reprompts: a turn with thinking but
-  // no text and no tool call, held back from the reply (#506). Bounded by
+  // Count of "you reasoned but did not act" reprompts since the last turn that
+  // made a tool call: a turn with thinking but no text and no tool call, held
+  // back from the reply (#506). Reset by a tool-call turn (#666). Bounded by
   // MAX_THINKING_ONLY_REPROMPTS, which streamTurn.ts reads; loop.ts is the only
   // writer.
   thinkingOnlyReprompts: number;
+  // Set when the run ended naturally on a turn whose reply was promoted
+  // thinking (#666): reported apart from an answer the model wrote.
+  endedOnPromotedThinking?: boolean;
 
   // Per-file auto-fix retry counter. autoFix.ts is the only writer.
   autoFixRetriesByFile: Map<string, number>;

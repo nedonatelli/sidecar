@@ -954,6 +954,70 @@ describe('runAgentLoop', () => {
     vi.restoreAllMocks();
   });
 
+  it('starts the thinking-only re-prompts over after a tool call, and flags a run that ends on promoted thinking', async () => {
+    // #666: counted per run, the limit was spent early in a long run, and a
+    // later thinking-only turn ended the run mid-reasoning.
+    offerReadFile();
+    let turns = 0;
+    async function* script(): AsyncGenerator<StreamEvent> {
+      turns++;
+      if (turns === 3) {
+        yield {
+          type: 'tool_use',
+          toolUse: { type: 'tool_use', id: 'tc1', name: 'read_file', input: { path: 'x.ts' } },
+        };
+        yield { type: 'stop', stopReason: 'tool_use' };
+        return;
+      }
+      yield { type: 'thinking', thinking: WORK_IN_PROGRESS };
+      yield { type: 'stop', stopReason: 'end_turn' };
+    }
+    vi.spyOn(await import('../config/settings.js'), 'getConfig').mockReturnValue({
+      requestTimeout: 30,
+      agentMaxIterations: 25,
+      agentMaxTokens: 100000,
+      autoFixOnFailure: false,
+      autoFixMaxRetries: 3,
+    } as ReturnType<typeof import('../config/settings.js').getConfig>);
+    const cb = makeCallbacks();
+    const outcomes: unknown[] = [];
+    cb.onOutcome = (_bucket, meta) => outcomes.push(meta);
+    const client = { ...makeMockClient(script), getModel: () => 'mock-model' } as unknown as SideCarClient;
+    await runAgentLoop(client, [{ role: 'user', content: 'fix it' }], cb, new AbortController().signal);
+    // Two re-prompts, the tool call, two more re-prompts, then the promoted turn.
+    expect(turns).toBe(2 * MAX_THINKING_ONLY_REPROMPTS + 2);
+    expect(cb.texts.join('').match(/reasoned but took no action/g)).toHaveLength(2 * MAX_THINKING_ONLY_REPROMPTS);
+    expect(outcomes).toEqual([expect.objectContaining({ termination: 'natural', endedOnPromotedThinking: true })]);
+    vi.restoreAllMocks();
+  });
+
+  it('does not flag a run that ends on an answer the model wrote', async () => {
+    offerReadFile();
+    async function* answer(): AsyncGenerator<StreamEvent> {
+      yield { type: 'text', text: 'It is 4.' };
+      yield { type: 'stop', stopReason: 'end_turn' };
+    }
+    vi.spyOn(await import('../config/settings.js'), 'getConfig').mockReturnValue({
+      requestTimeout: 30,
+      agentMaxIterations: 25,
+      agentMaxTokens: 100000,
+      autoFixOnFailure: false,
+      autoFixMaxRetries: 3,
+    } as ReturnType<typeof import('../config/settings.js').getConfig>);
+    const cb = makeCallbacks();
+    const outcomes: unknown[] = [];
+    cb.onOutcome = (_bucket, meta) => outcomes.push(meta);
+    await runAgentLoop(
+      makeMockClient(answer),
+      [{ role: 'user', content: 'what is 2+2?' }],
+      cb,
+      new AbortController().signal,
+    );
+    expect(outcomes).toHaveLength(1);
+    expect(outcomes[0]).not.toHaveProperty('endedOnPromotedThinking');
+    vi.restoreAllMocks();
+  });
+
   it('records a text-only answer in the returned history so the next prompt does not re-answer it', async () => {
     // A text-only final turn used to end the run without ever entering
     // history. The next prompt then followed an apparently unanswered one,

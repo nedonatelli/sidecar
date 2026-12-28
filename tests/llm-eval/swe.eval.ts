@@ -630,6 +630,7 @@ async function solve(task: SweTask, arm: ArmName): Promise<SwePrediction> {
   // completion). Diagnostic: lets us see WHY a run ended (stuck / timeout /
   // incomplete / bad-reasoning) instead of inferring it from patch shape alone.
   let terminationBucket: import('../../bench/swe/types.js').SweTerminationBucket | null = null;
+  let endedOnPromotedThinking = false;
   // Did the keep-best ratchet revert scaffold-tail changes this run? Detected
   // from the loop's ♻️ marker — the third-arm ablation's revert-rate signal.
   let ratchetReverted = false;
@@ -827,10 +828,12 @@ async function solve(task: SweTask, arm: ArmName): Promise<SwePrediction> {
           scaffoldInterventions = meta.scaffoldInterventions;
           verificationGates = meta.verificationGates ?? 0;
           loopControls = meta.loopControls ?? 0;
+          endedOnPromotedThinking = meta.endedOnPromotedThinking === true;
         }
         traj(
           `TERMINATION: ${terminationBucket ?? 'natural'} turns=${turns} scaffoldInterventions=${scaffoldInterventions} ` +
-            `(gates=${verificationGates} loopControls=${loopControls})`,
+            `(gates=${verificationGates} loopControls=${loopControls})` +
+            (endedOnPromotedThinking ? ' promotedThinking=1' : ''),
         );
       },
       onDone: () => flushText(),
@@ -1063,6 +1066,7 @@ async function solve(task: SweTask, arm: ArmName): Promise<SwePrediction> {
     durationMs: Date.now() - start,
     ...(setupMs !== undefined ? { setupMs } : {}),
     terminationBucket,
+    ...(endedOnPromotedThinking ? { endedOnPromotedThinking } : {}),
     toolCalls,
     failureReason,
     ...(suspendedMs ? { suspendedMs } : {}),
