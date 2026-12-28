@@ -40,6 +40,26 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 8.2.5 — read_pdf reads PDFs again (2026-12)
+
+PATCH: an existing tool is repaired. The prompt is unchanged.
+
+- **What changed:** `pdfSource.ts` loaded `pdf-parse` the 1.x way, a function
+  export that 2.x (in `package.json` since the 2.x upgrade) no longer has, so
+  every `read_pdf`, `index_pdf` and `extract_constraints` PDF read threw. The
+  tool caught it and returned the error as an ordinary result, so the run
+  recorded a success (#668). The loader now uses 2.x's `PDFParse` class. In the
+  packaged extension two more things were missing: pdf.js reads `DOMMatrix` at
+  load from the native `@napi-rs/canvas`, which the `.vsix` doesn't ship (now
+  stubbed; text extraction renders nothing), and its in-process worker
+  `pdf.worker.mjs`, now copied beside `dist/extension.js` by `npm run bundle`.
+  `read_pdf` and `index_pdf` throw on failure, so a failed read is an error.
+- **Evals:** model-free. A real two-page PDF fixture is parsed through the real
+  package by the tool executors and by an esbuild bundle with no
+  `node_modules`; all six executor cases fail on the previous code, and the
+  bundle case fails without the stubs. In the Terminal-Bench pilots (#665), all
+  5 `read_pdf` calls on a PDF had failed as successes.
+
 ### 8.2.4 — Thinking-only re-prompts count reasoning in a row (2026-12)
 
 PATCH: the thinking-only re-prompt's budget is re-keyed. The prompt is unchanged.

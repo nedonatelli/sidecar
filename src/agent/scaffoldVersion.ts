@@ -80,6 +80,14 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **8.2.5** (2026-12) — read_pdf works again, and its failures are errors
+ *   (#668). The PDF loader called pdf-parse 1.x's function export, which 2.x
+ *   removed, so every read_pdf / index_pdf / extract_constraints PDF read
+ *   failed and was returned as a successful result. It now uses 2.x's
+ *   `PDFParse` class, stubs the canvas globals pdf.js reads at load, and ships
+ *   pdf.js's worker beside the bundle; read_pdf and index_pdf throw on failure.
+ *   PATCH: an existing tool repaired; no mechanism added, and the prompt is
+ *   unchanged.
  * - **8.2.4** (2026-12) — thinking-only re-prompts count reasoning in a row
  *   (#666). The two re-prompts for a turn that only reasoned now count since
  *   the last tool call instead of over the whole run, so a long run is not
@@ -757,7 +765,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '8.2.4';
+export const SCAFFOLD_VERSION = '8.2.5';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */
