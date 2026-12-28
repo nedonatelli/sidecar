@@ -40,6 +40,32 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 8.3.0 — Models that accept images can look at them (2026-12)
+
+MINOR: a tool is added to the catalog for models that accept images. The prompt is unchanged.
+
+- **What changed:** a new `view_image` tool takes a path and a question; the
+  image goes to the vision model in a call of its own (tool results are text),
+  and its answer is the result. `analyze_screenshot` only returns a pass/fail
+  verdict against criteria, so a model could not read a drawing's dimensions
+  or a chart's values. `view_image` is offered whenever the model accepts
+  images; the browser and verdict tools stay behind
+  `sidecar.visualVerify.enabled`. Vision support now comes from Ollama's
+  `/api/show` `capabilities` (cached with the context-window and thinking
+  probes); the model-name list is the fallback, and it matched none of
+  qwen3.8, qwen3.5, gemma4 or devstral, which all report `vision`.
+  `analyze_screenshot` takes absolute paths inside the workspace, with
+  `read_file`'s containment and credential rules (#669).
+- **Harnesses:** the SWE catalog excludes `view_image`, so SWE runs see the
+  same catalog as 8.2.5. The agent-eval harness asks Ollama about vision before
+  each case, so every case gets the same catalog.
+- **Evals:** model-free. Recorded `/api/show` capability lists from Ollama
+  0.40.25 drive the detection tests; `analyze_screenshot` and `view_image` run
+  on a real PNG by absolute path with the model call stubbed, and the catalog
+  test checks `view_image` is offered to `qwen3.8:27b` and not to
+  `qwen3-coder:30b`. Not yet measured live: in the Terminal-Bench pilots, 3 of
+  19 tasks hinge on an image and both models failed all three.
+
 ### 8.2.5 — read_pdf reads PDFs again (2026-12)
 
 PATCH: an existing tool is repaired. The prompt is unchanged.

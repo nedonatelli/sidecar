@@ -159,8 +159,8 @@ describe('tools.ts', () => {
       expect(TOOL_REGISTRY.length).toBeGreaterThan(0);
     });
 
-    it('ships exactly 84 distinct built-in tools (the published count)', () => {
-      // The headline "84 built-in tools" in README + docs is this number:
+    it('ships exactly 85 distinct built-in tools (the published count)', () => {
+      // The headline "85 built-in tools" in README + docs is this number:
       // every registry tool, plus the two definitions getToolDefinitions
       // appends outside the registry — spawn_agent (always advertised) and
       // delegate_task (cloud + opt-in). Pinned so the docs can't silently
@@ -171,12 +171,13 @@ describe('tools.ts', () => {
       // +query_code_graph (code-graph query interface).
       // v0.119: +update_plan (S1 externalized planning).
       // #658: -kickstand_list_loras, -kickstand_attach_lora, -kickstand_detach_lora (Kickstand removed).
+      // #669: +view_image (ask a vision model about an image).
       const builtInNames = new Set([
         ...TOOL_REGISTRY.map((t) => t.definition.name),
         SPAWN_AGENT_DEFINITION.name,
         DELEGATE_TASK_DEFINITION.name,
       ]);
-      expect(builtInNames.size).toBe(84);
+      expect(builtInNames.size).toBe(85);
     });
 
     it('every registry tool name is unique', () => {
