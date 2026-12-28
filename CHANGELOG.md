@@ -16,6 +16,11 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **`read_pdf` reads PDFs again** ([#668](https://github.com/nedonatelli/sidecar/issues/668)).
+  Since the upgrade to `pdf-parse` 2.x, every PDF read failed: `read_pdf`, `index_pdf` and
+  `extract_constraints` on a PDF. The failure was also reported to the model as a successful
+  result, so nothing flagged it. PDFs now parse, in the installed extension as well as from source,
+  and a PDF that can't be read is reported as an error.
 - **Long agent runs no longer stop in the middle of the model's reasoning**
   ([#666](https://github.com/nedonatelli/sidecar/issues/666)). When a model reasoned without
   replying or calling a tool, SideCar asked it to act, but only twice per run. Later in a long run,

@@ -96,6 +96,9 @@ const checks = [
   // Without it, embedding falls back to the extension host's own thread, which
   // every extension in the window shares (#399).
   ['embedding worker', /(^|[/\\])dist[/\\]embeddingWorker\.js\b/],
+  // pdf.js imports its in-process worker from beside the bundle; without it
+  // every read_pdf in the installed extension fails (#668).
+  ['pdf.js worker', /(^|[/\\])dist[/\\]pdf\.worker\.mjs\b/],
   [`host sharp native binary (${sharpOs}-${arch})`, hostSharp],
   ...(platform === 'win32' ? [] : [[`sharp libvips (${sharpOs}-${arch})`, hostLibvips]]),
   ['onnxruntime native binary', /onnxruntime-node[/\\]bin[/\\]napi-v6[/\\].+\.(node|dylib|so|dll)/],

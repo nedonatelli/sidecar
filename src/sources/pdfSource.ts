@@ -15,14 +15,19 @@ import type { Source, SourceDocument } from './types.js';
 
 type PdfParseFn = (buf: Buffer) => Promise<{ text: string; numpages: number; info: Record<string, unknown> }>;
 
+/** The slice of pdf-parse 2.x's `PDFParse` class this file uses. */
+interface PdfParseClass {
+  new (options: { data: Uint8Array }): {
+    getText(params?: { pageJoiner?: string }): Promise<{ text: string; total: number }>;
+    getInfo(): Promise<{ total: number; info?: Record<string, unknown> }>;
+    destroy(): Promise<void>;
+  };
+}
+
 /**
- * Lazily require pdf-parse so the 469KB bundle is NOT loaded at module import
- * time. Tests that mock pdfSource.ts entirely never trigger this load.
- * Handles both the real CJS module (exports the function directly) and the
- * vitest mock shape ({ default: fn }) so vi.mock('pdf-parse', ...) works.
- *
- * Overridable for unit tests via _setPdfParser — avoids touching the 469KB
- * bundle in pdfSource.test.ts which tests the chunking logic, not pdf-parse.
+ * Overridable for unit tests via _setPdfParser — pdfSource.test.ts tests the
+ * chunking logic, not pdf-parse. pdfSource.realPdf.test.ts parses a real PDF
+ * through the real package, so a broken loader can't hide behind the mock.
  */
 let _parserOverride: PdfParseFn | null = null;
 
@@ -31,14 +36,43 @@ export function _setPdfParser(fn: PdfParseFn | null): void {
   _parserOverride = fn;
 }
 
-function getPdfParser(): PdfParseFn {
-  if (_parserOverride) return _parserOverride;
-  const mod: PdfParseFn | { default: PdfParseFn } = require('pdf-parse');
-  return typeof mod === 'function' ? mod : mod.default;
+/**
+ * pdf.js reads `DOMMatrix` (and checks `ImageData`, `Path2D`) at module load,
+ * and gets them from the native `@napi-rs/canvas` package when it can. The
+ * packaged extension ships no node_modules, so that package is missing and
+ * loading pdf-parse threw `DOMMatrix is not defined` (#668). Text extraction
+ * renders nothing, so empty classes are enough. Installed only where the
+ * globals are absent; they're absent in every Node host, so tests and the
+ * installed extension take the same path.
+ */
+function installCanvasStubs(): void {
+  const g = globalThis as Record<string, unknown>;
+  for (const name of ['DOMMatrix', 'ImageData', 'Path2D']) {
+    if (g[name] === undefined) g[name] = class {};
+  }
 }
 
-async function parsePdf(buffer: Buffer): Promise<{ text: string; numpages: number; info: Record<string, unknown> }> {
-  return getPdfParser()(buffer);
+/**
+ * Parse with pdf-parse 2.x, which exports a `PDFParse` class (1.x exported a
+ * function; loading it the 1.x way made every parse throw, #668). Required
+ * lazily so the bundle is NOT loaded at module import time.
+ */
+export async function parsePdf(
+  buffer: Buffer,
+): Promise<{ text: string; numpages: number; info: Record<string, unknown> }> {
+  if (_parserOverride) return _parserOverride(buffer);
+  installCanvasStubs();
+  const { PDFParse } = require('pdf-parse') as { PDFParse: PdfParseClass };
+  // pdf.js may detach the buffer it is given: hand it a copy.
+  const parser = new PDFParse({ data: new Uint8Array(buffer) });
+  try {
+    // Empty pageJoiner: no "-- 1 of 2 --" markers in the text.
+    const text = await parser.getText({ pageJoiner: '' });
+    const info = await parser.getInfo();
+    return { text: text.text, numpages: info.total ?? text.total, info: info.info ?? {} };
+  } finally {
+    await parser.destroy();
+  }
 }
 
 /** Approximate tokens — 1 token ≈ 4 chars for Latin text. */

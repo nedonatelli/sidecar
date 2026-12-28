@@ -62,15 +62,13 @@ describe('read_pdf tool', () => {
     });
   });
 
-  it('returns error when path is missing', async () => {
-    const result = await readPdfExecutor({});
-    expect(result).toContain('Error');
+  it('throws when path is missing', async () => {
+    await expect(readPdfExecutor({})).rejects.toThrow();
   });
 
-  it('returns error for non-PDF path', async () => {
+  it('throws for a non-PDF path', async () => {
     mockCanHandle.mockReturnValue(false);
-    const result = await readPdfExecutor({ path: 'doc.txt' });
-    expect(result).toContain('Error');
+    await expect(readPdfExecutor({ path: 'doc.txt' })).rejects.toThrow();
   });
 
   it('returns extracted text with title and page count', async () => {
@@ -97,13 +95,12 @@ describe('read_pdf tool', () => {
     expect(result.length).toBeLessThan(9_500);
   });
 
-  it('surfaces extraction errors', async () => {
+  it('throws on extraction errors, so the call is recorded as an error', async () => {
     mockExtract.mockImplementation(async function* (): AsyncGenerator<SourceDocument> {
       throw new Error('corrupt PDF');
       yield {} as never;
     });
-    const result = await readPdfExecutor({ path: 'bad.pdf' });
-    expect(result).toContain('Error');
+    await expect(readPdfExecutor({ path: 'bad.pdf' })).rejects.toThrow(/failed to parse PDF bad.pdf — corrupt PDF/);
   });
 });
 
@@ -117,15 +114,13 @@ describe('index_pdf tool', () => {
     });
   });
 
-  it('returns error when path is missing', async () => {
-    const result = await indexPdfExecutor({});
-    expect(result).toContain('Error');
+  it('throws when path is missing', async () => {
+    await expect(indexPdfExecutor({})).rejects.toThrow();
   });
 
-  it('returns error for non-PDF path', async () => {
+  it('throws for a non-PDF path', async () => {
     mockCanHandle.mockReturnValue(false);
-    const result = await indexPdfExecutor({ path: 'doc.txt' });
-    expect(result).toContain('Error');
+    await expect(indexPdfExecutor({ path: 'doc.txt' })).rejects.toThrow();
   });
 
   it('writes a JSON record and reports chunk count', async () => {
@@ -144,12 +139,11 @@ describe('index_pdf tool', () => {
     expect(written.uri).toContain('paper.pdf');
   });
 
-  it('surfaces extraction errors', async () => {
+  it('throws on extraction errors, so the call is recorded as an error', async () => {
     mockExtract.mockImplementation(async function* (): AsyncGenerator<SourceDocument> {
       throw new Error('parse error');
       yield {} as never;
     });
-    const result = await indexPdfExecutor({ path: 'bad.pdf' });
-    expect(result).toContain('Error');
+    await expect(indexPdfExecutor({ path: 'bad.pdf' })).rejects.toThrow(/failed to parse PDF bad.pdf — parse error/);
   });
 });
