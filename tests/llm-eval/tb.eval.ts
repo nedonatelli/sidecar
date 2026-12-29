@@ -34,7 +34,8 @@ import { armConfigOverrides } from '../../bench/swe/arms.js';
 import { resolveIterationCeiling } from '../../bench/swe/iterationCeiling.js';
 import { parseToolBudgets, withToolBudgets } from '../../bench/swe/toolBudgets.js';
 import { contextTokensFor } from '../../bench/swe/contextTokens.js';
-import { offeredToolFinder, sweToolCatalog, SWE_EXCLUDED_TOOLS } from '../../bench/swe/toolCatalog.js';
+import { offeredToolFinder, SWE_EXCLUDED_TOOLS } from '../../bench/swe/toolCatalog.js';
+import { getOllamaVisionSupport } from '../../src/ollama/ollamaBackend.js';
 import { emptyTotals, addUsage } from '../../bench/swe/runCost.js';
 import { sweTerminationBucket } from '../../bench/swe/termination.js';
 import { pathMappedTools, toTaskText, type PathMap } from '../../bench/tb/pathMap.js';
@@ -48,6 +49,11 @@ const PROVIDER = (process.env.SIDECAR_TB_PROVIDER || 'ollama') as ProviderSettin
 const HOST = normalizeOllamaHost(process.env.OLLAMA_HOST || '') || 'http://localhost:11434';
 const OUT = process.env.SIDECAR_TB_OUT || path.join(HOST_ROOT, '..', 'sidecar-logs');
 /** The agent's own cap. Harbor's timeout is the backstop, set a little higher by the queue. */
+/** The SWE exclusions, except view_image: Terminal-Bench tasks come with images (#669). */
+const TB_EXCLUDED_TOOLS: ReadonlySet<string> = new Set(
+  [...SWE_EXCLUDED_TOOLS.keys()].filter((n) => n !== 'view_image'),
+);
+
 const TIMEOUT_MS = parseInt(process.env.SIDECAR_TB_TIMEOUT_MS ?? String(40 * 60_000), 10);
 /** Per-tool call limits, `tool=N,tool=N`, on top of the product's (e.g. run_command=100). Recorded in summary.json. */
 const TOOL_BUDGETS = parseToolBudgets(process.env.SIDECAR_TB_TOOL_BUDGETS);
@@ -102,6 +108,10 @@ describe.skipIf(!INSTRUCTION)('Terminal-Bench — one task', () => {
 
       const config = {
         ...getConfig(),
+        // The run's model, so the catalog's vision check (#669) asks about the
+        // model that runs, not the settings default. Only the editor-model split
+        // reads config.model in the loop, and it is off.
+        model: MODEL,
         sandboxEnabled: false,
         ...armConfigOverrides('scaffold-on'),
         ...(TOOL_BUDGETS
@@ -120,11 +130,21 @@ describe.skipIf(!INSTRUCTION)('Terminal-Bench — one task', () => {
         docsUrl: '',
         root: TASK_ROOT,
         approvalMode: 'autonomous',
-        offersTool: (name) => !SWE_EXCLUDED_TOOLS.has(name),
+        offersTool: (name) => !TB_EXCLUDED_TOOLS.has(name),
       });
-      // The SWE catalog: the product's minus run_tests (picks a runner for a
-      // repo that isn't one here) and web_search. Reasons: bench/swe/toolCatalog.ts.
-      const toolCatalog = sweToolCatalog(getToolDefinitionsForTier('full', undefined, config));
+      // view_image is offered once Ollama has said the model accepts images
+      // (#669), from a cache the first model request would fill. Ask now, so
+      // the catalog is the same on every task.
+      if (PROVIDER === 'ollama') {
+        const vision = await getOllamaVisionSupport(config.baseUrl, MODEL).catch(() => null);
+        traj(`VISION model=${MODEL} acceptsImages=${vision}`);
+      }
+      // The SWE catalog minus its exclusions (run_tests picks a runner for a
+      // repo that isn't one here, web_search; reasons in bench/swe/toolCatalog.ts),
+      // except view_image: Terminal-Bench tasks do come with images.
+      const toolCatalog = getToolDefinitionsForTier('full', undefined, config).filter(
+        (t) => !TB_EXCLUDED_TOOLS.has(t.name),
+      );
       const findOffered = offeredToolFinder(toolCatalog, (name) => findTool(name, undefined, config));
       const extraTools = pathMappedTools(
         [],
@@ -185,6 +205,7 @@ describe.skipIf(!INSTRUCTION)('Terminal-Bench — one task', () => {
       const userMsg = taskPrompt(instruction, TASK_ROOT);
       const messages: ChatMessage[] = [{ role: 'user', content: userMsg }];
       traj(`INIT model=${MODEL} system=${systemPrompt.length}c user=${userMsg.length}c root=${TASK_ROOT}`);
+      traj(`TOOLS ${toolCatalog.length}: ${toolCatalog.map((t) => t.name).join(' ')}`);
       const session = createTurnLoopSession({
         model: MODEL,
         baseUrl: HOST,
