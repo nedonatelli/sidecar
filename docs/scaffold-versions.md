@@ -40,6 +40,27 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 8.2.6 — Paths that start with the workspace's own name (2026-12)
+
+PATCH: the file tools' path checks are extended. The prompt is unchanged.
+
+- **What changed:** a relative path whose first segment is the workspace
+  folder's own name, when the workspace has no folder of that name, is treated
+  as the slip it is (#670). The model knows a file belongs at
+  `/app/answer.py`, drops the slash, and writes `app/answer.py`, which from the
+  root `/app` used to land at `/app/app/answer.py` and report success.
+  `write_file`, `edit_file` and `delete_file` now refuse it, naming the root
+  path and `./app/answer.py` for a new `app/` folder on purpose. Refused, not
+  redirected, because `mylib/__init__.py` in a workspace named `mylib` is how a
+  new Python package starts. `read_file` reads the root file when it exists and
+  says so. With a real folder of that name nothing changes. The name is
+  `ToolRuntime.workspaceName` when set (the Terminal-Bench runner works on a
+  host copy mounted at `/app`), else the root's folder name.
+- **Evals:** model-free tests on a real temp workspace named `app`. In the
+  Terminal-Bench pilots (#665), 5 of 397 file-tool calls in 3 runs used an
+  `app/…` path and reported success; in two runs the graded file was never
+  where the grader looked.
+
 ### 8.2.5 — read_pdf reads PDFs again (2026-12)
 
 PATCH: an existing tool is repaired. The prompt is unchanged.

@@ -16,6 +16,12 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **Files no longer land one folder too deep when a path starts with the workspace's name**
+  ([#670](https://github.com/nedonatelli/sidecar/issues/670)). In a workspace folder named `app`,
+  a model writing `app/answer.py` meant the file at the root, but SideCar created
+  `app/app/answer.py` and reported success. When the workspace has no `app` folder inside it,
+  SideCar now refuses the write and says which path it probably meant, and reading `app/answer.py`
+  reads the root file. A real `app` folder works as before.
 - **`read_pdf` reads PDFs again** ([#668](https://github.com/nedonatelli/sidecar/issues/668)).
   Since the upgrade to `pdf-parse` 2.x, every PDF read failed: `read_pdf`, `index_pdf` and
   `extract_constraints` on a PDF. The failure was also reported to the model as a successful

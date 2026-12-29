@@ -290,6 +290,52 @@ export function resolveRootUri(context?: ToolExecutorContext): Uri {
   return getRootUri();
 }
 
+/**
+ * A relative path whose first segment is the workspace folder's own name,
+ * when no folder of that name exists in the workspace (#670). The model knows
+ * a file belongs at `/app/answer.py`, drops the leading slash, and writes
+ * `app/answer.py`, which from the root `/app` lands at `/app/app/answer.py`.
+ * Returns the path without that segment (`answer.py`) and the name, or null.
+ * A real folder of that name, a `./` prefix, or a single-segment path is
+ * left alone. The name is `context.toolRuntime.workspaceName` when set (the
+ * folder as the model sees it), else the root's own folder name.
+ */
+export function workspaceNamePrefix(
+  filePath: string,
+  context?: ToolExecutorContext,
+): { stripped: string; name: string } | null {
+  if (typeof filePath !== 'string') return null;
+  const root = resolveRoot(context);
+  if (!root) return null;
+  const name = context?.toolRuntime?.workspaceName || path.basename(path.resolve(root));
+  const segments = filePath.split(/[\\/]/);
+  if (segments.length < 2 || !name) return null;
+  const same = process.platform === 'win32' ? segments[0].toLowerCase() === name.toLowerCase() : segments[0] === name;
+  if (!same) return null;
+  const stripped = segments.slice(1).join('/');
+  if (!stripped) return null;
+  if (fs.existsSync(path.join(root, segments[0]))) return null;
+  return { stripped, name };
+}
+
+/**
+ * The refusal for a write, edit or delete whose path starts with the
+ * workspace's own name (see workspaceNamePrefix), or null. Refused rather
+ * than redirected: `mylib/__init__.py` in a workspace named `mylib` is how a
+ * new Python package starts, so the model is told both readings and how to
+ * ask for the other one.
+ */
+export function workspaceNamePrefixRefusal(filePath: string, context?: ToolExecutorContext): string | null {
+  const hit = workspaceNamePrefix(filePath, context);
+  if (!hit) return null;
+  return (
+    `"${filePath}" starts with "${hit.name}/", the workspace folder's own name, and the workspace has no ` +
+    `"${hit.name}" folder inside it. Paths are relative to the workspace root, which already is ${hit.name}/, ` +
+    `so this would create ${hit.name}/${hit.name}/${hit.stripped}. If you meant the file at the root, use ` +
+    `"${hit.stripped}". To create a new "${hit.name}" folder inside the workspace on purpose, use "./${filePath}".`
+  );
+}
+
 /** Longest relative path `validateFilePath` accepts. */
 export const MAX_FILE_PATH_CHARS = 240;
 
