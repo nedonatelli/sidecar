@@ -1,9 +1,13 @@
 import { workspace, Uri } from 'vscode';
 import * as path from 'path';
 import * as crypto from 'crypto';
+import { existsSync } from 'fs';
 import type { ToolDefinition } from '../../ollama/types.js';
 import {
   validateFilePath,
+  workspaceNamePrefix,
+  workspaceNamePrefixRefusal,
+  resolveRoot,
   isSensitiveFile,
   isProtectedWritePath,
   resolveRootUri,
@@ -819,7 +823,24 @@ export const listDirectoryDef: ToolDefinition = {
   },
 };
 
+/**
+ * read_file. A path that starts with the workspace's own folder name, when no
+ * such folder exists (`app/answer.py` with the root at `/app`), reads the file
+ * at the root when it is there, and says so (#670).
+ */
 export async function readFile(input: Record<string, unknown>, context?: ToolExecutorContext): Promise<string> {
+  const hit = workspaceNamePrefix(input.path as string, context);
+  if (hit && existsSync(path.join(resolveRoot(context), hit.stripped))) {
+    const out = await readFileAt({ ...input, path: hit.stripped }, context);
+    return (
+      `Note: read "${hit.stripped}". Paths are relative to the workspace root, which already is ${hit.name}/, ` +
+      `and it has no "${hit.name}" folder, so "${input.path as string}" means this file.\n${out}`
+    );
+  }
+  return readFileAt(input, context);
+}
+
+async function readFileAt(input: Record<string, unknown>, context?: ToolExecutorContext): Promise<string> {
   const filePath = input.path as string;
   const pathError = validateFilePath(filePath);
   if (pathError) throw new Error(pathError);
@@ -1048,6 +1069,9 @@ export async function writeFile(input: Record<string, unknown>, context?: ToolEx
   const filePath = input.path as string;
   const pathError = validateFilePath(filePath);
   if (pathError) throw new Error(pathError);
+  // `app/x` with the root at /app and no app/ folder (#670).
+  const prefixError = workspaceNamePrefixRefusal(filePath, context);
+  if (prefixError) throw new Error(prefixError);
   const protectedError = isProtectedWritePath(filePath);
   if (protectedError) throw new Error(protectedError);
   if (isSensitiveFile(filePath)) {
@@ -1307,6 +1331,9 @@ export async function editFile(input: Record<string, unknown>, context?: ToolExe
   const filePath = input.path as string;
   const pathError = validateFilePath(filePath);
   if (pathError) throw new Error(pathError);
+  // `app/x` with the root at /app and no app/ folder (#670).
+  const prefixError = workspaceNamePrefixRefusal(filePath, context);
+  if (prefixError) throw new Error(prefixError);
   const protectedError = isProtectedWritePath(filePath);
   if (protectedError) throw new Error(protectedError);
   if (isSensitiveFile(filePath)) {
@@ -2754,6 +2781,9 @@ export async function deleteFile(input: Record<string, unknown>, context?: ToolE
   const filePath = input.path as string;
   const pathError = validateFilePath(filePath);
   if (pathError) throw new Error(pathError);
+  // `app/x` with the root at /app and no app/ folder (#670).
+  const prefixError = workspaceNamePrefixRefusal(filePath, context);
+  if (prefixError) throw new Error(prefixError);
   const protectedError = isProtectedWritePath(filePath);
   if (protectedError) throw new Error(protectedError);
   if (isSensitiveFile(filePath)) {
