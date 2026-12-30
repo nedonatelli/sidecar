@@ -80,13 +80,19 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
- * - **8.3.1** (2026-12) — a tool call that Ollama's parser cut off at EOF is
+ * - **8.3.3** (2026-12) — a tool call that Ollama's parser cut off at EOF is
  *   re-asked instead of ending the run (#674). A bare `EOF` stream error
  *   after the model has produced output is reported as a cut-off tool call,
  *   so it takes the existing tool-call re-ask (2 retries, with a note saying
  *   where tool-call markup belongs) and, once those are spent, ends the run
  *   as `malformed-call`, not `infra`. A bare EOF before any output is still
  *   `infra`. PATCH: an existing re-ask path catches one more error.
+ * - **8.3.2** (2026-12) — the workspace root's own absolute path is read as
+ *   the root (#679). list_directory on it lists `.`, with the note #503 adds
+ *   for other rewritten paths; read_file / write_file / edit_file /
+ *   delete_file are refused with a message that names it as the workspace
+ *   root, a folder, instead of "absolute paths are not allowed". PATCH: the
+ *   #503 path rewrite extended; no mechanism added.
  * - **8.3.0** (2026-12) — models that accept images can look at them (#669).
  *   New view_image tool: a path and a question go to the vision model in a
  *   call of its own, and its text answer is the result. It is offered whenever
@@ -787,7 +793,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '8.3.1';
+export const SCAFFOLD_VERSION = '8.3.3';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */

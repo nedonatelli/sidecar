@@ -28,6 +28,12 @@ All notable changes to the SideCar extension will be documented in this file.
   through what Ollama took for a tool call, Ollama ended the response with a bare "EOF", and SideCar
   stopped the run as a connection failure. SideCar now asks the model to send the call again, as it
   does for other tool calls that can't be read.
+
+- **`list_directory` lists the workspace root when given its absolute path**
+  ([#679](https://github.com/nedonatelli/sidecar/issues/679)). It was refused with "absolute paths
+  are not allowed". The file tools now say the path is the workspace root, a folder, instead of
+  giving that refusal.
+
 - **Files no longer land one folder too deep when a path starts with the workspace's name**
   ([#670](https://github.com/nedonatelli/sidecar/issues/670)). In a workspace folder named `app`,
   a model writing `app/answer.py` meant the file at the root, but SideCar created

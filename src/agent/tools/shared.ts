@@ -404,6 +404,30 @@ export function workspaceRelativeFromAbsolute(
   filePath: string,
   platform: NodeJS.Platform = process.platform,
 ): string | null {
+  const rel = relativeToWorkspace(root, filePath, platform);
+  return rel === null || rel === '' ? null : rel;
+}
+
+/**
+ * Whether `filePath` is an absolute path naming the workspace root itself,
+ * in any of the forms workspaceRelativeFromAbsolute reads (#679). The root
+ * is a folder: list_directory reads it as `.`, and the file tools refuse it
+ * by name instead of as a bare "absolute paths are not allowed".
+ */
+export function isWorkspaceRootPath(
+  root: string,
+  filePath: string,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  return relativeToWorkspace(root, filePath, platform) === '';
+}
+
+/**
+ * The forward-slash path relative to `root` that absolute `filePath` names:
+ * `''` for the root itself, null for a relative path or anything outside the
+ * root. Both `root` and its real path count, so a linked root matches.
+ */
+function relativeToWorkspace(root: string, filePath: string, platform: NodeJS.Platform): string | null {
   if (!root || typeof filePath !== 'string') return null;
   const p = platform === 'win32' ? path.win32 : path.posix;
   const candidates: string[] = [];
@@ -420,15 +444,23 @@ export function workspaceRelativeFromAbsolute(
   }
   if (candidates.length === 0) return null;
   const roots = [...new Set([p.resolve(root), p.resolve(realpathOrSelf(root))])];
+  let insideRoot = false;
   for (const candidate of candidates) {
     for (const r of roots) {
       // win32's relative() compares case-insensitively, as the file system does.
       const rel = p.relative(r, p.resolve(candidate));
-      if (rel === '' || rel === '..' || rel.startsWith(`..${p.sep}`) || p.isAbsolute(rel)) continue;
+      // The root itself may come in another spelling: through a link, or with
+      // a Windows 8.3 short name (`RUNNER~1`). Its real path settles it. Only
+      // the root gets this: paths under it keep the plain comparison.
+      if (rel === '' || p.relative(r, realpathOrSelf(candidate)) === '') {
+        insideRoot = true;
+        continue;
+      }
+      if (rel === '..' || rel.startsWith(`..${p.sep}`) || p.isAbsolute(rel)) continue;
       return rel.split(p.sep).join('/');
     }
   }
-  return null;
+  return insideRoot ? '' : null;
 }
 
 /**

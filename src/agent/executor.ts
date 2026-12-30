@@ -41,7 +41,7 @@ import { isGenericClarification, CANNED_CLARIFICATION } from './executor/generic
 import { handleReviewModeTool, computePendingOverlay, REVIEW_OVERLAY_TOOLS } from './executor/reviewModeHandler.js';
 import { getActivePolicy, mergePermLevel } from './policy/policyLoader.js';
 import { previewEditFile, readCurrentText } from './tools/fs.js';
-import { resolveRoot, resolveRootUri, workspaceRelativeFromAbsolute } from './tools/shared.js';
+import { isWorkspaceRootPath, resolveRoot, resolveRootUri, workspaceRelativeFromAbsolute } from './tools/shared.js';
 import { fileToolName, failed, type ToolOutcome } from './tools/toolOutcome.js';
 import { delegatedMcpToolName } from './tools/mcpDelegate.js';
 import { describeGitPush, describeShellGitPush } from './tools/git.js';
@@ -273,10 +273,22 @@ async function runTool(toolUse: ToolUseContentBlock, opts: ExecuteToolOptions): 
   // An absolute path inside the workspace, often the form the shell's `pwd`
   // printed, is read as the relative path it names; every relative-path check
   // still runs on the result (#503).
-  const absPath = relativizeWorkspacePath(toolUse.name, toolUse.input, (p) => {
-    const root = resolveRoot(executorContext);
-    return root ? workspaceRelativeFromAbsolute(root, p) : null;
-  });
+  const absPath = relativizeWorkspacePath(
+    toolUse.name,
+    toolUse.input,
+    (p) => {
+      const root = resolveRoot(executorContext);
+      return root ? workspaceRelativeFromAbsolute(root, p) : null;
+    },
+    (p) => {
+      const root = resolveRoot(executorContext);
+      return root ? isWorkspaceRootPath(root, p) : false;
+    },
+  );
+  if (absPath.refusal) {
+    logger?.info(`Tool ${toolUse.name}: refused, path is the workspace root`);
+    return { type: 'tool_result', tool_use_id: toolUse.id, content: `Error: ${absPath.refusal}`, is_error: true };
+  }
   if (absPath.notes.length > 0) {
     logger?.info(`Tool ${toolUse.name}: ${absPath.notes.join('; ')}`);
     toolUse.input = absPath.input;
