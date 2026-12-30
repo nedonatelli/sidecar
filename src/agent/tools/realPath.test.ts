@@ -10,6 +10,7 @@ import {
   isProtectedWritePath,
   isSensitiveFile,
   workspaceRelativeFromAbsolute,
+  isWorkspaceRootPath,
 } from './shared.js';
 import { readFile, writeFile } from './fs.js';
 import { checkGrepPath } from './search.js';
@@ -229,5 +230,38 @@ describe('workspaceRelativeFromAbsolute', () => {
       );
       expect(workspaceRelativeFromAbsolute(tmpRoot, '/tmp/test_fix.py')).toBeNull();
     });
+  });
+});
+
+// #679: `list_directory /app` was refused in 4 of 6 Terminal-Bench runs, since
+// the root's own absolute path had no relative form to be read as.
+describe('isWorkspaceRootPath', () => {
+  it('matches the root itself, with or without a trailing slash, and nothing else', () => {
+    expect(isWorkspaceRootPath(root, root)).toBe(true);
+    expect(isWorkspaceRootPath(root, root + path.sep)).toBe(true);
+    expect(isWorkspaceRootPath(root, path.join(root, 'src'))).toBe(false);
+    expect(isWorkspaceRootPath(root, base)).toBe(false);
+    expect(isWorkspaceRootPath(root, outside)).toBe(false);
+    expect(isWorkspaceRootPath(root, '.')).toBe(false);
+    expect(isWorkspaceRootPath(root, '')).toBe(false);
+  });
+
+  it('matches a root reached through a link by either name', () => {
+    const linkedRoot = path.join(base, 'ws-link');
+    fs.symlinkSync(root, linkedRoot, 'junction');
+    expect(isWorkspaceRootPath(linkedRoot, root)).toBe(true);
+    expect(isWorkspaceRootPath(linkedRoot, linkedRoot)).toBe(true);
+  });
+
+  it('reads the Windows forms of the root', () => {
+    const winRoot = 'C:\\Users\\me\\repo';
+    expect(isWorkspaceRootPath(winRoot, '/c/Users/me/repo', 'win32')).toBe(true);
+    expect(isWorkspaceRootPath(winRoot, 'c:/users/ME/repo/', 'win32')).toBe(true);
+    expect(isWorkspaceRootPath(winRoot, 'C:\\Users\\me\\repo2', 'win32')).toBe(false);
+    expect(isWorkspaceRootPath(winRoot, '/d/Users/me/repo', 'win32')).toBe(false);
+  });
+
+  it('leaves workspaceRelativeFromAbsolute returning null for the root', () => {
+    expect(workspaceRelativeFromAbsolute(root, root)).toBeNull();
   });
 });

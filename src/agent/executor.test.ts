@@ -138,6 +138,26 @@ describe('executeTool', () => {
       expect(executor.mock.calls[0][0]).toMatchObject({ path: outside });
     });
 
+    // #679: the root itself is a folder.
+    it('lists the root for list_directory given the root path', async () => {
+      const executor = fileTool('list_directory');
+      const result = await executeTool(makeToolUse('list_directory', { path: root }), {
+        executorContext: { cwd: root },
+      });
+      expect(executor.mock.calls[0][0]).toMatchObject({ path: '.' });
+      expect(result.content).toContain('was the workspace root');
+    });
+
+    it('refuses the root path for a file tool without running it', async () => {
+      const executor = fileTool('write_file');
+      const result = await executeTool(makeToolUse('write_file', { path: root }), {
+        executorContext: { cwd: root },
+      });
+      expect(executor).not.toHaveBeenCalled();
+      expect(result.is_error).toBe(true);
+      expect(result.content).toContain('is the workspace root, a folder, not a file');
+    });
+
     it('applies only to the workspace file tools', async () => {
       const executor = fileTool('run_tests');
       const inside = path.join(root, 'tests', 'test_a.py');
