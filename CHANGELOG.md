@@ -6,6 +6,13 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Added
 
+- **The agent can look at images** ([#669](https://github.com/nedonatelli/sidecar/issues/669)).
+  A new `view_image` tool asks the model what an image shows, such as a drawing's dimensions, a
+  chart's values or the text in a screenshot. It's available whenever the model accepts images,
+  with no setting to turn on. SideCar now asks Ollama which models accept images instead of going
+  by the model's name, which missed most current local vision models, including qwen3.8, qwen3.5
+  and gemma4. `analyze_screenshot` also accepts absolute paths inside the workspace.
+
 - **Choose how much the model thinks**
   ([#655](https://github.com/nedonatelli/sidecar/issues/655)). The 💭 switch in the chat header is
   now a picker with the levels the current model accepts, from off or low up to its highest, and
