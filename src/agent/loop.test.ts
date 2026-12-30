@@ -689,6 +689,45 @@ describe('runAgentLoop', () => {
     expect(seen[1]).not.toContain('[TOOL_CALLS]read_file');
   });
 
+  // #674: Ollama's tool-call parser ends the stream with a bare EOF when the
+  // output stops partway through what it took for a call; the backend reports
+  // that as the message below once the model has produced output.
+  it('re-asks after a tool call cut off at EOF, saying where markup belongs', async () => {
+    const { calls, seen, text } = await runWithFirstTurnError(
+      'Ollama error: EOF: the output stopped partway through a tool call (tool call parsing failed)',
+    );
+    expect(calls).toBe(2);
+    expect(text).toContain('Recovered!');
+    expect(seen[1]).toContain('stopped partway through what the backend took for a tool call');
+    expect(seen[1]).toContain('inside a file you write or a command you run');
+    expect(seen[1]).not.toContain('valid JSON');
+  });
+
+  it('does not re-ask a bare EOF, which comes before any output', async () => {
+    let calls = 0;
+    async function* bareEof(): AsyncGenerator<StreamEvent> {
+      calls++;
+      throw new Error('Ollama error: EOF');
+    }
+    vi.spyOn(await import('../config/settings.js'), 'getConfig').mockReturnValue({
+      requestTimeout: 30,
+      agentMaxIterations: 25,
+      agentMaxTokens: 100000,
+      autoFixOnFailure: false,
+      autoFixMaxRetries: 3,
+    } as ReturnType<typeof import('../config/settings.js').getConfig>);
+    await runAgentLoop(
+      makeMockClient(bareEof),
+      [{ role: 'user', content: 'hi' }],
+      makeCallbacks(),
+      new AbortController().signal,
+    )
+      .then(() => undefined)
+      .catch(() => undefined);
+    expect(calls).toBe(1);
+    vi.restoreAllMocks();
+  });
+
   it('gives up after the parse retries are spent', async () => {
     let calls = 0;
     async function* alwaysBad(): AsyncGenerator<StreamEvent> {
@@ -719,6 +758,9 @@ describe('runAgentLoop', () => {
     ['OpenAI API request failed: 502 ', 'infra'],
     ['openai: EngineCore encountered an issue. See stack trace (above) for the root cause.', 'infra'],
     ["Ollama error: invalid character '(' in string escape code", 'malformed-call'],
+    // #674: a cut-off call once the re-asks are spent; a bare EOF stays infra.
+    ['Ollama error: EOF: the output stopped partway through a tool call (tool call parsing failed)', 'malformed-call'],
+    ['Ollama error: EOF', 'infra'],
   ])('reports the run that ended on "%s" as %s, and still rethrows', async (message, bucket) => {
     async function* fails(): AsyncGenerator<StreamEvent> {
       throw new Error(message);
@@ -1546,6 +1588,10 @@ describe('toolCallParseErrorDetail', () => {
       'Ollama error: XML syntax error on line 2: unexpected end element </function>',
       'XML syntax error on line 2: unexpected end element </function>',
     ],
+    [
+      'Ollama error: EOF: the output stopped partway through a tool call (tool call parsing failed)',
+      'EOF: the output stopped partway through a tool call (tool call parsing failed)',
+    ],
   ])('recognizes %s', (message, detail) => {
     expect(toolCallParseErrorDetail(new Error(message))).toBe(detail);
   });
@@ -1561,6 +1607,7 @@ describe('toolCallParseErrorDetail', () => {
     'Ollama error: model requires more system memory',
     'fetch failed',
     "Anthropic error: invalid character '(' in string escape code",
+    'Ollama error: EOF',
   ])('ignores %s', (message) => {
     expect(toolCallParseErrorDetail(new Error(message))).toBeNull();
   });

@@ -80,6 +80,13 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **8.2.7** (2026-12) — a tool call that Ollama's parser cut off at EOF is
+ *   re-asked instead of ending the run (#674). A bare `EOF` stream error
+ *   after the model has produced output is reported as a cut-off tool call,
+ *   so it takes the existing tool-call re-ask (2 retries, with a note saying
+ *   where tool-call markup belongs) and, once those are spent, ends the run
+ *   as `malformed-call`, not `infra`. A bare EOF before any output is still
+ *   `infra`. PATCH: an existing re-ask path catches one more error.
  * - **8.2.6** (2026-12) — a path that starts with the workspace's own folder
  *   name is no longer written one level too deep (#670). With the root at
  *   /app and no app/ folder inside it, write_file / edit_file / delete_file
@@ -771,7 +778,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '8.2.6';
+export const SCAFFOLD_VERSION = '8.2.7';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */

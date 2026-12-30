@@ -16,6 +16,11 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **A tool call cut off by Ollama's parser no longer ends the run**
+  ([#674](https://github.com/nedonatelli/sidecar/issues/674)). When a model's output stopped partway
+  through what Ollama took for a tool call, Ollama ended the response with a bare "EOF", and SideCar
+  stopped the run as a connection failure. SideCar now asks the model to send the call again, as it
+  does for other tool calls that can't be read.
 - **Files no longer land one folder too deep when a path starts with the workspace's name**
   ([#670](https://github.com/nedonatelli/sidecar/issues/670)). In a workspace folder named `app`,
   a model writing `app/answer.py` meant the file at the root, but SideCar created

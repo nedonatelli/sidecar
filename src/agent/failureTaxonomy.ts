@@ -74,7 +74,7 @@ const HIGH_TOOL_ERROR_RATE = 0.5;
  * imports this module's callers).
  */
 const MODEL_CALL_ERROR =
-  /error parsing tool call|invalid character |unexpected end of JSON input|XML syntax error|expected element type <|tool '[\s\S]+' not found/i;
+  /error parsing tool call|invalid character |unexpected end of JSON input|XML syntax error|expected element type <|tool '[\s\S]+' not found|EOF: the output stopped partway through a tool call/i;
 
 /** Ollama aborting generation that repeats itself: a degenerate-output stop. */
 const DEGENERATE_OUTPUT_ERROR = /token repeat limit reached/i;

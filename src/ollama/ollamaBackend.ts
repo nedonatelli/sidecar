@@ -568,9 +568,23 @@ async function ollamaErrorIsRetryable(response: Response): Promise<boolean> {
   return !DETERMINISTIC_OLLAMA_ERROR.test(text);
 }
 
-function throwIfStreamError(chunk: unknown): void {
+/**
+ * The message for a bare `EOF` that arrives after the model has produced
+ * output (#674). Ollama's tool-call parser logs "tool call parsing failed
+ * error=EOF" and ends the stream with that word alone when the output stops
+ * partway through what it took for a tool call; seen when a model reasons
+ * about tool-call markup (sglang-qwen-burst, both qwen3.8:27b runs). The loop
+ * re-asks it like any other unparsed call; loop.ts and failureTaxonomy.ts
+ * match this wording.
+ */
+const OLLAMA_EOF_AFTER_OUTPUT = 'EOF: the output stopped partway through a tool call (tool call parsing failed)';
+
+function throwIfStreamError(chunk: unknown, sawOutput = false): void {
   const err = (chunk as { error?: unknown } | null)?.error;
-  if (typeof err === 'string' && err) throw new Error(`Ollama error: ${err}`);
+  if (typeof err !== 'string' || !err) return;
+  // A bare EOF before any output is still a backend failure.
+  if (err.trim() === 'EOF' && sawOutput) throw new Error(`Ollama error: ${OLLAMA_EOF_AFTER_OUTPUT}`);
+  throw new Error(`Ollama error: ${err}`);
 }
 
 export class OllamaBackend implements ApiBackend {
@@ -758,6 +772,8 @@ export class OllamaBackend implements ApiBackend {
     let toolCallCounter = 0;
     let sawToolCall = false;
     let sawDoneChunk = false;
+    // Any thinking, text or tool call yielded yet: decides what a bare EOF means.
+    let sawOutput = false;
     const thinkState: ThinkTagState = { insideThinkTag: false };
     const textToolState: TextToolCallState = createTextToolCallState(tools);
 
@@ -782,7 +798,8 @@ export class OllamaBackend implements ApiBackend {
             logger.warn('[SideCar] Ollama: failed to parse NDJSON line:', trimmed.slice(0, 200));
             continue;
           }
-          throwIfStreamError(chunk);
+          throwIfStreamError(chunk, sawOutput);
+          if (chunk.message?.thinking || chunk.message?.content || chunk.message?.tool_calls?.length) sawOutput = true;
 
           // Emit native thinking field (used by models like GLM-4 that put
           // their chain-of-thought in message.thinking rather than <think>
@@ -869,7 +886,7 @@ export class OllamaBackend implements ApiBackend {
         } catch {
           /* unparseable: logged below */
         }
-        throwIfStreamError(trailingChunk);
+        throwIfStreamError(trailingChunk, sawOutput);
         try {
           const chunk = JSON.parse(trailing) as OllamaChatChunk;
           if (chunk.done) {

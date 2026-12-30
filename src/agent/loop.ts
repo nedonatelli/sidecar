@@ -123,7 +123,7 @@ export function toolCallParseErrorDetail(err: unknown): string | null {
   if (!(err instanceof Error) || err.name === 'AbortError') return null;
   if (!/^Ollama (?:error|request failed)\b/.test(err.message)) return null;
   const m =
-    /error parsing tool call[^\n]*|invalid character [^\n]*|unexpected end of JSON input|XML syntax error[^\n]*|expected element type <[^>\n]+> but have <[^>\n]+>/i.exec(
+    /error parsing tool call[^\n]*|invalid character [^\n]*|unexpected end of JSON input|XML syntax error[^\n]*|expected element type <[^>\n]+> but have <[^>\n]+>|EOF: the output stopped partway through a tool call[^\n]*/i.exec(
       err.message,
     );
   return m ? m[0].slice(0, 300) : null;
@@ -168,13 +168,17 @@ export function unofferedToolName(err: unknown): string | null {
 
 /** Tell the model its last tool call was not run, and why, before re-asking. */
 function pushToolCallParseNudge(state: NudgeTarget, detail: string): void {
-  const text = isXmlToolCallParseError(detail)
-    ? `[Tool call not parsed] Your last tool call could not be parsed (${detail}), so it was NOT run. ` +
-      'Send it again as one complete call: close each <parameter> before you close its <function>, and do not ' +
-      'stop partway through the call.'
-    : `[Tool call not parsed] Your last tool call could not be parsed as JSON (${detail}), so it was NOT run. ` +
-      'Send it again with valid JSON arguments. Inside a JSON string a backslash must be written as \\\\; the only ' +
-      'valid escapes are \\", \\\\, \\/, \\b, \\f, \\n, \\r, \\t and \\uXXXX.';
+  const text = /^EOF: the output stopped partway/.test(detail)
+    ? '[Tool call not parsed] Your last response stopped partway through what the backend took for a tool call, ' +
+      'so nothing was run. If you meant to call a tool, send one complete call. If you were writing tool-call ' +
+      'markup as an example, put it inside a file you write or a command you run, not in your reply.'
+    : isXmlToolCallParseError(detail)
+      ? `[Tool call not parsed] Your last tool call could not be parsed (${detail}), so it was NOT run. ` +
+        'Send it again as one complete call: close each <parameter> before you close its <function>, and do not ' +
+        'stop partway through the call.'
+      : `[Tool call not parsed] Your last tool call could not be parsed as JSON (${detail}), so it was NOT run. ` +
+        'Send it again with valid JSON arguments. Inside a JSON string a backslash must be written as \\\\; the only ' +
+        'valid escapes are \\", \\\\, \\/, \\b, \\f, \\n, \\r, \\t and \\uXXXX.';
   if (appendToLastUserMessage(state, text)) recordNudge(state, 'tool-call-parse', text);
   else injectNudge(state, 'tool-call-parse', [{ type: 'text' as const, text }]);
 }
