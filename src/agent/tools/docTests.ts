@@ -12,6 +12,7 @@ import * as path from 'path';
 import { getConfig } from '../../config/settings.js';
 import { getRoot, resolveWorkspaceReadPath } from './shared.js';
 import type { RegisteredTool, ToolExecutorContext } from './shared.js';
+import { parsePdf } from '../../sources/pdfSource.js';
 
 // ---------------------------------------------------------------------------
 // Constraint type
@@ -103,17 +104,9 @@ async function readTextDoc(filePath: string, limit: number): Promise<[string, bo
   return [content.slice(0, limit), true];
 }
 
-/** Read up to `limit` chars from a PDF using pdf-parse (lazy-loaded). */
+/** Read up to `limit` chars from a PDF, through the same pdf-parse 2.x loader as read_pdf (#668). */
 async function readPdfDoc(filePath: string, limit: number): Promise<[string, boolean]> {
-  let pdfParse: (data: Buffer) => Promise<{ text: string }>;
-  try {
-    // Lazy require — pdf-parse is an optional external dep.
-    pdfParse = require('pdf-parse') as typeof pdfParse;
-  } catch {
-    throw new Error('pdf-parse is not available. Install it with `npm install pdf-parse`.');
-  }
-  const data = await pdfParse(await fs.promises.readFile(filePath));
-  const text = data.text;
+  const { text } = await parsePdf(await fs.promises.readFile(filePath));
   if (text.length <= limit) return [text, false];
   return [text.slice(0, limit), true];
 }

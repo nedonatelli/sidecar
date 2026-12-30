@@ -40,6 +40,78 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 8.3.0 — Models that accept images can look at them (2026-12)
+
+MINOR: a tool is added to the catalog for models that accept images. The prompt is unchanged.
+
+- **What changed:** a new `view_image` tool takes a path and a question; the
+  image goes to the vision model in a call of its own (tool results are text),
+  and its answer is the result. `analyze_screenshot` only returns a pass/fail
+  verdict against criteria, so a model could not read a drawing's dimensions
+  or a chart's values. `view_image` is offered whenever the model accepts
+  images; the browser and verdict tools stay behind
+  `sidecar.visualVerify.enabled`. Vision support now comes from Ollama's
+  `/api/show` `capabilities` (cached with the context-window and thinking
+  probes); the model-name list is the fallback, and it matched none of
+  qwen3.8, qwen3.5, gemma4 or devstral, which all report `vision`.
+  `analyze_screenshot` takes absolute paths inside the workspace, with
+  `read_file`'s containment and credential rules (#669).
+- **Harnesses:** the SWE catalog excludes `view_image`, so SWE runs see the
+  same catalog as 8.2.5. The agent-eval harness asks Ollama about vision before
+  each case, so every case gets the same catalog.
+- **Evals:** model-free. Recorded `/api/show` capability lists from Ollama
+  0.40.25 drive the detection tests; `analyze_screenshot` and `view_image` run
+  on a real PNG by absolute path with the model call stubbed, and the catalog
+  test checks `view_image` is offered to `qwen3.8:27b` and not to
+  `qwen3-coder:30b`.
+- **Measured live (2026-12-30, #676):**
+  - **Agent eval, `qwen3.5:9b`, 3 rounds:** main 251/258, this change
+    250/258. No harm; no case has an image.
+  - **Terminal-Bench, `qwen3.8:27b`, the 3 image tasks × 2 runs:**
+    `view_image` was called 7–27 times a run. Tests passed rose from 0/8,
+    0/3, 1/9 to at best 1/8, 1/3, 8/9, but no task was solved.
+
+### 8.2.6 — Paths that start with the workspace's own name (2026-12)
+
+PATCH: the file tools' path checks are extended. The prompt is unchanged.
+
+- **What changed:** a relative path whose first segment is the workspace
+  folder's own name, when the workspace has no folder of that name, is treated
+  as the slip it is (#670). The model knows a file belongs at
+  `/app/answer.py`, drops the slash, and writes `app/answer.py`, which from the
+  root `/app` used to land at `/app/app/answer.py` and report success.
+  `write_file`, `edit_file` and `delete_file` now refuse it, naming the root
+  path and `./app/answer.py` for a new `app/` folder on purpose. Refused, not
+  redirected, because `mylib/__init__.py` in a workspace named `mylib` is how a
+  new Python package starts. `read_file` reads the root file when it exists and
+  says so. With a real folder of that name nothing changes. The name is
+  `ToolRuntime.workspaceName` when set (the Terminal-Bench runner works on a
+  host copy mounted at `/app`), else the root's folder name.
+- **Evals:** model-free tests on a real temp workspace named `app`. In the
+  Terminal-Bench pilots (#665), 5 of 397 file-tool calls in 3 runs used an
+  `app/…` path and reported success; in two runs the graded file was never
+  where the grader looked.
+
+### 8.2.5 — read_pdf reads PDFs again (2026-12)
+
+PATCH: an existing tool is repaired. The prompt is unchanged.
+
+- **What changed:** `pdfSource.ts` loaded `pdf-parse` the 1.x way, a function
+  export that 2.x (in `package.json` since the 2.x upgrade) no longer has, so
+  every `read_pdf`, `index_pdf` and `extract_constraints` PDF read threw. The
+  tool caught it and returned the error as an ordinary result, so the run
+  recorded a success (#668). The loader now uses 2.x's `PDFParse` class. In the
+  packaged extension two more things were missing: pdf.js reads `DOMMatrix` at
+  load from the native `@napi-rs/canvas`, which the `.vsix` doesn't ship (now
+  stubbed; text extraction renders nothing), and its in-process worker
+  `pdf.worker.mjs`, now copied beside `dist/extension.js` by `npm run bundle`.
+  `read_pdf` and `index_pdf` throw on failure, so a failed read is an error.
+- **Evals:** model-free. A real two-page PDF fixture is parsed through the real
+  package by the tool executors and by an esbuild bundle with no
+  `node_modules`; all six executor cases fail on the previous code, and the
+  bundle case fails without the stubs. In the Terminal-Bench pilots (#665), all
+  5 `read_pdf` calls on a PDF had failed as successes.
+
 ### 8.2.4 — Thinking-only re-prompts count reasoning in a row (2026-12)
 
 PATCH: the thinking-only re-prompt's budget is re-keyed. The prompt is unchanged.

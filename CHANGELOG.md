@@ -6,6 +6,13 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Added
 
+- **The agent can look at images** ([#669](https://github.com/nedonatelli/sidecar/issues/669)).
+  A new `view_image` tool asks the model what an image shows, such as a drawing's dimensions, a
+  chart's values or the text in a screenshot. It's available whenever the model accepts images,
+  with no setting to turn on. SideCar now asks Ollama which models accept images instead of going
+  by the model's name, which missed most current local vision models, including qwen3.8, qwen3.5
+  and gemma4. `analyze_screenshot` also accepts absolute paths inside the workspace.
+
 - **Choose how much the model thinks**
   ([#655](https://github.com/nedonatelli/sidecar/issues/655)). The 💭 switch in the chat header is
   now a picker with the levels the current model accepts, from off or low up to its highest, and
@@ -16,6 +23,17 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **Files no longer land one folder too deep when a path starts with the workspace's name**
+  ([#670](https://github.com/nedonatelli/sidecar/issues/670)). In a workspace folder named `app`,
+  a model writing `app/answer.py` meant the file at the root, but SideCar created
+  `app/app/answer.py` and reported success. When the workspace has no `app` folder inside it,
+  SideCar now refuses the write and says which path it probably meant, and reading `app/answer.py`
+  reads the root file. A real `app` folder works as before.
+- **`read_pdf` reads PDFs again** ([#668](https://github.com/nedonatelli/sidecar/issues/668)).
+  Since the upgrade to `pdf-parse` 2.x, every PDF read failed: `read_pdf`, `index_pdf` and
+  `extract_constraints` on a PDF. The failure was also reported to the model as a successful
+  result, so nothing flagged it. PDFs now parse, in the installed extension as well as from source,
+  and a PDF that can't be read is reported as an error.
 - **Long agent runs no longer stop in the middle of the model's reasoning**
   ([#666](https://github.com/nedonatelli/sidecar/issues/666)). When a model reasoned without
   replying or calling a tool, SideCar asked it to act, but only twice per run. Later in a long run,

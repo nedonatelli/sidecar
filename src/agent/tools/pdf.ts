@@ -22,11 +22,11 @@ const LITERATURE_DIR = '.sidecar/literature';
 
 async function readPdf(input: Record<string, unknown>): Promise<string> {
   const filePath = input.path as string;
-  if (!filePath) return 'Error: path is required';
+  if (!filePath) throw new Error('path is required');
 
   const resolved = resolveWorkspaceReadPath(filePath, getRoot());
   const source = new PdfSource();
-  if (!source.canHandle(resolved)) return `Error: ${filePath} is not a PDF file`;
+  if (!source.canHandle(resolved)) throw new Error(`${filePath} is not a PDF file`);
 
   const chunks: SourceDocument[] = [];
   try {
@@ -34,10 +34,11 @@ async function readPdf(input: Record<string, unknown>): Promise<string> {
       chunks.push(doc);
     }
   } catch (err) {
-    return `Error: failed to parse PDF — ${String(err)}`;
+    // Thrown, not returned: a returned string is recorded as a success (#668).
+    throw new Error(`failed to parse PDF ${filePath} — ${err instanceof Error ? err.message : String(err)}`);
   }
 
-  if (chunks.length === 0) return `Error: no content extracted from ${filePath}`;
+  if (chunks.length === 0) throw new Error(`no text extracted from ${filePath} (a scanned or image-only PDF has none)`);
 
   const title = chunks[0].title;
   const numpages = (chunks[0].metadata.numpages as number | undefined) ?? '?';
@@ -62,12 +63,12 @@ async function readPdf(input: Record<string, unknown>): Promise<string> {
 
 async function indexPdf(input: Record<string, unknown>): Promise<string> {
   const filePath = input.path as string;
-  if (!filePath) return 'Error: path is required';
+  if (!filePath) throw new Error('path is required');
 
   const resolved = resolveWorkspaceReadPath(filePath, getRoot());
 
   const source = new PdfSource();
-  if (!source.canHandle(resolved)) return `Error: ${filePath} is not a PDF file`;
+  if (!source.canHandle(resolved)) throw new Error(`${filePath} is not a PDF file`);
 
   const chunks: SourceDocument[] = [];
   try {
@@ -75,7 +76,8 @@ async function indexPdf(input: Record<string, unknown>): Promise<string> {
       chunks.push(doc);
     }
   } catch (err) {
-    return `Error: failed to parse PDF — ${String(err)}`;
+    // Thrown, not returned: a returned string is recorded as a success (#668).
+    throw new Error(`failed to parse PDF ${filePath} — ${err instanceof Error ? err.message : String(err)}`);
   }
 
   // Persist chunks to .sidecar/literature/<hash>.json

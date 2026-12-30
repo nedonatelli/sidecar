@@ -31,7 +31,7 @@ import { pdfTools } from './tools/pdf.js';
 import { zoteroTools } from './tools/zotero.js';
 import { citationTools } from './tools/citation.js';
 import { databaseTools } from './tools/database.js';
-import { visionTools } from './tools/vision.js';
+import { visionTools, imageTools, modelReportsVision } from './tools/vision.js';
 import { docTestsTools } from './tools/docTests.js';
 import { notebookTools } from './tools/notebook.js';
 import { depsTools } from './tools/deps.js';
@@ -94,6 +94,7 @@ export const TOOL_REGISTRY: RegisteredTool[] = [
   // (Previously these spreads read getConfig() at module-import time, which
   // froze the gate until a window reload and ignored injected test configs.)
   ...visionTools,
+  ...imageTools,
   ...docTestsTools,
   ...notebookTools,
   ...depsTools,
@@ -188,6 +189,9 @@ export const TOOL_REGISTRY: RegisteredTool[] = [
  */
 const GATED_TOOL_GROUPS: ReadonlyArray<{ names: ReadonlySet<string>; enabled: (cfg: SideCarConfig) => boolean }> = [
   { names: namesOf(visionTools), enabled: (c) => c.visualVerifyEnabled },
+  // view_image is on for any model that accepts images (#669); the browser and
+  // verdict tools above stay behind the visual-verify setting.
+  { names: namesOf(imageTools), enabled: (c) => c.visualVerifyEnabled || modelReportsVision(c) },
   { names: namesOf(docTestsTools), enabled: (c) => c.docTestsEnabled },
   { names: namesOf(notebookTools), enabled: (c) => c.notebookModeEnabled },
   { names: namesOf(depsTools), enabled: (c) => c.depsEnabled },

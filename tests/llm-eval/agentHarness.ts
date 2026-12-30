@@ -11,6 +11,8 @@ import type { AgentEvalCase, AgentCaseResult, TrajectoryEvent } from './agentTyp
 import { scoreAgentCase } from './agentScorers.js';
 import { buildBaseSystemPrompt } from '../../src/webview/handlers/basePrompt.js';
 import { getConfig } from '../../src/config/settings.js';
+import { detectProvider } from '../../src/config/settings/backends.js';
+import { getOllamaVisionSupport } from '../../src/ollama/ollamaBackend.js';
 import { needsColdStart } from '../../src/config/modelAgentBehavior.js';
 import { startSuspendWatch } from '../../bench/swe/hostSuspend.js';
 import type { AgentDecision } from '../../src/agent/decisions.js';
@@ -730,6 +732,14 @@ export async function runAgentCase(
       trajectory.push({ type: 'done' });
     },
   };
+
+  // view_image is offered once Ollama has said the configured model accepts
+  // images (#669), a cache the first model request fills. Ask now, so every
+  // case gets the catalog the product would show, not only those after the first.
+  const runConfig = { ...getConfig(), ...evalCase.configOverrides, ...ENV_CONFIG_OVERRIDES };
+  if (detectProvider(runConfig.baseUrl, runConfig.provider) === 'ollama') {
+    await getOllamaVisionSupport(runConfig.baseUrl, runConfig.model).catch(() => null);
+  }
 
   const options: AgentOptions = {
     approvalMode: evalCase.approvalMode || 'autonomous',

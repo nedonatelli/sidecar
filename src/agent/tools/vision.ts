@@ -15,9 +15,12 @@ import { resizePngBuffer } from './pngUtils.js';
 import { getConfig } from '../../config/settings.js';
 import { launchBrowser } from './browserLaunch.js';
 import { urlBlockReason, fetchGuarded } from '../../util/netGuard.js';
-import { getRoot } from './shared.js';
+import { getRoot, resolveWorkspaceReadPath } from './shared.js';
+import { getOllamaVisionSupport, cachedOllamaVisionSupport } from '../../ollama/ollamaBackend.js';
+import { detectProvider } from '../../config/settings/backends.js';
 import { checkWorkspaceConfigTrust } from '../../config/workspaceTrust.js';
 import type { RegisteredTool, ToolExecutorContext } from './shared.js';
+import type { SideCarConfig } from '../../config/settings.js';
 import type { ImageContentBlock } from '../../ollama/types.js';
 import {
   ensureScreenshotsDir,
@@ -210,6 +213,59 @@ async function screenshotPage(input: Record<string, unknown>, _context?: ToolExe
 // analyze_screenshot
 // ---------------------------------------------------------------------------
 
+const IMAGE_MEDIA_TYPES: Record<string, ImageContentBlock['source']['media_type']> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+};
+
+/**
+ * Read an image into a base64 content block for a vision model, downsampling a
+ * PNG over the pixel budget. The media type comes from the extension; an
+ * unknown one is sent as PNG.
+ */
+async function readImageBlock(imagePath: string): Promise<ImageContentBlock> {
+  const raw = await fs.promises.readFile(imagePath);
+  const data = resizePngBuffer(raw, MAX_VLM_PIXELS).toString('base64');
+  const mediaType = IMAGE_MEDIA_TYPES[path.extname(imagePath).toLowerCase()] ?? 'image/png';
+  return { type: 'image', source: { type: 'base64', media_type: mediaType, data } };
+}
+
+/**
+ * Whether `model` accepts images, from what is already known and with no
+ * request: Ollama's cached `/api/show` answer, else the name list. The tool
+ * catalog is built synchronously, so this is what decides whether view_image
+ * is offered (#669).
+ */
+export function modelReportsVision(cfg: Partial<Pick<SideCarConfig, 'baseUrl' | 'provider' | 'model'>>): boolean {
+  // Null-safe: the catalog gates run on minimal configs in tests.
+  if (!cfg.model) return false;
+  if (cfg.baseUrl && detectProvider(cfg.baseUrl, cfg.provider ?? 'auto') === 'ollama') {
+    const cached = cachedOllamaVisionSupport(cfg.baseUrl, cfg.model);
+    if (cached !== null) return cached;
+  }
+  return hasVisionSupport(cfg.model);
+}
+
+/**
+ * Whether `model` accepts images. On Ollama, its own answer: `/api/show` lists
+ * `vision` in a model's capabilities (#669). The name list stays as the
+ * fallback for other backends and for an Ollama that reports nothing; alone
+ * it refused current local vision models such as qwen3.8.
+ */
+export async function modelSupportsVision(
+  model: string,
+  config: Pick<SideCarConfig, 'baseUrl' | 'provider'>,
+): Promise<boolean> {
+  if (detectProvider(config.baseUrl, config.provider) === 'ollama') {
+    const reported = await getOllamaVisionSupport(config.baseUrl, model).catch(() => null);
+    if (reported !== null) return reported;
+  }
+  return hasVisionSupport(model);
+}
+
 async function analyzeScreenshot(input: Record<string, unknown>, context?: ToolExecutorContext): Promise<string> {
   const rawPath = input.image_path as string | undefined;
   const criteria = input.criteria as string | undefined;
@@ -224,19 +280,14 @@ async function analyzeScreenshot(input: Record<string, unknown>, context?: ToolE
 
   const config = context?.config ?? getConfig();
 
-  // Reject absolute paths — same guard as read_file.
-  if (path.isAbsolute(rawPath)) {
-    return `Error: absolute paths are not allowed for image_path. Use a workspace-relative path (e.g. ".sidecar/screenshots/file.png").`;
-  }
   const root = getRoot();
   if (!root) {
-    return 'Error: no workspace is open. Open a project folder before using analyze_screenshot.';
+    throw new Error('no workspace is open. Open a project folder before using analyze_screenshot.');
   }
-  const imagePath = path.resolve(root, rawPath);
-  // Containment check: resolved path must stay inside the workspace root.
-  if (!imagePath.startsWith(root + path.sep) && imagePath !== root) {
-    return `Error: image_path resolves outside the workspace root (${imagePath}). Use a path within the project directory.`;
-  }
+  // Workspace-relative or absolute inside the workspace, with read_file's
+  // containment and credential rules (#669; read_file has taken absolute
+  // paths since #651). Throws, so a refused path is recorded as an error.
+  const imagePath = resolveWorkspaceReadPath(rawPath, root);
 
   if (config.visualVerifyCheapChecksOnly) {
     const preFilterResult = await cheapScreenshotChecks(imagePath);
@@ -256,7 +307,7 @@ async function analyzeScreenshot(input: Record<string, unknown>, context?: ToolE
   const modelOverride = (input.model as string | undefined) || config.visualVerifyVlm || undefined;
   const activeModel = modelOverride ?? config.model;
 
-  if (!hasVisionSupport(activeModel)) {
+  if (!(await modelSupportsVision(activeModel, config))) {
     return (
       `Error: the current model "${activeModel}" does not appear to support vision. ` +
       `Set sidecar.visualVerify.vlm to a vision-capable model (e.g. "claude-sonnet-4-6", "gpt-4o", "llava") ` +
@@ -264,31 +315,12 @@ async function analyzeScreenshot(input: Record<string, unknown>, context?: ToolE
     );
   }
 
-  // Read the image, resize if over the VLM pixel budget, then encode as base64.
-  let imageData: string;
+  let imageBlock: ImageContentBlock;
   try {
-    const raw = await fs.promises.readFile(imagePath);
-    const resized = resizePngBuffer(raw, MAX_VLM_PIXELS);
-    imageData = resized.toString('base64');
+    imageBlock = await readImageBlock(imagePath);
   } catch (err) {
     return `Error reading image file: ${String(err)}`;
   }
-
-  // Determine media type from extension.
-  const ext = path.extname(imagePath).toLowerCase();
-  const mediaType: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp' =
-    ext === '.jpg' || ext === '.jpeg'
-      ? 'image/jpeg'
-      : ext === '.webp'
-        ? 'image/webp'
-        : ext === '.gif'
-          ? 'image/gif'
-          : 'image/png';
-
-  const imageBlock: ImageContentBlock = {
-    type: 'image',
-    source: { type: 'base64', media_type: mediaType, data: imageData },
-  };
 
   const systemPrompt =
     'You are a visual verification assistant. Analyze the provided screenshot against the stated criteria. ' +
@@ -501,6 +533,100 @@ async function runPlaywrightCode(input: Record<string, unknown>): Promise<string
 // Tool registry
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// view_image
+// ---------------------------------------------------------------------------
+
+/**
+ * Ask the vision model a question about an image and return its answer (#669).
+ * analyze_screenshot returns only a pass/fail verdict against criteria, which
+ * can't read a drawing's dimensions or a chart's values. Tool results are
+ * text, so the image goes to the vision model in a call of its own, as in
+ * analyze_screenshot, and the answer comes back as the result. Failures throw.
+ */
+async function viewImage(input: Record<string, unknown>, context?: ToolExecutorContext): Promise<string> {
+  const rawPath = input.path as string | undefined;
+  const question = (input.question as string | undefined)?.trim();
+  if (!rawPath) throw new Error('path is required');
+  if (!question) throw new Error('question is required: say what to look for or read off the image');
+  if (question.length > MAX_CRITERIA_LENGTH) {
+    throw new Error(
+      `question exceeds ${MAX_CRITERIA_LENGTH} characters (got ${question.length}); ask one thing at a time`,
+    );
+  }
+  const rateLimitErr = checkVisionRateLimit('view_image', RATE_LIMIT_ANALYZE);
+  if (rateLimitErr) throw new Error(rateLimitErr);
+
+  const root = getRoot();
+  if (!root) throw new Error('no workspace is open. Open a project folder before using view_image.');
+  const imagePath = resolveWorkspaceReadPath(rawPath, root);
+  const ext = path.extname(imagePath).toLowerCase();
+  if (!(ext in IMAGE_MEDIA_TYPES)) {
+    throw new Error(
+      `${rawPath} is not a PNG, JPEG, GIF or WebP image` + (ext === '.pdf' ? '; use read_pdf for a PDF.' : '.'),
+    );
+  }
+
+  const config = context?.config ?? getConfig();
+  const modelOverride = config.visualVerifyVlm || undefined;
+  const activeModel = modelOverride ?? config.model;
+  if (!(await modelSupportsVision(activeModel, config))) {
+    throw new Error(
+      `the model "${activeModel}" does not accept images. Set sidecar.visualVerify.vlm to a vision-capable model.`,
+    );
+  }
+  const client = context?.client;
+  if (!client)
+    throw new Error('no SideCarClient available in tool context. This tool requires an active agent session.');
+
+  const imageBlock = await readImageBlock(imagePath);
+  const systemPrompt =
+    'You are looking at an image for a coding agent that cannot see it. Answer the question about the image. ' +
+    'Read text, numbers, labels, units and dimensions exactly as shown, and say where in the image they are. ' +
+    'If something is unclear, cut off or not in the image, say so instead of guessing. Answer in plain text.';
+  const answer = await client.completeWithOverrides(
+    systemPrompt,
+    [{ role: 'user', content: [imageBlock, { type: 'text', text: question }] }],
+    modelOverride,
+    1024,
+    context?.signal ?? new AbortController().signal,
+  );
+  if (!answer.trim()) throw new Error(`the vision model "${activeModel}" returned an empty answer`);
+  return answer.trim();
+}
+
+/**
+ * Offered whenever the model accepts images, not only with
+ * sidecar.visualVerify.enabled (see GATED_TOOL_GROUPS in tools.ts).
+ */
+export const imageTools: RegisteredTool[] = [
+  {
+    definition: {
+      name: 'view_image',
+      description:
+        'Look at an image file and answer a question about it, using a vision-capable model. ' +
+        'Use it to read what a picture shows: a drawing or schematic and its dimensions, a chart and its values, ' +
+        'text in a screenshot, a diagram. Accepts PNG, JPEG, GIF or WebP, by workspace-relative or absolute path ' +
+        'inside the workspace. For a PDF use read_pdf. ' +
+        'Example: `view_image(path="docs/bracket.png", question="List every dimension on the drawing with its units.")`.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          path: { type: 'string', description: 'Path to the image (workspace-relative or absolute)' },
+          question: {
+            type: 'string',
+            description: 'What to look for or read off the image. Ask for exact values when you need them.',
+          },
+        },
+        required: ['path', 'question'],
+      },
+      nondeterministicOutput: true,
+    },
+    executor: viewImage,
+    requiresApproval: false,
+  },
+];
+
 export const visionTools: RegisteredTool[] = [
   {
     definition: {
@@ -547,7 +673,7 @@ export const visionTools: RegisteredTool[] = [
         'Analyze a screenshot against stated visual criteria using a vision-capable model. ' +
         'Runs a fast heuristic pre-filter (blank canvas, edge clipping) before calling the VLM. ' +
         'Returns a structured verdict: { pass: boolean, issues: string[] }. ' +
-        'Works on workspace-relative PNG/JPEG paths (absolute paths and paths outside the workspace are rejected) — use after screenshot_page or after running a script that generates an image. ' +
+        'Works on PNG/JPEG paths inside the workspace, relative or absolute — use after screenshot_page or after running a script that generates an image. To ask what an image shows, use view_image. ' +
         'Example: `analyze_screenshot(image_path="output.png", criteria="axes are labeled, no clipping, -3dB near 1kHz")`. ' +
         'Requires a vision-capable model (Claude 3+, GPT-4o, or an Ollama vision model like llava).',
       input_schema: {
@@ -555,7 +681,7 @@ export const visionTools: RegisteredTool[] = [
         properties: {
           image_path: {
             type: 'string',
-            description: 'Workspace-relative path to the image file (e.g. ".sidecar/screenshots/file.png")',
+            description: 'Path to the image file inside the workspace (e.g. ".sidecar/screenshots/file.png")',
           },
           criteria: {
             type: 'string',
