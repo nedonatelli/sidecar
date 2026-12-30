@@ -1565,3 +1565,64 @@ describe('Ollama probe caches (#421)', () => {
     }
   });
 });
+
+// #674: Ollama's tool-call parser ends the stream with a bare `{"error":"EOF"}`
+// when the output stops partway through what it took for a call (server log:
+// "qwen tool call parsing failed error=EOF"). After output, that is the
+// model's cut-off call and the loop re-asks it; before any, it stays a
+// backend failure. Recorded shape: thinking chunks, then the error line.
+describe('a bare EOF from Ollama (#674)', () => {
+  beforeEach(() => {
+    mockFetch.mockReset();
+    __resetNumCtxProbesForTests();
+  });
+  afterEach(__resetNumCtxProbesForTests);
+
+  async function streamError(chunks: object[]): Promise<string> {
+    mockFetch.mockImplementation(async (url: string) =>
+      String(url).endsWith('/api/show')
+        ? { ok: true, json: async () => ({ capabilities: ['completion', 'tools', 'thinking'] }) }
+        : { ok: true, body: ndjsonBody(chunks) },
+    );
+    const b = new OllamaBackend('http://localhost:11434');
+    try {
+      for await (const _ of b.streamChat('qwen3.8:27b', '', [{ role: 'user', content: 'hi' }])) {
+        // drain
+      }
+    } catch (err) {
+      return (err as Error).message;
+    }
+    return 'no error';
+  }
+
+  it('after thinking, reports the cut-off tool call', async () => {
+    const message = await streamError([
+      {
+        model: 'qwen3.8:27b',
+        message: { role: 'assistant', content: '', thinking: 'Let me think about the ' },
+        done: false,
+      },
+      {
+        model: 'qwen3.8:27b',
+        message: { role: 'assistant', content: '', thinking: "Qwen25 example: I'll do it.\n" },
+        done: false,
+      },
+      { error: 'EOF' },
+    ]);
+    expect(message).toBe(
+      'Ollama error: EOF: the output stopped partway through a tool call (tool call parsing failed)',
+    );
+  });
+
+  it('before any output, stays a bare EOF', async () => {
+    expect(await streamError([{ error: 'EOF' }])).toBe('Ollama error: EOF');
+  });
+
+  it('leaves other errors as they were', async () => {
+    const message = await streamError([
+      { model: 'qwen3.8:27b', message: { role: 'assistant', content: 'partial' }, done: false },
+      { error: 'model requires more system memory' },
+    ]);
+    expect(message).toBe('Ollama error: model requires more system memory');
+  });
+});

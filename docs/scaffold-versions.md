@@ -40,6 +40,26 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 8.3.3 — A tool call cut off at EOF is re-asked (2026-12)
+
+PATCH: the existing tool-call re-ask catches one more error. The prompt is unchanged.
+
+- **What changed:** Ollama's tool-call parser ends the stream with a bare
+  `EOF` error when the model's output stops partway through what it took for a
+  call. SideCar matched neither its network-retry nor its malformed-call
+  patterns, so the run ended as an infrastructure failure (#674). After the
+  model has produced output, the backend now reports that `EOF` as a cut-off
+  tool call. The loop re-asks it like any unparsed call (up to 2 times), with a
+  note that tool-call markup meant as an example belongs in a file or a
+  command. Once the re-asks are spent the run ends as `malformed-call`. A bare
+  `EOF` before any output is unchanged (`infra`).
+- **Evals:** model-free. A recorded stream shape (thinking chunks, then
+  `{"error":"EOF"}`) drives the backend tests; the loop tests cover the
+  re-ask, the note, the bare EOF and the end-of-run category. Seen live in
+  Terminal-Bench `sglang-qwen-burst`, where both `qwen3.8:27b` runs ended this
+  way with Ollama logging `qwen tool call parsing failed error=EOF`. Once in
+  the second 27b pilot's whole window, so it is rare.
+
 ### 8.3.2 — The workspace root's absolute path (2026-12)
 
 PATCH: the #503 path rewrite is extended. The prompt and the catalog are unchanged.
