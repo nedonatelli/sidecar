@@ -24,6 +24,13 @@ export class ToolRuntime {
   /** Project Knowledge Index symbol-embedding store. Wired
    *  when `sidecar.projectKnowledge.enabled` is on; null otherwise. */
   symbolEmbeddings: SymbolEmbeddingIndex | null = null;
+  /**
+   * The workspace folder's name as the model sees it, when that differs from
+   * the root's own folder name (#670). The Terminal-Bench runner works on a
+   * host copy mounted at /app, so the model's name for it is `app`. Unset,
+   * the root's own folder name is used.
+   */
+  workspaceName: string | undefined = undefined;
 
   /**
    * @param cwdOverride  Optional working directory for the shell session.

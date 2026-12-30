@@ -89,6 +89,12 @@
  *   fallback), and analyze_screenshot takes absolute paths inside the
  *   workspace. MINOR: a tool is added to the catalog for vision models; the
  *   SWE harness excludes it, so its catalog is unchanged.
+ * - **8.2.6** (2026-12) — a path that starts with the workspace's own folder
+ *   name is no longer written one level too deep (#670). With the root at
+ *   /app and no app/ folder inside it, write_file / edit_file / delete_file
+ *   on `app/x` are refused with both readings and the `./app/x` escape, and
+ *   read_file reads the root `x` and says so. A real folder of that name is
+ *   untouched. PATCH: existing path checks extended; no mechanism added.
  * - **8.2.5** (2026-12) — read_pdf works again, and its failures are errors
  *   (#668). The PDF loader called pdf-parse 1.x's function export, which 2.x
  *   removed, so every read_pdf / index_pdf / extract_constraints PDF read

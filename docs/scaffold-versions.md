@@ -63,8 +63,34 @@ MINOR: a tool is added to the catalog for models that accept images. The prompt 
   0.40.25 drive the detection tests; `analyze_screenshot` and `view_image` run
   on a real PNG by absolute path with the model call stubbed, and the catalog
   test checks `view_image` is offered to `qwen3.8:27b` and not to
-  `qwen3-coder:30b`. Not yet measured live: in the Terminal-Bench pilots, 3 of
-  19 tasks hinge on an image and both models failed all three.
+  `qwen3-coder:30b`.
+- **Measured live (2026-12-30, #676):**
+  - **Agent eval, `qwen3.5:9b`, 3 rounds:** main 251/258, this change
+    250/258. No harm; no case has an image.
+  - **Terminal-Bench, `qwen3.8:27b`, the 3 image tasks × 2 runs:**
+    `view_image` was called 7–27 times a run. Tests passed rose from 0/8,
+    0/3, 1/9 to at best 1/8, 1/3, 8/9, but no task was solved.
+
+### 8.2.6 — Paths that start with the workspace's own name (2026-12)
+
+PATCH: the file tools' path checks are extended. The prompt is unchanged.
+
+- **What changed:** a relative path whose first segment is the workspace
+  folder's own name, when the workspace has no folder of that name, is treated
+  as the slip it is (#670). The model knows a file belongs at
+  `/app/answer.py`, drops the slash, and writes `app/answer.py`, which from the
+  root `/app` used to land at `/app/app/answer.py` and report success.
+  `write_file`, `edit_file` and `delete_file` now refuse it, naming the root
+  path and `./app/answer.py` for a new `app/` folder on purpose. Refused, not
+  redirected, because `mylib/__init__.py` in a workspace named `mylib` is how a
+  new Python package starts. `read_file` reads the root file when it exists and
+  says so. With a real folder of that name nothing changes. The name is
+  `ToolRuntime.workspaceName` when set (the Terminal-Bench runner works on a
+  host copy mounted at `/app`), else the root's folder name.
+- **Evals:** model-free tests on a real temp workspace named `app`. In the
+  Terminal-Bench pilots (#665), 5 of 397 file-tool calls in 3 runs used an
+  `app/…` path and reported success; in two runs the graded file was never
+  where the grader looked.
 
 ### 8.2.5 — read_pdf reads PDFs again (2026-12)
 
