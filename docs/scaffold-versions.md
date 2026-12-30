@@ -40,6 +40,26 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 8.3.2 — The workspace root's absolute path (2026-12)
+
+PATCH: the #503 path rewrite is extended. The prompt and the catalog are unchanged.
+
+- **What changed:** #503 reads an absolute path inside the workspace as the
+  relative path it names, but the root itself had no relative form, so
+  `list_directory` on the root's absolute path was refused with "absolute
+  paths are not allowed". It now lists `.`, with a note saying so. The file
+  tools (`read_file`, `write_file`, `edit_file`, `delete_file`) on the root
+  are refused without running, and the message says the path is the
+  workspace root, a folder, and to name a file inside it (#679).
+- **Evidence:** in the #676 Terminal-Bench runs (`qwen3.8:27b`, 6 runs), 4
+  runs called `list_directory /app` and were refused; the model fell back to
+  `ls` through `run_command`.
+- **Harnesses:** SWE and agent-eval runs see the change only when a model
+  names the root's absolute path.
+- **Evals:** model-free. Unit tests cover the root on POSIX and Windows
+  forms, a root reached through a link, and the executor listing `.` for
+  `list_directory` and refusing the file tools without running them.
+
 ### 8.3.0 — Models that accept images can look at them (2026-12)
 
 MINOR: a tool is added to the catalog for models that accept images. The prompt is unchanged.

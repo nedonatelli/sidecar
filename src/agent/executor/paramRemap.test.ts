@@ -480,6 +480,33 @@ describe('relativizeWorkspacePath (#503)', () => {
     expect(relativizeWorkspacePath('read_file', noPath, toRelative)).toEqual({ input: noPath, notes: [] });
   });
 
+  // #679: the root's own absolute path names a folder.
+  describe('the workspace root itself', () => {
+    const isRoot = (p: string) => p === '/ws' || p === '/ws/';
+
+    it('lists it as "." for list_directory, and says so', () => {
+      const out = relativizeWorkspacePath('list_directory', { path: '/ws' }, toRelative, isRoot);
+      expect(out.input).toEqual({ path: '.' });
+      expect(out.refusal).toBeUndefined();
+      expect(out.notes[0]).toContain('was the workspace root — listed as "."');
+    });
+
+    it.each(['read_file', 'write_file', 'edit_file', 'delete_file'])('refuses it by name for %s', (tool) => {
+      const input = { path: '/ws/', content: 'x' };
+      const out = relativizeWorkspacePath(tool, input, toRelative, isRoot);
+      expect(out.input).toBe(input);
+      expect(out.refusal).toMatch(/^"\/ws\/" is the workspace root, a folder, not a file/);
+      expect(out.refusal).toContain('list_directory(path=".")');
+    });
+
+    it('leaves other tools and paths alone', () => {
+      expect(relativizeWorkspacePath('grep', { path: '/ws' }, toRelative, isRoot).refusal).toBeUndefined();
+      expect(relativizeWorkspacePath('read_file', { path: '/ws/a.py' }, toRelative, isRoot).input).toEqual({
+        path: 'a.py',
+      });
+    });
+  });
+
   it('covers the five workspace file tools', () => {
     expect([...WORKSPACE_PATH_TOOLS].sort()).toEqual([
       'delete_file',

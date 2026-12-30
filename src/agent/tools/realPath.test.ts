@@ -1,3 +1,4 @@
+import { spawnSync } from 'child_process';
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -10,6 +11,7 @@ import {
   isProtectedWritePath,
   isSensitiveFile,
   workspaceRelativeFromAbsolute,
+  isWorkspaceRootPath,
 } from './shared.js';
 import { readFile, writeFile } from './fs.js';
 import { checkGrepPath } from './search.js';
@@ -229,5 +231,53 @@ describe('workspaceRelativeFromAbsolute', () => {
       );
       expect(workspaceRelativeFromAbsolute(tmpRoot, '/tmp/test_fix.py')).toBeNull();
     });
+  });
+});
+
+// #679: `list_directory /app` was refused in 4 of 6 Terminal-Bench runs, since
+// the root's own absolute path had no relative form to be read as.
+describe('isWorkspaceRootPath', () => {
+  it('matches the root itself, with or without a trailing slash, and nothing else', () => {
+    expect(isWorkspaceRootPath(root, root)).toBe(true);
+    expect(isWorkspaceRootPath(root, root + path.sep)).toBe(true);
+    expect(isWorkspaceRootPath(root, path.join(root, 'src'))).toBe(false);
+    expect(isWorkspaceRootPath(root, base)).toBe(false);
+    expect(isWorkspaceRootPath(root, outside)).toBe(false);
+    expect(isWorkspaceRootPath(root, '.')).toBe(false);
+    expect(isWorkspaceRootPath(root, '')).toBe(false);
+  });
+
+  it('matches a root reached through a link by either name', () => {
+    const linkedRoot = path.join(base, 'ws-link');
+    fs.symlinkSync(root, linkedRoot, 'junction');
+    expect(isWorkspaceRootPath(linkedRoot, root)).toBe(true);
+    expect(isWorkspaceRootPath(linkedRoot, linkedRoot)).toBe(true);
+  });
+
+  // A Windows 8.3 short name (`RUNNER~1` on CI runners) spells the same root.
+  it.skipIf(process.platform !== 'win32')('matches the root by its 8.3 short name', () => {
+    const longRoot = path.join(base, 'long folder name for 8dot3');
+    fs.mkdirSync(longRoot, { recursive: true });
+    const out = spawnSync('cmd', ['/d', '/s', '/c', `for %I in ("${longRoot}") do @echo %~sI`], {
+      encoding: 'utf8',
+      windowsVerbatimArguments: true,
+    });
+    const shortRoot = out.stdout.trim();
+    if (!shortRoot || shortRoot.toLowerCase() === longRoot.toLowerCase()) return; // 8.3 names off on this volume
+    expect(isWorkspaceRootPath(longRoot, shortRoot)).toBe(true);
+    expect(isWorkspaceRootPath(shortRoot, longRoot)).toBe(true);
+    expect(isWorkspaceRootPath(longRoot, path.join(shortRoot, 'src'))).toBe(false);
+  });
+
+  it('reads the Windows forms of the root', () => {
+    const winRoot = 'C:\\Users\\me\\repo';
+    expect(isWorkspaceRootPath(winRoot, '/c/Users/me/repo', 'win32')).toBe(true);
+    expect(isWorkspaceRootPath(winRoot, 'c:/users/ME/repo/', 'win32')).toBe(true);
+    expect(isWorkspaceRootPath(winRoot, 'C:\\Users\\me\\repo2', 'win32')).toBe(false);
+    expect(isWorkspaceRootPath(winRoot, '/d/Users/me/repo', 'win32')).toBe(false);
+  });
+
+  it('leaves workspaceRelativeFromAbsolute returning null for the root', () => {
+    expect(workspaceRelativeFromAbsolute(root, root)).toBeNull();
   });
 });

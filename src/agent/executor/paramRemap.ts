@@ -293,23 +293,50 @@ export const WORKSPACE_PATH_TOOLS: ReadonlySet<string> = new Set([
   'list_directory',
 ]);
 
+/** relativizeWorkspacePath's outcome: a remap, or a refusal to return as the tool's error. */
+export interface WorkspacePathOutcome extends ParamRemapOutcome {
+  /** Set when the call should not run; the text says why. */
+  refusal?: string;
+}
+
 /**
  * Rewrite an absolute `path` that points inside the workspace as the relative
  * path it names (#503). `toRelative` decides containment (see
  * workspaceRelativeFromAbsolute) and returns null for anything else, which is
  * left for validateFilePath to refuse as before.
+ *
+ * The root's own absolute path (`isRoot`, #679) names a folder: list_directory
+ * lists it as `.`, and the file tools are refused with a message that says the
+ * path is the workspace root, instead of "absolute paths are not allowed".
  */
 export function relativizeWorkspacePath(
   toolName: string,
   input: unknown,
   toRelative: (filePath: string) => string | null,
-): ParamRemapOutcome {
+  isRoot: (filePath: string) => boolean = () => false,
+): WorkspacePathOutcome {
   const obj = input as Record<string, unknown>;
   if (!WORKSPACE_PATH_TOOLS.has(toolName) || !obj || typeof obj !== 'object' || Array.isArray(obj)) {
     return { input: obj, notes: [] };
   }
   const raw = obj.path;
   if (typeof raw !== 'string') return { input: obj, notes: [] };
+  if (isRoot(raw.trim())) {
+    if (toolName === 'list_directory') {
+      return {
+        input: { ...obj, path: '.' },
+        notes: [`'path' was the workspace root — listed as ".", the root; send relative paths`],
+      };
+    }
+    return {
+      input: obj,
+      notes: [],
+      refusal:
+        `"${raw.trim()}" is the workspace root, a folder, not a file. ` +
+        `Name a file inside it by its path relative to the root (e.g. "src/app.py"), ` +
+        `or call list_directory(path=".") to see what is there.`,
+    };
+  }
   const rel = toRelative(raw.trim());
   if (rel === null) return { input: obj, notes: [] };
   return {
