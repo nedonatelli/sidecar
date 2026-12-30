@@ -102,6 +102,18 @@ const numCtxCache = new Map<string, number | null>();
  */
 const thinkingValuesCache = new Map<string, (string | boolean)[] | null>();
 /**
+ * Whether each model accepts images, per host and model, from the same
+ * `/api/show` payloads: true when `capabilities` lists `vision` (#669). null =
+ * the payload had no `capabilities` (an older Ollama), so callers fall back to
+ * guessing from the model's name.
+ */
+const visionCapabilityCache = new Map<string, boolean | null>();
+
+/** Vision support from an `/api/show` payload, or null when it reports no capabilities. */
+function readVision(data: { capabilities?: unknown }): boolean | null {
+  return Array.isArray(data.capabilities) ? data.capabilities.includes('vision') : null;
+}
+/**
  * Pull a context window out of an `/api/show` payload. Prefers the runtime
  * `num_ctx` (which reflects Modelfile overrides) over the native GGUF
  * `context_length` for stock pulls. Null when neither is present.
@@ -201,9 +213,14 @@ async function ensureNumCtxProbed(baseUrl: string, model: string): Promise<void>
           numCtxProbeFailedAt.set(key, Date.now());
           return;
         }
-        const data = (await response.json()) as { parameters?: string; model_info?: Record<string, unknown> };
+        const data = (await response.json()) as {
+          capabilities?: string[];
+          parameters?: string;
+          model_info?: Record<string, unknown>;
+        };
         numCtxCache.set(key, readNumCtx(data));
         thinkingValuesCache.set(key, readOllamaThinkingValues(data));
+        visionCapabilityCache.set(key, readVision(data));
         numCtxProbeFailedAt.delete(key);
       } catch {
         // Unreachable Ollama, timeout, malformed payload: fall back to the
@@ -222,6 +239,7 @@ async function ensureNumCtxProbed(baseUrl: string, model: string): Promise<void>
 export function __resetNumCtxProbesForTests(): void {
   numCtxCache.clear();
   thinkingValuesCache.clear();
+  visionCapabilityCache.clear();
   numCtxProbes.clear();
   numCtxProbeFailedAt.clear();
 }
@@ -236,6 +254,32 @@ export async function getOllamaThinkingValues(baseUrl: string, model: string): P
   const key = hostModelKey(root, model);
   if (!thinkingValuesCache.has(key)) await ensureNumCtxProbed(root, model);
   return thinkingValuesCache.get(key) ?? null;
+}
+
+/**
+ * Whether Ollama reports that a model accepts images (#669), from the same
+ * `/api/show` probe (run here if it hasn't been). Null when Ollama reports no
+ * capabilities or can't be reached.
+ */
+export async function getOllamaVisionSupport(baseUrl: string, model: string): Promise<boolean | null> {
+  const root = ollamaApiRoot(baseUrl);
+  const key = hostModelKey(root, model);
+  if (!visionCapabilityCache.has(key)) await ensureNumCtxProbed(root, model);
+  return visionCapabilityCache.get(key) ?? null;
+}
+
+/**
+ * The cached vision answer for a model, with no request: true or false once an
+ * `/api/show` probe has run (the model list probes every installed model), and
+ * null before that or when Ollama reported no capabilities. For the tool
+ * catalog, which is built synchronously.
+ */
+export function cachedOllamaVisionSupport(baseUrl: string, model: string): boolean | null {
+  for (const host of [ollamaApiRoot(baseUrl), baseUrl]) {
+    const v = visionCapabilityCache.get(hostModelKey(host, model));
+    if (v !== undefined && v !== null) return v;
+  }
+  return null;
 }
 
 /** Return the cached context length for a model on the last host used, or null if not yet probed. */
@@ -311,6 +355,7 @@ export async function probeModelToolSupport(baseUrl: string, model: string): Pro
     // the native GGUF context_length for stock pulls.
     numCtxCache.set(key, readNumCtx(data));
     thinkingValuesCache.set(key, readOllamaThinkingValues(data));
+    visionCapabilityCache.set(key, readVision(data));
 
     return hasTools;
   } catch {
@@ -341,6 +386,7 @@ export async function deleteOllamaModel(baseUrl: string, model: string): Promise
   toolCapabilityCache.delete(key);
   numCtxCache.delete(key);
   thinkingValuesCache.delete(key);
+  visionCapabilityCache.delete(key);
   numCtxProbes.delete(key);
   numCtxProbeFailedAt.delete(key);
   toolSupportFailures.delete(model);

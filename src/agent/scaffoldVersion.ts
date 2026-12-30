@@ -80,13 +80,22 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
- * - **8.2.7** (2026-12) — a tool call that Ollama's parser cut off at EOF is
+ * - **8.3.1** (2026-12) — a tool call that Ollama's parser cut off at EOF is
  *   re-asked instead of ending the run (#674). A bare `EOF` stream error
  *   after the model has produced output is reported as a cut-off tool call,
  *   so it takes the existing tool-call re-ask (2 retries, with a note saying
  *   where tool-call markup belongs) and, once those are spent, ends the run
  *   as `malformed-call`, not `infra`. A bare EOF before any output is still
  *   `infra`. PATCH: an existing re-ask path catches one more error.
+ * - **8.3.0** (2026-12) — models that accept images can look at them (#669).
+ *   New view_image tool: a path and a question go to the vision model in a
+ *   call of its own, and its text answer is the result. It is offered whenever
+ *   the model accepts images, not only with sidecar.visualVerify.enabled.
+ *   Vision support comes from Ollama's `/api/show` capabilities (the name list,
+ *   which matched none of qwen3.8, qwen3.5, gemma4 or devstral, is now the
+ *   fallback), and analyze_screenshot takes absolute paths inside the
+ *   workspace. MINOR: a tool is added to the catalog for vision models; the
+ *   SWE harness excludes it, so its catalog is unchanged.
  * - **8.2.6** (2026-12) — a path that starts with the workspace's own folder
  *   name is no longer written one level too deep (#670). With the root at
  *   /app and no app/ folder inside it, write_file / edit_file / delete_file
@@ -778,7 +787,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '8.2.7';
+export const SCAFFOLD_VERSION = '8.3.1';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */

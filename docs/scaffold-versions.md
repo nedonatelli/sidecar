@@ -40,7 +40,7 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
-### 8.2.7 — A tool call cut off at EOF is re-asked (2026-12)
+### 8.3.1 — A tool call cut off at EOF is re-asked (2026-12)
 
 PATCH: the existing tool-call re-ask catches one more error. The prompt is unchanged.
 
@@ -59,6 +59,37 @@ PATCH: the existing tool-call re-ask catches one more error. The prompt is uncha
   Terminal-Bench `sglang-qwen-burst`, where both `qwen3.8:27b` runs ended this
   way with Ollama logging `qwen tool call parsing failed error=EOF`. Once in
   the second 27b pilot's whole window, so it is rare.
+
+### 8.3.0 — Models that accept images can look at them (2026-12)
+
+MINOR: a tool is added to the catalog for models that accept images. The prompt is unchanged.
+
+- **What changed:** a new `view_image` tool takes a path and a question; the
+  image goes to the vision model in a call of its own (tool results are text),
+  and its answer is the result. `analyze_screenshot` only returns a pass/fail
+  verdict against criteria, so a model could not read a drawing's dimensions
+  or a chart's values. `view_image` is offered whenever the model accepts
+  images; the browser and verdict tools stay behind
+  `sidecar.visualVerify.enabled`. Vision support now comes from Ollama's
+  `/api/show` `capabilities` (cached with the context-window and thinking
+  probes); the model-name list is the fallback, and it matched none of
+  qwen3.8, qwen3.5, gemma4 or devstral, which all report `vision`.
+  `analyze_screenshot` takes absolute paths inside the workspace, with
+  `read_file`'s containment and credential rules (#669).
+- **Harnesses:** the SWE catalog excludes `view_image`, so SWE runs see the
+  same catalog as 8.2.5. The agent-eval harness asks Ollama about vision before
+  each case, so every case gets the same catalog.
+- **Evals:** model-free. Recorded `/api/show` capability lists from Ollama
+  0.40.25 drive the detection tests; `analyze_screenshot` and `view_image` run
+  on a real PNG by absolute path with the model call stubbed, and the catalog
+  test checks `view_image` is offered to `qwen3.8:27b` and not to
+  `qwen3-coder:30b`.
+- **Measured live (2026-12-30, #676):**
+  - **Agent eval, `qwen3.5:9b`, 3 rounds:** main 251/258, this change
+    250/258. No harm; no case has an image.
+  - **Terminal-Bench, `qwen3.8:27b`, the 3 image tasks × 2 runs:**
+    `view_image` was called 7–27 times a run. Tests passed rose from 0/8,
+    0/3, 1/9 to at best 1/8, 1/3, 8/9, but no task was solved.
 
 ### 8.2.6 — Paths that start with the workspace's own name (2026-12)
 

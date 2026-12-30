@@ -39,6 +39,10 @@ export const SWE_EXCLUDED_TOOLS: ReadonlyMap<string, string> = new Map([
   ['submit_pr_review', 'Submits a review to a real pull request on GitHub, an outward action no task needs.'],
   ['create_pr_review', 'Creates a review on a real pull request on GitHub, an outward action no task needs.'],
   ['mark_pr_ready', "Changes a real pull request's state on GitHub, an outward action no task needs."],
+  // #669 offers view_image to every model that accepts images. Kept out so the
+  // SWE catalog is unchanged: the gate reads a cache the first model request
+  // fills, so it would appear from a shard's second task on.
+  ['view_image', 'No SWE-bench Lite task has an image to look at; it would only add a definition to every prompt.'],
 ]);
 
 /** The SWE agent's tool catalog: the product's, minus SWE_EXCLUDED_TOOLS. */

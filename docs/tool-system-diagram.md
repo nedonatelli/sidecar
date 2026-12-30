@@ -15,7 +15,7 @@ The tool system exposes the agent's full capability surface as a flat list of `R
 flowchart LR
     subgraph reg ["Tool catalog sent to the model"]
         direction TB
-        BuiltIn[TOOL_REGISTRY<br/>in tools.ts<br/>84 built-ins]
+        BuiltIn[TOOL_REGISTRY<br/>in tools.ts<br/>85 built-ins]
         Paid{Paid backend?}
         Delegate[DELEGATE_TASK_DEFINITION<br/>read-only Ollama worker]
         Spawn[SPAWN_AGENT_DEFINITION<br/>sub-agent, max depth 3]

@@ -58,6 +58,7 @@ SideCar ships **80+ built-in tools** available to the agent loop. Most are alway
 | `db_migrate_up`                     | Databases          | Yes      | —                                           |
 | `screenshot_page`                   | Vision & Browser   | No       | `sidecar.visualVerify.enabled`              |
 | `analyze_screenshot`                | Vision & Browser   | No       | `sidecar.visualVerify.enabled`              |
+| `view_image`                        | Vision & Browser   | No       | A model that accepts images                 |
 | `open_in_browser`                   | Vision & Browser   | No       | `sidecar.visualVerify.enabled`              |
 | `run_playwright_code`               | Vision & Browser   | Always   | `sidecar.visualVerify.enabled`              |
 | `ask_user`                          | Agent Management   | No       | —                                           |
@@ -693,13 +694,28 @@ Rate limit: 20 calls/minute.
 
 Analyze a screenshot against stated visual criteria using a vision-capable model.
 
-| Parameter    | Type   | Required | Description                                                                                  |
-| ------------ | ------ | -------- | -------------------------------------------------------------------------------------------- |
-| `image_path` | string | Yes      | Workspace-relative path to the image file (e.g. `".sidecar/screenshots/file.png"`).          |
-| `criteria`   | string | Yes      | Human-readable description of what the image should show (success criteria). Max 2000 chars. |
-| `model`      | string | No       | Optional vision model override. Defaults to `sidecar.visualVerify.vlm` or the active model.  |
+| Parameter    | Type   | Required | Description                                                                                                 |
+| ------------ | ------ | -------- | ----------------------------------------------------------------------------------------------------------- |
+| `image_path` | string | Yes      | Path to the image file inside the workspace, relative or absolute (e.g. `".sidecar/screenshots/file.png"`). |
+| `criteria`   | string | Yes      | Human-readable description of what the image should show (success criteria). Max 2000 chars.                |
+| `model`      | string | No       | Optional vision model override. Defaults to `sidecar.visualVerify.vlm` or the active model.                 |
 
-Runs a cheap heuristic pre-filter (blank canvas, edge clipping) before calling the VLM. Returns `{ pass: boolean, confidence: number, issues: string[] }`. Requires a vision-capable model (Claude 3+, GPT-4o, llava, etc.).
+Runs a cheap heuristic pre-filter (blank canvas, edge clipping) before calling the VLM. Returns `{ pass: boolean, confidence: number, issues: string[] }`. Requires a vision-capable model: on Ollama, one whose capabilities include `vision`; on other backends, Claude 3+, GPT-4o and similar.
+
+Rate limit: 10 calls/minute.
+
+---
+
+### `view_image`
+
+Look at an image and answer a question about it, using a vision-capable model. Use it to read what a picture shows: a drawing and its dimensions, a chart and its values, text in a screenshot.
+
+| Parameter  | Type   | Required | Description                                                        |
+| ---------- | ------ | -------- | ------------------------------------------------------------------ |
+| `path`     | string | Yes      | PNG, JPEG, GIF or WebP inside the workspace, relative or absolute. |
+| `question` | string | Yes      | What to look for or read off the image. Max 2000 chars.            |
+
+Offered whenever the model accepts images (on Ollama, when its capabilities include `vision`), with no setting needed; `sidecar.visualVerify.vlm` picks a different vision model. The image goes to the vision model in a call of its own, and its text answer is the result. A PDF is refused with a pointer to `read_pdf`.
 
 Rate limit: 10 calls/minute.
 
