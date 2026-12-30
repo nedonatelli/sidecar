@@ -449,7 +449,10 @@ function relativeToWorkspace(root: string, filePath: string, platform: NodeJS.Pl
     for (const r of roots) {
       // win32's relative() compares case-insensitively, as the file system does.
       const rel = p.relative(r, p.resolve(candidate));
-      if (rel === '') {
+      // The root itself may come in another spelling: through a link, or with
+      // a Windows 8.3 short name (`RUNNER~1`). Its real path settles it. Only
+      // the root gets this: paths under it keep the plain comparison.
+      if (rel === '' || p.relative(r, realpathOrSelf(candidate)) === '') {
         insideRoot = true;
         continue;
       }

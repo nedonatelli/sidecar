@@ -1,3 +1,4 @@
+import { spawnSync } from 'child_process';
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -251,6 +252,21 @@ describe('isWorkspaceRootPath', () => {
     fs.symlinkSync(root, linkedRoot, 'junction');
     expect(isWorkspaceRootPath(linkedRoot, root)).toBe(true);
     expect(isWorkspaceRootPath(linkedRoot, linkedRoot)).toBe(true);
+  });
+
+  // A Windows 8.3 short name (`RUNNER~1` on CI runners) spells the same root.
+  it.skipIf(process.platform !== 'win32')('matches the root by its 8.3 short name', () => {
+    const longRoot = path.join(base, 'long folder name for 8dot3');
+    fs.mkdirSync(longRoot, { recursive: true });
+    const out = spawnSync('cmd', ['/d', '/s', '/c', `for %I in ("${longRoot}") do @echo %~sI`], {
+      encoding: 'utf8',
+      windowsVerbatimArguments: true,
+    });
+    const shortRoot = out.stdout.trim();
+    if (!shortRoot || shortRoot.toLowerCase() === longRoot.toLowerCase()) return; // 8.3 names off on this volume
+    expect(isWorkspaceRootPath(longRoot, shortRoot)).toBe(true);
+    expect(isWorkspaceRootPath(shortRoot, longRoot)).toBe(true);
+    expect(isWorkspaceRootPath(longRoot, path.join(shortRoot, 'src'))).toBe(false);
   });
 
   it('reads the Windows forms of the root', () => {
