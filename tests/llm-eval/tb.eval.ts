@@ -82,6 +82,10 @@ describe.skipIf(!INSTRUCTION)('Terminal-Bench — one task', () => {
       const map: PathMap = { hostRoot: HOST_ROOT, taskRoot: TASK_ROOT };
       const restoreMock = mountWorkspaceRoot(HOST_ROOT);
       const toolRuntime = new ToolRuntime(HOST_ROOT, process.env as Record<string, string>);
+      // The host copy's folder isn't named like the task root (`root` vs `/app`),
+      // so name the workspace as the model sees it: a relative `app/x` then gets
+      // #670's refusal instead of landing at /app/app/x.
+      toolRuntime.workspaceName = path.posix.basename(TASK_ROOT) || undefined;
       const started = Date.now();
       const tokens = emptyTotals();
       let toolCalls = 0;
@@ -99,6 +103,7 @@ describe.skipIf(!INSTRUCTION)('Terminal-Bench — one task', () => {
           /* best-effort */
         }
       };
+      traj(`WORKSPACE name=${toolRuntime.workspaceName ?? '(host folder)'} root=${TASK_ROOT}`);
       let textBuf = '';
       const flushText = (): void => {
         const t = textBuf.replace(/\s+/g, ' ').trim();
