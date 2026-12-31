@@ -272,6 +272,12 @@ export interface AgentCallbacks {
   /** Fired once per turn with actual token counts from the provider's usage event. */
   onUsage?: (usage: TokenUsage) => void;
   /**
+   * Fired when a turn's stream reports how it ended: the stop reason the loop
+   * acts on, and the provider's own reason before mapping (Ollama's
+   * `done_reason`), when it sent one. For logs (#672).
+   */
+  onTurnStop?: (info: { stopReason: string; providerStopReason?: string }) => void;
+  /**
    * Fired when a stream fails mid-turn with a recoverable (non-abort)
    * error after at least some text had already been received. `partial`
    * is the concatenated text accumulated before the throw — caller

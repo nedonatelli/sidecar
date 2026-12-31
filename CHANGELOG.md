@@ -21,6 +21,13 @@ All notable changes to the SideCar extension will be documented in this file.
   `default` leaves each model at its own default, as before. An Ollama model that can't turn
   thinking off now gets its lowest level when you choose off.
 
+- **Record what Ollama sent for a turn that ends with only thinking**
+  ([#672](https://github.com/nedonatelli/sidecar/issues/672)). Set the
+  `SIDECAR_OLLAMA_RAW_CAPTURE_DIR` environment variable to a folder, and SideCar saves the raw
+  stream, Ollama's `done_reason`, the token counts and the request for each turn that had thinking
+  but no reply and no tool call. It's off unless the variable is set. Benchmark trajectory logs
+  also gain a `STOP` line per turn with the stop reason and Ollama's `done_reason`.
+
 ### Fixed
 
 - **`list_directory` lists the workspace root when given its absolute path**
