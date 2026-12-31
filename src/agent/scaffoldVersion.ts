@@ -80,6 +80,11 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **8.3.4** (2026-12) — the thinking-only re-prompt (#506) quotes the end
+ *   of the held-back reasoning (at most 4,000 characters), and the turn that
+ *   answers it is requested with thinking off on Ollama (#681). Other
+ *   backends send their configured level. PATCH: same mechanism and bounds;
+ *   the re-prompt's wording and the retry turn's request change.
  * - **8.3.2** (2026-12) — the workspace root's own absolute path is read as
  *   the root (#679). list_directory on it lists `.`, with the note #503 adds
  *   for other rewritten paths; read_file / write_file / edit_file /
@@ -786,7 +791,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '8.3.2';
+export const SCAFFOLD_VERSION = '8.3.4';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */

@@ -1,4 +1,4 @@
-import type { ApiBackend, ResponseFormat } from './backend.js';
+import type { ApiBackend, ResponseFormat, StreamChatOptions } from './backend.js';
 import { logger } from '../system/logger.js';
 import {
   effectiveThinkingEffort,
@@ -642,6 +642,7 @@ export class OllamaBackend implements ApiBackend {
     messages: ChatMessage[],
     signal?: AbortSignal,
     tools?: ToolDefinition[],
+    requestOptions?: StreamChatOptions,
   ): AsyncGenerator<StreamEvent> {
     const {
       agentTemperature,
@@ -654,7 +655,10 @@ export class OllamaBackend implements ApiBackend {
       maxOutputTokens = AGENT_MAX_OUTPUT_TOKENS,
     } = getConfig();
     const numCtx = await this.resolveNumCtx(model, ollamaNumCtx);
-    const think = await this.resolveThink(model, effectiveThinkingEffort({ thinkingEffort, ollamaDisableThinking }));
+    const think = await this.resolveThink(
+      model,
+      requestOptions?.thinkingEffort ?? effectiveThinkingEffort({ thinkingEffort, ollamaDisableThinking }),
+    );
     // Neutralize presence/frequency penalties. Some models ship aggressive
     // penalty defaults in their Ollama Modelfile (e.g. qwen3.5's `presence_penalty
     // 1.5`), which sabotage structured tool-call generation: the XML tool format

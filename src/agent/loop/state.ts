@@ -218,6 +218,12 @@ export interface LoopState {
   // MAX_THINKING_ONLY_REPROMPTS, which streamTurn.ts reads; loop.ts is the only
   // writer.
   thinkingOnlyReprompts: number;
+  // Set on a thinking-only re-prompt: the turn that answers it is requested
+  // with thinking off (#681), so the model writes the reply or tool call its
+  // reasoning was heading for instead of reasoning again. loop.ts is the only
+  // writer (sets it, and clears it once that turn has streamed); streamTurn.ts
+  // reads it.
+  thinkingOffNextTurn?: boolean;
   // Set when the run ended naturally on a turn whose reply was promoted
   // thinking (#666): reported apart from an answer the model wrote.
   endedOnPromotedThinking?: boolean;

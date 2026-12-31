@@ -18,7 +18,7 @@ import type { SideCarClient } from '../ollama/client.js';
 import type { AgentCallbacks, AgentOptions } from './loop.js';
 import type { PolicyHook } from './loop/policyHook.js';
 import { SteerQueue } from './steerQueue.js';
-import { MAX_THINKING_ONLY_REPROMPTS } from './loop/streamTurn.js';
+import { MAX_THINKING_ONLY_REPROMPTS, PROMOTED_THINKING_MAX_CHARS } from './loop/streamTurn.js';
 
 // Mock getToolDefinitions to avoid workspace API calls in tests. The catalog
 // is empty unless a test sets `catalog.tools` (and clears it after).
@@ -886,25 +886,34 @@ describe('runAgentLoop', () => {
     });
   };
 
-  it('re-prompts a thinking-only turn to act and keeps the thinking out of the history', async () => {
+  it('re-prompts a thinking-only turn to act, quoting the end of its reasoning, with thinking off for one turn', async () => {
     offerReadFile();
     let turn = 0;
     const seen: ChatMessage[][] = [];
+    const options: unknown[] = [];
+    const TAIL = 'So the fix is to change line 12.';
     async function* replies(msgs: ChatMessage[]): AsyncGenerator<StreamEvent> {
       seen.push([...msgs]);
       turn++;
       if (turn === 1) {
-        yield { type: 'thinking', thinking: WORK_IN_PROGRESS };
+        yield { type: 'thinking', thinking: 'A'.repeat(5000) + TAIL };
         yield { type: 'stop', stopReason: 'end_turn' };
+      } else if (turn === 2) {
+        yield { type: 'tool_use', toolUse: { type: 'tool_use', id: 't1', name: 'read_file', input: { path: 'a.ts' } } };
+        yield { type: 'stop', stopReason: 'tool_use' };
       } else {
         yield { type: 'text', text: 'It is 4.' };
         yield { type: 'stop', stopReason: 'end_turn' };
       }
     }
     const client = {
-      streamChat: (msgs: ChatMessage[]) => replies(msgs),
+      streamChat: (msgs: ChatMessage[], ...rest: unknown[]) => {
+        options.push(rest[4]);
+        return replies(msgs);
+      },
       getSystemPrompt: () => '',
       getRouter: () => null,
+      getModel: () => 'mock-model',
     } as unknown as SideCarClient;
     vi.spyOn(await import('../config/settings.js'), 'getConfig').mockReturnValue({
       requestTimeout: 30,
@@ -917,11 +926,17 @@ describe('runAgentLoop', () => {
     const cb = makeCallbacks();
     await runAgentLoop(client, [{ role: 'user', content: 'what is 2+2?' }], cb, new AbortController().signal);
 
-    expect(turn).toBe(2);
+    expect(turn).toBe(3);
     expect(cb.texts.join('')).toContain('reasoned but took no action');
-    const second = JSON.stringify(seen[1]);
-    expect(second).toContain('[No action taken]');
-    expect(second).not.toContain('Let me think about which line to change');
+    // The reasoning is not in the history as the reply; the re-prompt quotes its end.
+    expect(seen[1].some((m) => m.role === 'assistant' && JSON.stringify(m.content).includes(TAIL))).toBe(false);
+    const nudge = JSON.stringify(seen[1].at(-1));
+    expect(nudge).toContain('[No action taken]');
+    expect(nudge).toContain(TAIL);
+    expect(nudge).toContain(`last ${PROMOTED_THINKING_MAX_CHARS} of ${5000 + TAIL.length} characters`);
+    expect(nudge).not.toContain('A'.repeat(PROMOTED_THINKING_MAX_CHARS + 1));
+    // Only the turn answering the re-prompt runs with thinking off.
+    expect(options).toEqual([undefined, { thinkingEffort: 'off' }, undefined]);
     vi.restoreAllMocks();
   });
 

@@ -5,6 +5,7 @@ import {
   streamOneTurn,
   resolveTurnContent,
   shouldHoldBackThinking,
+  thinkingOnlyRepromptText,
   MAX_THINKING_ONLY_REPROMPTS,
   THINKING_ONLY_WORK_CHARS,
   PROMOTED_THINKING_MAX_CHARS,
@@ -802,5 +803,49 @@ describe('streamOneTurn stall timer and keepalives (#564)', () => {
   it('silence still times out', async () => {
     const result = await turn([{ type: 'text', text: 'a' }, call], 200, 100, 300);
     expect(result.terminated).toBe('timeout');
+  });
+});
+
+describe('thinkingOnlyRepromptText (#681)', () => {
+  it('quotes the reasoning and asks the model to act on it', () => {
+    const text = thinkingOnlyRepromptText(30, 'So I should edit line 12.');
+    expect(text).toContain('[No action taken]');
+    expect(text).toContain('----- your reasoning -----\nSo I should edit line 12.\n----- end of your reasoning -----');
+    expect(text).toContain('Do not reason through it again');
+    expect(text).toContain('take the next step with a tool call');
+  });
+
+  it('says how much was cut when only the end is quoted', () => {
+    expect(thinkingOnlyRepromptText(9000, 'x'.repeat(4000))).toContain('(last 4000 of 9000 characters)');
+    expect(thinkingOnlyRepromptText(25, 'y'.repeat(25))).not.toContain('characters)');
+  });
+
+  it('without a quote, keeps the earlier wording', () => {
+    expect(thinkingOnlyRepromptText(0, undefined)).toBe(
+      '[No action taken] Your last turn was reasoning only: it ended without a reply or a tool call, ' +
+        'so nothing ran and no file changed. If you know the next step, take the next step with a tool call ' +
+        '(edit_file for a change of a few lines). If the task is finished, give your final answer as plain text.',
+    );
+  });
+});
+
+describe('streamOneTurn thinking level (#681)', () => {
+  it('asks for thinking off only while the state says so', async () => {
+    const calls: unknown[][] = [];
+    const client = {
+      streamChat: (...args: unknown[]) => {
+        calls.push(args);
+        return (async function* () {
+          yield { type: 'text', text: 'ok' } as StreamEvent;
+          yield { type: 'stop', stopReason: 'end_turn' } as StreamEvent;
+        })();
+      },
+      getSystemPrompt: () => '',
+    } as any;
+    const state = makeState();
+    await streamOneTurn(client, state, new AbortController().signal, makeCallbacks(), 0);
+    state.thinkingOffNextTurn = true;
+    await streamOneTurn(client, state, new AbortController().signal, makeCallbacks(), 0);
+    expect(calls.map((c) => c[5])).toEqual([undefined, { thinkingEffort: 'off' }]);
   });
 });

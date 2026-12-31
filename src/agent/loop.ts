@@ -20,7 +20,7 @@ import {
   projectedPromptTokens,
 } from './loop/compression.js';
 import { initLoopState } from './loop/state.js';
-import { streamOneTurn, resolveTurnContent } from './loop/streamTurn.js';
+import { streamOneTurn, resolveTurnContent, thinkingOnlyRepromptText } from './loop/streamTurn.js';
 import { isDegenerateText } from './loop/textParsing.js';
 import { MAX_PLAN_STEPS, isPlanOnlyTurn } from './plans/externalPlan.js';
 import { applyAgentLoopRouting, applyArchitectEditorSplit } from './loop/routing.js';
@@ -842,6 +842,9 @@ export async function runAgentLoop(
         break;
       }
 
+      // The thinking-off request covered the one turn after a thinking-only
+      // re-prompt (#681); later turns use the configured level again.
+      state.thinkingOffNextTurn = undefined;
       const resolved = resolveTurnContent(rawTurn, state, callbacks);
       // A code block printed with no tool call becomes write_file only when
       // it is not already in the file (fenceWrite.ts).
@@ -923,20 +926,21 @@ export async function runAgentLoop(
         // to act. Checked before the output-limit branch: that one asks the
         // model to continue text it can no longer see. Bounded by
         // MAX_THINKING_ONLY_REPROMPTS -- after that the thinking is promoted.
+        // The re-prompt quotes the end of the held-back reasoning, and the
+        // turn that answers it runs with thinking off (#681): re-prompted with
+        // neither, qwen3.8:27b reasoned at length again from the start (A/B at
+        // the `low` level: as many thinking-only turns of 16K+ tokens).
         if (!fullText.trim() && rawTurn.heldBackThinkingChars !== undefined) {
           state.thinkingOnlyReprompts += 1;
+          state.thinkingOffNextTurn = true;
           state.logger?.info(
-            `Thinking-only turn (${rawTurn.heldBackThinkingChars} chars, no reply, no tool call) — re-prompting to act`,
+            `Thinking-only turn (${rawTurn.heldBackThinkingChars} chars, no reply, no tool call) — re-prompting to act, with thinking off for the next turn`,
           );
           callbacks.onText('\n\n⚙️ The model reasoned but took no action — re-prompting...\n');
           injectNudge(state, 'thinking-only', [
             {
               type: 'text' as const,
-              text:
-                '[No action taken] Your last turn was reasoning only: it ended without a reply or a tool call, ' +
-                'so nothing ran and no file changed. If you know the next step, take it now with a tool call ' +
-                '(edit_file for a change of a few lines), and keep your reasoning short. If the task is ' +
-                'finished, give your final answer as plain text.',
+              text: thinkingOnlyRepromptText(rawTurn.heldBackThinkingChars, rawTurn.heldBackThinkingTail),
             },
           ]);
           continue;

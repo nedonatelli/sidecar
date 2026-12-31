@@ -40,6 +40,25 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 8.3.4 — Acting on held-back reasoning (2026-12)
+
+PATCH: the thinking-only re-prompt (#506) is changed; the mechanism and its bounds are not.
+
+- **What changed:** when a turn is reasoning only and its reasoning is held
+  back, the re-prompt now quotes the end of that reasoning (at most 4,000
+  characters) and tells the model to act on it, instead of only telling it to
+  act. The turn that answers the re-prompt is requested with thinking off on
+  Ollama (`think: false`, or the model's lowest level if it can't turn
+  thinking off); the turn after that uses the configured level again. Other
+  backends send their configured level (#681).
+- **Evidence:** on Terminal-Bench, `qwen3.8:27b` had a thinking-only turn in
+  25 of 28 runs, and 12 runs ended on promoted thinking. Re-prompted, it
+  reasoned again from the start. Thinking at `low` did not help (9 tasks, 1
+  run per arm): thinking-only turns 53 → 34, but turns of 16K+ tokens 28 → 26,
+  promoted-thinking endings 3 → 2, runs with no file written 6 → 6.
+- **Not yet measured:** whether this raises the number of runs that write
+  their files. The canary for this PR measures it.
+
 ### 8.3.2 — The workspace root's absolute path (2026-12)
 
 PATCH: the #503 path rewrite is extended. The prompt and the catalog are unchanged.

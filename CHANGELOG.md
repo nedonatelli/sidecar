@@ -4,6 +4,14 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- **A model that only reasons is asked to act on its reasoning**
+  ([#681](https://github.com/nedonatelli/sidecar/issues/681)). When a turn ends with reasoning but
+  no reply or tool call, SideCar's re-prompt now quotes the end of that reasoning, and on Ollama
+  the next turn runs with thinking off, so the model takes the step it was reasoning toward instead
+  of reasoning again from the start.
+
 ### Added
 
 - **The agent can look at images** ([#669](https://github.com/nedonatelli/sidecar/issues/669)).
