@@ -59,6 +59,25 @@ const TIMEOUT_MS = parseInt(process.env.SIDECAR_TB_TIMEOUT_MS ?? String(40 * 60_
 const TOOL_BUDGETS = parseToolBudgets(process.env.SIDECAR_TB_TOOL_BUDGETS);
 const CONTEXT_TOKENS = contextTokensFor(process.env.SIDECAR_TB_CONTEXT_TOKENS, PROVIDER, MODEL);
 if (CONTEXT_TOKENS !== null) process.env.SIDECAR_OLLAMA_NUM_CTX = String(CONTEXT_TOKENS);
+// #672: keep Ollama's raw output for thinking-only turns in this job's log
+// folder. Needs the backend capture from #682; without it nothing is written.
+if (process.env.SIDECAR_TB_RAW_CAPTURE === 'true') {
+  process.env.SIDECAR_OLLAMA_RAW_CAPTURE_DIR = path.join(OUT, 'ollama-raw');
+}
+
+/**
+ * The per-turn `STOP` line (#672): the stop reason and Ollama's `done_reason`.
+ * Spread into the callbacks rather than written inline so this compiles before
+ * #682 adds `onTurnStop`; until then the loop never calls it.
+ */
+function turnStopLog(traj: (line: string) => void): object {
+  return {
+    onTurnStop: ({ stopReason, providerStopReason }: { stopReason: string; providerStopReason?: string }) =>
+      traj(
+        `  STOP reason=${stopReason}${providerStopReason !== undefined ? ` done_reason=${providerStopReason}` : ''}`,
+      ),
+  };
+}
 
 /** The note above the task text: where the files are and where commands run. */
 export function taskPrompt(instruction: string, taskRoot: string): string {
@@ -177,6 +196,7 @@ describe.skipIf(!INSTRUCTION)('Terminal-Bench — one task', () => {
           addUsage(tokens, usage);
           traj(`  CONTEXT in=${usage.inputTokens}tok out=${usage.outputTokens}tok`);
         },
+        ...turnStopLog(traj),
         onIterationStart: (info) => {
           turns = info.iteration;
         },

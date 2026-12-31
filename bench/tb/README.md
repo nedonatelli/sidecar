@@ -59,6 +59,7 @@ Runner environment (set by `run_task.sh`, or by hand):
 | `SIDECAR_TB_TOOL_BUDGETS`                              | per-tool call limits on top of the product's, `tool=N,tool=N`; the product allows `run_command` 15 calls |
 | `SIDECAR_TB_CONTEXT_TOKENS`                            | context window, as for SWE runs                                                                          |
 | `SIDECAR_THINKING_EFFORT` / `SIDECAR_DISABLE_THINKING` | thinking level, recorded in `summary.json`                                                               |
+| `SIDECAR_TB_RAW_CAPTURE`                               | `true` saves Ollama's raw output for each thinking-only turn in the job's `ollama-raw/` folder (#672)    |
 | `OLLAMA_HOST`                                          | defaults to `http://localhost:11434`                                                                     |
 
 ## Not supported yet
