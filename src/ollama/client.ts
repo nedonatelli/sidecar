@@ -1,6 +1,6 @@
 import type { ChatMessage, ToolDefinition, StreamEvent } from './types.js';
 import { logger } from '../system/logger.js';
-import type { ApiBackend, ResponseFormat } from './backend.js';
+import type { ApiBackend, ResponseFormat, StreamChatOptions } from './backend.js';
 import { AnthropicBackend } from './anthropicBackend.js';
 import { OllamaBackend } from './ollamaBackend.js';
 import { OpenAIBackend } from './openaiBackend.js';
@@ -275,6 +275,7 @@ export class SideCarClient {
     tools?: ToolDefinition[],
     systemPromptOverride?: string,
     modelOverride?: string,
+    options?: StreamChatOptions,
   ): AsyncGenerator<StreamEvent> {
     const effectiveModel = modelOverride ?? this.model;
     const effectiveSystemPrompt = systemPromptOverride ?? this.systemPrompt;
@@ -306,6 +307,7 @@ export class SideCarClient {
           messages,
           signal,
           tools,
+          options,
         )) {
           yield forward(event);
         }
@@ -337,6 +339,7 @@ export class SideCarClient {
               messages,
               signal,
               tools,
+              options,
             )) {
               yield forward(event);
             }
@@ -377,6 +380,7 @@ export class SideCarClient {
               messages,
               signal,
               tools,
+              options,
             )) {
               yield forward(event);
             }

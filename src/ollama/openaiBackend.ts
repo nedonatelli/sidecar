@@ -1,4 +1,4 @@
-import type { ApiBackend, BackendCapabilities } from './backend.js';
+import type { ApiBackend, BackendCapabilities, StreamChatOptions } from './backend.js';
 import { repairDanglingToolUses } from './toolPairing.js';
 import { logger } from '../system/logger.js';
 import type { ChatMessage, ContentBlock, ToolDefinition, StreamEvent } from './types.js';
@@ -716,6 +716,7 @@ export class OpenAIBackend implements ApiBackend {
           messages: ChatMessage[],
           signal?: AbortSignal,
           tools?: ToolDefinition[],
+          options?: StreamChatOptions,
         ): AsyncGenerator<StreamEvent> {
           // Confirm (or wait on) the probe before actually doing the
           // fallback — avoids a pointless second request against a
@@ -724,7 +725,7 @@ export class OpenAIBackend implements ApiBackend {
           if (!isOllama) {
             throw new Error(`Native Ollama fallback declined: ${this.baseUrl} does not respond like an Ollama host.`);
           }
-          yield* this.getOllamaFallback().streamChat(model, systemPrompt, messages, signal, tools);
+          yield* this.getOllamaFallback().streamChat(model, systemPrompt, messages, signal, tools, options);
         }.bind(this),
         fallbackComplete: async (
           model: string,

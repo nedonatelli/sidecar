@@ -85,6 +85,12 @@ export interface TurnResult {
    */
   heldBackThinkingChars?: number;
   /**
+   * With heldBackThinkingChars: the end of the held-back thinking, at most
+   * PROMOTED_THINKING_MAX_CHARS. The re-prompt quotes it so the model acts on
+   * its reasoning instead of starting it again (#681).
+   */
+  heldBackThinkingTail?: string;
+  /**
    * Set when the turn was thinking only and that thinking was promoted to the
    * reply instead of held back: the promoted thinking's length in characters.
    * A run that ends on such a turn ended on reasoning, often mid-sentence,
@@ -116,6 +122,29 @@ export const THINKING_ONLY_WORK_CHARS = 1500;
  * not free (#639). The answer, if there is one, is at the end, so the end is kept.
  */
 export const PROMOTED_THINKING_MAX_CHARS = 4000;
+
+/**
+ * The re-prompt after a held-back thinking-only turn (#506). It quotes the end
+ * of that reasoning (#681): the reasoning never enters the history, and a model
+ * re-prompted without it reasoned the same ground again, at the same length.
+ * The quote is marked as the model's own notes so it isn't read as a request.
+ */
+export function thinkingOnlyRepromptText(thinkingChars: number, tail: string | undefined): string {
+  const head =
+    '[No action taken] Your last turn was reasoning only: it ended without a reply or a tool call, ' +
+    'so nothing ran and no file changed.';
+  const quote = tail
+    ? `\n\nYour reasoning ended like this${tail.length < thinkingChars ? ` (last ${tail.length} of ${thinkingChars} characters)` : ''}:\n` +
+      `----- your reasoning -----\n${tail}\n----- end of your reasoning -----\n\n` +
+      'Do not reason through it again. Act on it now: '
+    : ' If you know the next step, ';
+  return (
+    head +
+    quote +
+    'take the next step with a tool call (edit_file for a change of a few lines). ' +
+    'If the task is finished, give your final answer as plain text.'
+  );
+}
 
 /**
  * Whether a thinking-only turn's thinking should be held back from the reply,
@@ -318,12 +347,16 @@ export async function streamOneTurn(
   // The history this request is built from, in chars. The usage event
   // measures exactly this prompt, so it anchors here (#639).
   const charsInPrompt = state.totalChars;
+  if (state.thinkingOffNextTurn) {
+    state.logger?.info('This turn is requested with thinking off (answering a thinking-only re-prompt, #681)');
+  }
   const stream = client.streamChat(
     state.messages,
     combinedSignal,
     iterTools,
     effectiveSystemPrompt,
     state.modelOverride,
+    state.thinkingOffNextTurn ? { thinkingEffort: 'off' } : undefined,
   );
   const iter = stream[Symbol.asyncIterator]();
   let timedOut = false;
@@ -489,6 +522,7 @@ export async function streamOneTurn(
   // Long or code-bearing thinking in a run with tools is held back instead,
   // and the loop re-prompts the model to act (shouldHoldBackThinking, #506).
   let heldBackThinkingChars: number | undefined;
+  let heldBackThinkingTail: string | undefined;
   let promotedThinkingChars: number | undefined;
   if (
     terminated === 'none' &&
@@ -499,6 +533,7 @@ export async function streamOneTurn(
     const promoted = fullThinkingParts.join('').trim();
     if (promoted && shouldHoldBackThinking(promoted, iterTools.length > 0, state.thinkingOnlyReprompts)) {
       heldBackThinkingChars = promoted.length;
+      heldBackThinkingTail = promoted.slice(-PROMOTED_THINKING_MAX_CHARS);
     } else if (promoted) {
       const reply =
         promoted.length > PROMOTED_THINKING_MAX_CHARS
@@ -519,6 +554,7 @@ export async function streamOneTurn(
     stopReason,
     terminated,
     ...(heldBackThinkingChars !== undefined ? { heldBackThinkingChars } : {}),
+    ...(heldBackThinkingTail !== undefined ? { heldBackThinkingTail } : {}),
     ...(promotedThinkingChars !== undefined ? { promotedThinkingChars } : {}),
   };
 }

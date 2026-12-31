@@ -1,4 +1,5 @@
 import type { ChatMessage, ToolDefinition, StreamEvent } from './types.js';
+import type { ThinkingEffort } from './thinkingEffort.js';
 
 /**
  * Structured-output request for `complete` (scaffolding roadmap V3). `'json'`
@@ -14,6 +15,17 @@ export type ResponseFormat = 'json' | Record<string, unknown>;
  * Abstraction over different LLM API backends.
  * Implementations handle protocol differences (Anthropic Messages API vs Ollama native).
  */
+/** Per-request settings that override the configured ones for one request. */
+export interface StreamChatOptions {
+  /**
+   * The thinking level for this request only, in place of
+   * `sidecar.thinking.effort` (#681: the turn re-prompted after a
+   * thinking-only turn runs with thinking off). Only the Ollama backend
+   * honors it; the others send their configured level.
+   */
+  thinkingEffort?: ThinkingEffort;
+}
+
 export interface ApiBackend {
   streamChat(
     model: string,
@@ -21,6 +33,7 @@ export interface ApiBackend {
     messages: ChatMessage[],
     signal?: AbortSignal,
     tools?: ToolDefinition[],
+    options?: StreamChatOptions,
   ): AsyncGenerator<StreamEvent>;
 
   complete(
@@ -131,6 +144,7 @@ export interface BackendCapabilities {
       messages: ChatMessage[],
       signal?: AbortSignal,
       tools?: ToolDefinition[],
+      options?: StreamChatOptions,
     ): AsyncGenerator<StreamEvent>;
     /** Matching fallback for the non-streaming `complete` path. */
     fallbackComplete(

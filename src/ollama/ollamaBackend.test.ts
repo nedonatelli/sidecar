@@ -9,6 +9,7 @@ import {
   ollamaStopReason,
 } from './ollamaBackend.js';
 import type { ChatMessage, ToolDefinition, StreamEvent } from './types.js';
+import type { StreamChatOptions } from './backend.js';
 
 const mockFetch = vi.fn();
 vi.stubGlobal('fetch', mockFetch);
@@ -1302,6 +1303,7 @@ describe('thinking mode', () => {
     model: string,
     config: Record<string, unknown>,
     show: Record<string, unknown> = { thinking: { values: [false, true], default: true } },
+    options?: StreamChatOptions,
   ): Promise<Record<string, unknown>> {
     const settings = await import('../config/settings.js');
     vi.spyOn(settings, 'getConfig').mockReturnValue({
@@ -1323,7 +1325,7 @@ describe('thinking mode', () => {
           },
     );
     const b = new OllamaBackend('http://localhost:11434');
-    for await (const _ of b.streamChat(model, '', [{ role: 'user', content: 'hi' }])) {
+    for await (const _ of b.streamChat(model, '', [{ role: 'user', content: 'hi' }], undefined, undefined, options)) {
       // drain
     }
     const chat = mockFetch.mock.calls.filter((c) => String(c[0]).endsWith('/api/chat')).at(-1)!;
@@ -1379,6 +1381,23 @@ describe('thinking mode', () => {
   it('off on a model that cannot stop thinking sends its lowest level, not false', async () => {
     expect((await capturedBody('muse-glimmer-1.5:30b', { thinkingEffort: 'off' }, MUSE15)).think).toBe('low');
     expect((await capturedBody('muse-glimmer-1.5:30b', { ollamaDisableThinking: true }, MUSE15)).think).toBe('low');
+  });
+
+  // #681: the turn after a thinking-only re-prompt asks for thinking off.
+  const QWEN38 = { thinking: { values: [false, 'low', 'medium', 'xhigh'], default: 'medium' } };
+
+  it('a per-request thinking level overrides the setting for that request only', async () => {
+    const off = await capturedBody('qwen3.8:27b', { thinkingEffort: 'default' }, QWEN38, { thinkingEffort: 'off' });
+    expect(off.think).toBe(false);
+    const asSet = await capturedBody('qwen3.8:27b', { thinkingEffort: 'low' }, QWEN38);
+    expect(asSet.think).toBe('low');
+    const overSet = await capturedBody('qwen3.8:27b', { thinkingEffort: 'xhigh' }, QWEN38, { thinkingEffort: 'off' });
+    expect(overSet.think).toBe(false);
+  });
+
+  it('a per-request off on a model that cannot stop thinking sends its lowest level', async () => {
+    const body = await capturedBody('muse-glimmer-1.5:30b', {}, MUSE15, { thinkingEffort: 'off' });
+    expect(body.think).toBe('low');
   });
 
   it('a level set in thinking.effort wins over the older on/off setting', async () => {
