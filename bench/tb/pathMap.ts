@@ -8,10 +8,13 @@
 // container is `<hostRoot>/src/x.py` on the host.
 //
 // Instructions and command output name the container path, so the model does
-// too. These wrappers translate a file tool's path arguments from the
-// container's spelling to the host's before the tool runs, and translate the
-// host root back to the container's in what the tool returns. The model only
-// ever sees container paths. Commands need no mapping: they run inside the
+// too. These wrappers turn a file tool's container path into a path relative
+// to the workspace root before the tool runs (`/app/src/x.py` becomes
+// `src/x.py`, `/app` becomes `.`), and translate the host root back to the
+// container's in what the tool returns. The model only ever sees container
+// paths. Relative, not the host's absolute path: the file tools refuse every
+// absolute path, and SideCar's own absolute-path handling (#503, #679) knows
+// the host root, not `/app`. Commands need no mapping: they run inside the
 // container, where `/app` is real.
 // ---------------------------------------------------------------------------
 
@@ -39,12 +42,14 @@ function trimSlash(p: string): string {
   return p.length > 1 ? p.replace(/\/+$/, '') : p;
 }
 
-/** `value` with a leading task root swapped for the host root; anything else unchanged. */
-export function toHostPath(value: string, map: PathMap): string {
+/**
+ * `value` as a path relative to the workspace root when it names the task root
+ * or a path under it (`.` for the root itself); anything else unchanged.
+ */
+export function toWorkspacePath(value: string, map: PathMap): string {
   const task = trimSlash(map.taskRoot);
-  const host = trimSlash(map.hostRoot);
-  if (value === task) return host;
-  if (value.startsWith(`${task}/`)) return host + value.slice(task.length);
+  if (value === task || value === `${task}/`) return '.';
+  if (value.startsWith(`${task}/`)) return value.slice(task.length + 1).replace(/^\/+/, '') || '.';
   return value;
 }
 
@@ -55,13 +60,13 @@ export function toTaskText(text: string, map: PathMap): string {
   return text.split(host).join(trimSlash(map.taskRoot));
 }
 
-/** `input` with its path arguments translated to the host. Other fields are untouched. */
+/** `input` with its path arguments made workspace-relative. Other fields are untouched. */
 export function mapPathArgs(input: Record<string, unknown>, map: PathMap): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(input)) {
     if (!PATH_KEY.test(key)) out[key] = value;
-    else if (typeof value === 'string') out[key] = toHostPath(value, map);
-    else if (Array.isArray(value)) out[key] = value.map((v) => (typeof v === 'string' ? toHostPath(v, map) : v));
+    else if (typeof value === 'string') out[key] = toWorkspacePath(value, map);
+    else if (Array.isArray(value)) out[key] = value.map((v) => (typeof v === 'string' ? toWorkspacePath(v, map) : v));
     else out[key] = value;
   }
   return out;

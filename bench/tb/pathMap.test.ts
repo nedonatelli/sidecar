@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { RegisteredTool } from '../../src/agent/tools/shared.js';
-import { mapPathArgs, pathMappedTools, toHostPath, toTaskText, type PathMap } from './pathMap.js';
+import { mapPathArgs, pathMappedTools, toWorkspacePath, toTaskText, type PathMap } from './pathMap.js';
 
 const MAP: PathMap = { hostRoot: '/home/u/tbws/t1/app', taskRoot: '/app' };
 
@@ -12,21 +12,26 @@ function tool(name: string, executor: RegisteredTool['executor']): RegisteredToo
   } as RegisteredTool;
 }
 
-describe('toHostPath', () => {
-  it('maps the task root and paths under it', () => {
-    expect(toHostPath('/app', MAP)).toBe('/home/u/tbws/t1/app');
-    expect(toHostPath('/app/', MAP)).toBe('/home/u/tbws/t1/app/');
-    expect(toHostPath('/app/src/x.py', MAP)).toBe('/home/u/tbws/t1/app/src/x.py');
+describe('toWorkspacePath', () => {
+  it('makes the task root and paths under it relative to the workspace', () => {
+    expect(toWorkspacePath('/app', MAP)).toBe('.');
+    expect(toWorkspacePath('/app/', MAP)).toBe('.');
+    expect(toWorkspacePath('/app/src/x.py', MAP)).toBe('src/x.py');
+    expect(toWorkspacePath('/app//src/x.py', MAP)).toBe('src/x.py');
   });
 
   it('leaves relative paths, other roots and look-alike prefixes alone', () => {
-    expect(toHostPath('src/x.py', MAP)).toBe('src/x.py');
-    expect(toHostPath('/etc/hosts', MAP)).toBe('/etc/hosts');
-    expect(toHostPath('/application/x', MAP)).toBe('/application/x');
+    expect(toWorkspacePath('src/x.py', MAP)).toBe('src/x.py');
+    expect(toWorkspacePath('app/x.py', MAP)).toBe('app/x.py');
+    expect(toWorkspacePath('/etc/hosts', MAP)).toBe('/etc/hosts');
+    expect(toWorkspacePath('/application/x', MAP)).toBe('/application/x');
   });
 
-  it('accepts a task root written with a trailing slash', () => {
-    expect(toHostPath('/app/x', { ...MAP, taskRoot: '/app/' })).toBe('/home/u/tbws/t1/app/x');
+  it('accepts a task root written with a trailing slash, or one folder down', () => {
+    expect(toWorkspacePath('/app/x', { ...MAP, taskRoot: '/app/' })).toBe('x');
+    const sub = { ...MAP, taskRoot: '/app/sglang' };
+    expect(toWorkspacePath('/app/sglang/python/a.py', sub)).toBe('python/a.py');
+    expect(toWorkspacePath('/app/other.py', sub)).toBe('/app/other.py');
   });
 });
 
@@ -48,10 +53,10 @@ describe('mapPathArgs', () => {
     expect(
       mapPathArgs({ path: '/app/a', files: ['/app/b', 'c'], image_path: '/app/i.png', migration_dir: '/app/m' }, MAP),
     ).toEqual({
-      path: '/home/u/tbws/t1/app/a',
-      files: ['/home/u/tbws/t1/app/b', 'c'],
-      image_path: '/home/u/tbws/t1/app/i.png',
-      migration_dir: '/home/u/tbws/t1/app/m',
+      path: 'a',
+      files: ['b', 'c'],
+      image_path: 'i.png',
+      migration_dir: 'm',
     });
   });
 
@@ -84,8 +89,8 @@ describe('pathMappedTools', () => {
     expect(tools.map((t) => t.definition.name)).toEqual(['read_file', 'run_command']);
 
     const mappedRead = tools.find((t) => t.definition.name === 'read_file')!;
-    expect(await mappedRead.executor({ path: '/app/a.py' })).toBe('contents of /app/a.py');
-    expect(seen[0]).toEqual({ path: '/home/u/tbws/t1/app/a.py' });
+    expect(await mappedRead.executor({ path: '/app/a.py' })).toBe('contents of a.py');
+    expect(seen[0]).toEqual({ path: 'a.py' });
 
     const mappedRun = tools.find((t) => t.definition.name === 'run_command')!;
     expect(mappedRun).toBe(run);

@@ -14,7 +14,7 @@ Harbor (WSL)                         task container
 ```
 
 - **Files.** `run_task.sh` copies the task image's work directory to a host folder and passes it to Harbor as a bind mount over the same directory. SideCar's file tools work on the host copy, and the container sees the same files.
-- **Paths.** Instructions and command output name the container path (`/app/...`). `pathMap.ts` translates file-tool path arguments to the host folder and translates the host folder back in what the tools return, so the model only sees container paths. Content arguments (`content`, `search`, `replace`) are never rewritten.
+- **Paths.** Instructions and command output name the container path (`/app/...`). `pathMap.ts` turns a file tool's container path into a workspace-relative one (`/app/src/x.py` becomes `src/x.py`, `/app` becomes `.`) and translates the host folder back in what the tools return, so the model only sees container paths. Relative, because the file tools refuse absolute paths. Content arguments (`content`, `search`, `replace`) are never rewritten.
 - **Commands.** SideCar's persistent shell uses `$SHELL` on Linux when it's named `bash`. The agent writes a wrapper by that name that runs `docker exec` into the task container, so `cd` and environment carry between calls as usual.
 - **Model calls** stay on the host. Tasks without internet access need nothing special.
 - **Grading** is Harbor's, in a separate verifier container after the agent finishes. The runner never sees the tests.
