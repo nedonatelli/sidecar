@@ -347,6 +347,9 @@ export async function streamOneTurn(
   // The history this request is built from, in chars. The usage event
   // measures exactly this prompt, so it anchors here (#639).
   const charsInPrompt = state.totalChars;
+  if (state.thinkingOffNextTurn) {
+    state.logger?.info('This turn is requested with thinking off (answering a thinking-only re-prompt, #681)');
+  }
   const stream = client.streamChat(
     state.messages,
     combinedSignal,
