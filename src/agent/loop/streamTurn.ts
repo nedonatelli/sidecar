@@ -396,6 +396,7 @@ export async function streamOneTurn(
           break;
         case 'stop':
           stopReason = event.stopReason;
+          callbacks.onTurnStop?.({ stopReason: event.stopReason, providerStopReason: event.providerStopReason });
           break;
         case 'keepalive':
           // Already did its job above: it renewed the stall timer.

@@ -165,7 +165,7 @@ describe('OllamaBackend', () => {
 
       expect(events).toContainEqual({ type: 'text', text: 'Hello' });
       expect(events).toContainEqual({ type: 'text', text: ' world' });
-      expect(events).toContainEqual({ type: 'stop', stopReason: 'end_turn' });
+      expect(events).toContainEqual({ type: 'stop', stopReason: 'end_turn', providerStopReason: 'stop' });
     });
 
     it('emits a usage event with Ollama token counts on the done chunk', async () => {
@@ -472,7 +472,11 @@ describe('OllamaBackend', () => {
       });
       const events = [];
       for await (const e of backend.streamChat('test', '', [{ role: 'user', content: 'hi' }])) events.push(e);
-      expect(events.find((e) => e.type === 'stop')).toEqual({ type: 'stop', stopReason: 'max_tokens' });
+      expect(events.find((e) => e.type === 'stop')).toEqual({
+        type: 'stop',
+        stopReason: 'max_tokens',
+        providerStopReason: 'length',
+      });
     });
 
     it('honours SIDECAR_NUM_PREDICT so a benchmark can vary the ceiling', async () => {
@@ -1032,7 +1036,7 @@ describe('OllamaBackend', () => {
       }
 
       expect(events).toContainEqual({ type: 'text', text: 'ok' });
-      expect(events).toContainEqual({ type: 'stop', stopReason: 'end_turn' });
+      expect(events).toContainEqual({ type: 'stop', stopReason: 'end_turn', providerStopReason: 'stop' });
     });
 
     it('handles partial chunks that split across reads', async () => {

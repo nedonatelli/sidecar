@@ -1,5 +1,6 @@
 import type { ApiBackend, ResponseFormat } from './backend.js';
 import { logger } from '../system/logger.js';
+import { OllamaRawCapture } from './ollamaRawCapture.js';
 import {
   effectiveThinkingEffort,
   readOllamaThinkingValues,
@@ -643,6 +644,33 @@ export class OllamaBackend implements ApiBackend {
     signal?: AbortSignal,
     tools?: ToolDefinition[],
   ): AsyncGenerator<StreamEvent> {
+    // #672: opt-in record of a thinking-only turn's raw stream; undefined when off.
+    const capture = OllamaRawCapture.fromEnv(model);
+    if (!capture) {
+      yield* this.streamChatEvents(model, systemPrompt, messages, signal, tools);
+      return;
+    }
+    try {
+      for await (const event of this.streamChatEvents(model, systemPrompt, messages, signal, tools, capture)) {
+        capture.observe(event);
+        yield event;
+      }
+    } finally {
+      if (!signal?.aborted) {
+        const file = capture.finish();
+        if (file) logger.info(`[SideCar] Ollama raw capture: thinking-only turn saved to ${file}`);
+      }
+    }
+  }
+
+  private async *streamChatEvents(
+    model: string,
+    systemPrompt: string,
+    messages: ChatMessage[],
+    signal?: AbortSignal,
+    tools?: ToolDefinition[],
+    capture?: OllamaRawCapture,
+  ): AsyncGenerator<StreamEvent> {
     const {
       agentTemperature,
       agentSeed,
@@ -750,6 +778,7 @@ export class OllamaBackend implements ApiBackend {
       }
     }
 
+    capture?.setRequest(this.chatUrl, body);
     const response = await sidecarFetch(
       this.chatUrl,
       {
@@ -820,6 +849,7 @@ export class OllamaBackend implements ApiBackend {
         for (const line of lines) {
           const trimmed = line.trim();
           if (!trimmed) continue;
+          capture?.record(trimmed);
 
           let chunk: OllamaChatChunk;
           try {
@@ -898,6 +928,7 @@ export class OllamaBackend implements ApiBackend {
             yield {
               type: 'stop',
               stopReason: ollamaStopReason(chunk.done_reason, sawToolCall || emittedToolCallThisChunk),
+              ...(chunk.done_reason !== undefined ? { providerStopReason: chunk.done_reason } : {}),
             };
           }
         }
@@ -908,6 +939,7 @@ export class OllamaBackend implements ApiBackend {
       // Attempt to parse it so the done:true chunk is never silently dropped.
       const trailing = buffer.trim();
       if (trailing) {
+        capture?.record(trailing);
         // Checked before the parse below, whose catch would swallow the throw.
         let trailingChunk: unknown = null;
         try {
@@ -932,7 +964,11 @@ export class OllamaBackend implements ApiBackend {
                 },
               };
             }
-            yield { type: 'stop', stopReason: ollamaStopReason(chunk.done_reason, sawToolCall) };
+            yield {
+              type: 'stop',
+              stopReason: ollamaStopReason(chunk.done_reason, sawToolCall),
+              ...(chunk.done_reason !== undefined ? { providerStopReason: chunk.done_reason } : {}),
+            };
           }
         } catch {
           logger.warn('[SideCar] Ollama: stream ended with unparsed trailing data:', trailing.slice(0, 200));

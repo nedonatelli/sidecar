@@ -116,6 +116,21 @@ describe('streamOneTurn onStreamFailure capture', () => {
 });
 
 describe('streamOneTurn usage anchoring (#420)', () => {
+  it("passes the turn's stop reason and the provider's own reason to onTurnStop (#672)", async () => {
+    const client: any = {
+      getSystemPrompt: () => '',
+      getModel: () => 'qwen3.8:27b',
+      async *streamChat() {
+        yield { type: 'thinking', thinking: 'still working it out' };
+        yield { type: 'stop', stopReason: 'end_turn', providerStopReason: 'stop' };
+      },
+    };
+    const onTurnStop = vi.fn();
+    await streamOneTurn(client, makeState(), new AbortController().signal, makeCallbacks({ onTurnStop }), 0);
+    expect(onTurnStop).toHaveBeenCalledTimes(1);
+    expect(onTurnStop).toHaveBeenCalledWith({ stopReason: 'end_turn', providerStopReason: 'stop' });
+  });
+
   it('counts Anthropic cache tokens in the prompt size compression anchors on', async () => {
     const client: any = {
       getSystemPrompt: () => '',

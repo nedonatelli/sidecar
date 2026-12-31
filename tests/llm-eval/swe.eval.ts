@@ -816,6 +816,12 @@ async function solve(task: SweTask, arm: ArmName): Promise<SwePrediction> {
             (cached ? ` cache_read=${usage.cacheReadInputTokens} cache_write=${usage.cacheCreationInputTokens}` : ''),
         );
       },
+      onTurnStop: ({ stopReason, providerStopReason }) => {
+        // #672: how the turn ended, as reported and as Ollama said it.
+        traj(
+          `  STOP reason=${stopReason}${providerStopReason !== undefined ? ` done_reason=${providerStopReason}` : ''}`,
+        );
+      },
       onIterationStart: (info) => {
         // The loop increments iteration at the top of each pass, so the last
         // value seen is the turn count the run terminated on.

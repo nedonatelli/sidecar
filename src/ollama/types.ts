@@ -221,6 +221,11 @@ export interface StreamThinkingEvent {
 export interface StreamStopEvent {
   type: 'stop';
   stopReason: string;
+  /**
+   * The provider's own reason, before it was mapped to `stopReason` (Ollama's
+   * `done_reason`). For logs only: the loop decides on `stopReason` (#672).
+   */
+  providerStopReason?: string;
 }
 
 export interface StreamWarningEvent {

@@ -124,6 +124,8 @@ These estimates apply to Q4_K_M quantization (the default Ollama pull format). A
 
 > **Multi-GPU:** Ollama splits large models across multiple GPUs on its own. SideCar sends no GPU layer count unless the `SIDECAR_OLLAMA_NUM_GPU` environment variable is set to an integer, which it passes as `num_gpu` on every request; it is meant for headless benchmarks and has no setting.
 
+> **Turns that end with only thinking:** some models finish a turn with thinking and no reply or tool call. To see what Ollama actually sent, set the `SIDECAR_OLLAMA_RAW_CAPTURE_DIR` environment variable to a folder. For each such turn, SideCar saves the raw `/api/chat` lines, Ollama's `done_reason`, its token counts and the request that produced them, as one JSON file. Other turns are not saved. The files hold the whole conversation, so keep the folder private. Like `SIDECAR_OLLAMA_NUM_GPU`, it has no setting.
+
 ---
 
 ## The Architect / Editor Split
