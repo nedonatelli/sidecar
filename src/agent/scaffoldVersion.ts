@@ -80,6 +80,12 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **8.4.0** (2027-01) — Ollama requests use the model's own temperature
+ *   (#688). `sidecar.agentTemperature` defaults to null, which sends no
+ *   temperature, so the Modelfile value applies (1.0 for qwen3.x and gemma4)
+ *   instead of the 0.2 SideCar forced. Hosted backends still send 0.2; the
+ *   presence/frequency penalty override is unchanged. MINOR: changes a value
+ *   every Ollama request sends.
  * - **8.3.2** (2026-12) — the workspace root's own absolute path is read as
  *   the root (#679). list_directory on it lists `.`, with the note #503 adds
  *   for other rewritten paths; read_file / write_file / edit_file /
@@ -786,7 +792,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '8.3.2';
+export const SCAFFOLD_VERSION = '8.4.0';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */

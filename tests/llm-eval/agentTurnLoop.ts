@@ -7,6 +7,7 @@ import type { AgentDecision } from '../../src/agent/decisions.js';
 import type { ChatMessage } from '../../src/ollama/types.js';
 import type { AgentLogger } from '../../src/agent/logger.js';
 import type { EffectiveSurface } from './agentHarness.js';
+import { readAgentTemperature } from '../../src/config/settings.js';
 
 // ---------------------------------------------------------------------------
 // The shared middle of both eval harnesses.
@@ -148,7 +149,7 @@ export function createTurnLoopSession(input: TurnLoopInput): TurnLoopSession {
   // Computed from the values actually used, never from the ones intended. An arm
   // was once described as "no RAG" while project_knowledge_search sat in its
   // catalog the whole time, because nothing recorded the catalog.
-  const cfg = options.config as { agentTemperature?: number } | undefined;
+  const cfg = options.config as { agentTemperature?: number | null } | undefined;
   // Resolving the catalog reads config the caller may not have populated (custom
   // tools, MCP). Surface capture is telemetry: it records what it can and never
   // takes down the run it is describing.
@@ -167,7 +168,9 @@ export function createTurnLoopSession(input: TurnLoopInput): TurnLoopSession {
     toolCatalogHash: surfaceHash(JSON.stringify(effectiveTools)),
     ragOrientationChars: input.ragOrientationChars,
     seed: seedEnv ? Number(seedEnv) : null,
-    temperature: cfg?.agentTemperature ?? NaN,
+    // What the backend sends: SIDECAR_AGENT_TEMPERATURE wins; null = none sent
+    // (the model's Modelfile value applies on Ollama).
+    temperature: readAgentTemperature(cfg?.agentTemperature ?? null),
     numCtx: process.env.SIDECAR_OLLAMA_NUM_CTX ? Number(process.env.SIDECAR_OLLAMA_NUM_CTX) : null,
     model: client.getModel(),
     baseUrl: input.baseUrl,

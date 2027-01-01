@@ -4,6 +4,14 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- **Ollama models use their own temperature** ([#688](https://github.com/nedonatelli/sidecar/issues/688)).
+  `sidecar.agentTemperature` now defaults to empty, which means the model's own value: SideCar sends
+  no temperature to Ollama, so the model's Modelfile setting applies (1.0 for qwen3.x and gemma4).
+  It used to force 0.2, which made reasoning models repeat themselves in long thinking turns. Set a
+  number to override it, as before. Anthropic, Bedrock and OpenAI-compatible backends still use 0.2.
+
 ### Added
 
 - **The agent can look at images** ([#669](https://github.com/nedonatelli/sidecar/issues/669)).

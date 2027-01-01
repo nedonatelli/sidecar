@@ -3,6 +3,8 @@ import { logger } from '../system/logger.js';
 import {
   estimateCost,
   clampMin,
+  readAgentTemperature,
+  HOSTED_DEFAULT_TEMPERATURE,
   _resetUnknownModelWarnings,
   _resetRuntimeModelCosts,
   registerModelCost,
@@ -166,6 +168,37 @@ describe('runtime model cost overlay', () => {
     } finally {
       warn.mockRestore();
     }
+  });
+});
+
+describe('readAgentTemperature', () => {
+  it("is null (the model's own value) when the setting is unset or null and no env is set", () => {
+    expect(readAgentTemperature(undefined, undefined)).toBeNull();
+    expect(readAgentTemperature(null, undefined)).toBeNull();
+    expect(readAgentTemperature(null, '')).toBeNull();
+  });
+
+  it('passes a numeric setting through, floored at 0', () => {
+    expect(readAgentTemperature(0.2, undefined)).toBe(0.2);
+    expect(readAgentTemperature(0, undefined)).toBe(0);
+    expect(readAgentTemperature(-1, undefined)).toBe(0);
+  });
+
+  it('treats a non-number setting as null', () => {
+    expect(readAgentTemperature(Number.NaN, undefined)).toBeNull();
+    expect(readAgentTemperature('0.2' as unknown as number, undefined)).toBeNull();
+  });
+
+  it('lets SIDECAR_AGENT_TEMPERATURE override the setting: a number, or "model" for none', () => {
+    expect(readAgentTemperature(null, '0.2')).toBe(0.2);
+    expect(readAgentTemperature(0.7, '1')).toBe(1);
+    expect(readAgentTemperature(0.2, 'model')).toBeNull();
+    expect(readAgentTemperature(0.2, ' MODEL ')).toBeNull();
+    expect(readAgentTemperature(0.2, 'warm')).toBeNull();
+  });
+
+  it('keeps the hosted fallback at the value every backend used before', () => {
+    expect(HOSTED_DEFAULT_TEMPERATURE).toBe(0.2);
   });
 });
 

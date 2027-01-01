@@ -25,14 +25,14 @@ The loop continues until the task is complete, the model returns a final respons
 
 Control how much autonomy SideCar has via the agent mode dropdown in the chat header, or the `sidecar.agentMode` setting:
 
-| Mode                   | Reads                    | Writes                                             | Destructive |
-| ---------------------- | ------------------------ | -------------------------------------------------- | ----------- |
-| **Cautious** (default) | Auto-approve             | Confirm                                            | Confirm     |
-| **Autonomous**         | Auto-approve             | Auto-approve                                       | See below   |
-| **Manual**             | Confirm                  | Confirm                                            | Confirm     |
-| **Review**             | Auto-approve             | Buffered — see below                               | Confirm     |
-| **Plan**               | None — only `ask_user`   | Blocked until you approve a plan                   | Blocked     |
-| **Audit**              | Auto-approve             | Buffered in-memory (autonomous), reviewed on flush | Buffered    |
+| Mode                   | Reads                  | Writes                                             | Destructive |
+| ---------------------- | ---------------------- | -------------------------------------------------- | ----------- |
+| **Cautious** (default) | Auto-approve           | Confirm                                            | Confirm     |
+| **Autonomous**         | Auto-approve           | Auto-approve                                       | See below   |
+| **Manual**             | Confirm                | Confirm                                            | Confirm     |
+| **Review**             | Auto-approve           | Buffered — see below                               | Confirm     |
+| **Plan**               | None — only `ask_user` | Blocked until you approve a plan                   | Blocked     |
+| **Audit**              | Auto-approve           | Buffered in-memory (autonomous), reviewed on flush | Buffered    |
 
 All six are valid values for `sidecar.agentMode`. **Plan** has the model write a plan before any tool runs; during planning only `ask_user` is available (see [Plan mode](#plan-mode) below); **Audit** is a lighter-weight alternative to Review that buffers file writes in memory and runs autonomously until you flush/review.
 
@@ -127,7 +127,7 @@ If placeholders are detected, SideCar reprompts the model to replace them with c
 | ---------------------------- | -------- | ---------------------------------------------------------------------------- |
 | `sidecar.agentMaxIterations` | `50`     | Max loop iterations before auto-stop (150 for strong-tier models when unset) |
 | `sidecar.agentMaxTokens`     | `200000` | Max total tokens before auto-stop                                            |
-| `sidecar.agentTemperature`   | `0.2`    | Temperature for tool-calling requests (lower = more deterministic)           |
+| `sidecar.agentTemperature`   | `null`   | Temperature; `null` = the model's own value (hosted backends: 0.2)           |
 | `sidecar.requestTimeout`     | `120`    | Timeout per LLM request in seconds (0 to disable)                            |
 
 Additional safety mechanisms:

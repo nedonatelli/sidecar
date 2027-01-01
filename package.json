@@ -345,8 +345,11 @@
             "markdownDescription": "How much autonomy the agent has. Built-in modes:\n\n- `cautious` — asks before destructive tools (default)\n- `autonomous` — runs every allowed tool without asking\n- `manual` — asks before every tool\n- `plan` — generates a plan for your approval, then executes\n- `review` — queues file edits for review; nothing hits disk\n- `audit` *(v0.60)* — agent runs without per-call prompts, but every `write_file` / `edit_file` / `delete_file` is diverted to an in-memory buffer instead of touching disk. The user reviews the buffered changes at the end and either accepts (atomic flush) or rejects (discard). Shell commands still run normally — scope is the agent's explicit file-authoring surface, not every side effect.\n\nCustom modes defined in `#sidecar.customModes#` are also valid here."
           },
           "sidecar.agentTemperature": {
-            "type": "number",
-            "default": 0.2,
+            "type": [
+              "number",
+              "null"
+            ],
+            "default": null,
             "minimum": 0,
             "maximum": 2,
             "order": 21,
@@ -354,7 +357,7 @@
               "sidecar",
               "agent"
             ],
-            "markdownDescription": "Temperature for LLM requests.\n\n- `0.1-0.3` — deterministic tool selection (recommended for agent loops)\n- `0.7-1.0` — creative, more exploration\n\nApplied to every request on Ollama; on Anthropic/Bedrock applied where the model supports it; on OpenAI-compatible backends applied only to tool-bearing requests (plain requests use the provider default)."
+            "markdownDescription": "Temperature for LLM requests. `null` (the default) means the model's own value.\n\n- On **Ollama**, `null` sends no temperature, so the model's Modelfile value applies (1.0 for qwen3.x and gemma4). Reasoning models are tuned for their own value; a low temperature makes their thinking repeat itself.\n- On Anthropic/Bedrock and OpenAI-compatible backends, `null` keeps the previous `0.2`, applied where the model supports it (OpenAI-compatible: tool-bearing requests only).\n\nSet a number (0-2) to override every backend. The `SIDECAR_AGENT_TEMPERATURE` environment variable (a number, or `model`) overrides this setting for headless runs."
           },
           "sidecar.agentSeed": {
             "type": [

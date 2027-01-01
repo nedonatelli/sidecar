@@ -714,7 +714,8 @@ describe('OpenAIBackend', () => {
 
     it('includes temperature for gpt-4o (standard model)', async () => {
       const body = await captureRequestBody('gpt-4o');
-      expect(body).toHaveProperty('temperature');
+      // Unset agentTemperature falls back to the hosted default, 0.2.
+      expect(body).toHaveProperty('temperature', 0.2);
     });
 
     it('includes temperature for gpt-4o-mini', async () => {

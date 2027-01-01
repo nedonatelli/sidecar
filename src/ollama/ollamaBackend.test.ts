@@ -1334,6 +1334,22 @@ describe('thinking mode', () => {
   // list that has been removed, so they follow the setting like any other model.
   const MODELS = ['qwen3.5:latest', 'gemma4:e4b', 'qwen3:8b', 'glm-4.7-flash:latest'];
 
+  it('sends no temperature when agentTemperature is null, so the Modelfile value applies', async () => {
+    const body = await capturedBody('qwen3.8:27b', { agentTemperature: null });
+    const options = body.options as Record<string, unknown>;
+    expect('temperature' in options).toBe(false);
+    // The penalty override is a separate, measured fix and stays.
+    expect(options.presence_penalty).toBe(0);
+    expect(options.frequency_penalty).toBe(0);
+  });
+
+  it('sends an explicit agentTemperature, including 0', async () => {
+    for (const t of [0.2, 0]) {
+      const body = await capturedBody('qwen3.8:27b', { agentTemperature: t });
+      expect((body.options as Record<string, unknown>).temperature).toBe(t);
+    }
+  });
+
   it('leaves thinking ON by default: no think field at all, for any model', async () => {
     for (const model of MODELS) {
       const body = await capturedBody(model, { ollamaDisableThinking: false });
