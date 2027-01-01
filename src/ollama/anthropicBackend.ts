@@ -8,7 +8,7 @@ import type {
   AnthropicStreamEvent,
   StreamEvent,
 } from './types.js';
-import { getConfig } from '../config/settings.js';
+import { getConfig, HOSTED_DEFAULT_TEMPERATURE } from '../config/settings.js';
 import { abortableRead } from './streamUtils.js';
 import { RateLimitStore } from './rateLimitState.js';
 import { parseAnthropicRateLimitHeaders } from './rateLimitHeaders.js';
@@ -263,7 +263,7 @@ export class AnthropicBackend implements ApiBackend {
       max_tokens: maxOutputTokens,
       messages: prepareMessagesForCache(repairDanglingToolUses(toAnthropicWire(pruned.messages))),
       stream: true,
-      ...(supportsTemperature(model) ? { temperature: cfg.agentTemperature } : {}),
+      ...(supportsTemperature(model) ? { temperature: cfg.agentTemperature ?? HOSTED_DEFAULT_TEMPERATURE } : {}),
     };
 
     if (pruned.systemPrompt) {

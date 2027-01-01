@@ -450,7 +450,7 @@ const BACKEND_READS_GLOBALLY: Readonly<Record<string, string>> = {
   agentSeed: 'set SIDECAR_AGENT_SEED',
   ollamaNumCtx: 'set SIDECAR_OLLAMA_NUM_CTX',
   ollamaDisableThinking: 'set SIDECAR_DISABLE_THINKING=true',
-  agentTemperature: 'there is no per-run override',
+  agentTemperature: 'set SIDECAR_AGENT_TEMPERATURE (a number, or model)',
   maxOutputTokens: 'there is no per-run override',
 };
 
@@ -568,7 +568,7 @@ export interface EffectiveSurface {
   toolCatalogHash: string;
   ragOrientationChars: number;
   seed: number | null;
-  temperature: number;
+  temperature: number | null;
   numCtx: number | null;
   /**
    * The model, endpoint and backend the run's client was built with (#497).

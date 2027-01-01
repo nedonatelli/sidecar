@@ -687,8 +687,11 @@ export class OllamaBackend implements ApiBackend {
               supportsTools(hostModelKey(this.baseUrl, model), model) ? tools : undefined,
             ),
           );
+    // Temperature: null (the default) sends none, so the model's Modelfile value
+    // applies -- 1.0 for qwen3.x and gemma4. Forcing 0.2 on those reasoning
+    // models made their thinking loop on repeated lines.
     const options: Record<string, unknown> = {
-      temperature: agentTemperature,
+      ...(agentTemperature !== null ? { temperature: agentTemperature } : {}),
       num_ctx: numCtx,
       num_predict: numPredict,
       presence_penalty: 0,

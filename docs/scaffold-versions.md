@@ -40,6 +40,22 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 8.4.0 — The model's own temperature on Ollama (2027-01)
+
+MINOR: every Ollama request changes. The prompt and the catalog are unchanged.
+
+- **What changed:** `sidecar.agentTemperature` defaults to `null`, meaning the
+  model's own value. On Ollama, SideCar then sends no temperature, so the
+  Modelfile value applies: 1.0 for qwen3.x and gemma4, where SideCar used to
+  force 0.2. A number still overrides it. `SIDECAR_AGENT_TEMPERATURE` (a number,
+  or `model`) overrides the setting for headless runs.
+- **Unchanged:** Anthropic, Bedrock and OpenAI-compatible backends still send
+  0.2 when the setting is `null`. The `presence_penalty: 0` /
+  `frequency_penalty: 0` override stays.
+- **Why:** at 0.2, qwen3.8's long thinking turns ended in repeated lines, and the
+  turn after re-sent its previous call until the loop stopped (canary-684,
+  [#688](https://github.com/nedonatelli/sidecar/issues/688)).
+
 ### 8.3.2 — The workspace root's absolute path (2026-12)
 
 PATCH: the #503 path rewrite is extended. The prompt and the catalog are unchanged.

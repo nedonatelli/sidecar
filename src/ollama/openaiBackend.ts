@@ -4,7 +4,7 @@ import { logger } from '../system/logger.js';
 import type { ChatMessage, ContentBlock, ToolDefinition, StreamEvent } from './types.js';
 import { toFunctionTools } from './streamUtils.js';
 import { streamOpenAiSse } from './openAiSseStream.js';
-import { getConfig } from '../config/settings.js';
+import { getConfig, HOSTED_DEFAULT_TEMPERATURE } from '../config/settings.js';
 import { openAiApiRoot, contextLengthFromModelsList } from '../config/settings/backends.js';
 import { RateLimitStore } from './rateLimitState.js';
 import { parseOpenAIRateLimitHeaders } from './rateLimitHeaders.js';
@@ -423,7 +423,9 @@ export class OpenAIBackend implements ApiBackend {
       // can emit a StreamUsageEvent and feed spendTracker with real
       // numbers instead of heuristic estimates.
       stream_options: { include_usage: true },
-      ...(tools && tools.length > 0 && supportsTemperature(model) ? { temperature: cfg.agentTemperature } : {}),
+      ...(tools && tools.length > 0 && supportsTemperature(model)
+        ? { temperature: cfg.agentTemperature ?? HOSTED_DEFAULT_TEMPERATURE }
+        : {}),
       ...this.extraBodyFields(),
     };
     // Without `none`, gpt-6-sol/luna reject the tools (see

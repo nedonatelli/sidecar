@@ -96,7 +96,10 @@ export interface SideCarConfig {
   webSearchConnectivityCheckUrl: string;
   includeActiveFile: boolean;
   agentMode: string;
-  agentTemperature: number;
+  /** Sampling temperature. null = the model's own value: Ollama sends none (the
+   *  Modelfile applies); hosted backends fall back to HOSTED_DEFAULT_TEMPERATURE.
+   *  Env `SIDECAR_AGENT_TEMPERATURE` (a number, or `model`) overrides. */
+  agentTemperature: number | null;
   /** Fixed RNG seed for generation, for reproducible runs (benchmarks/ablation).
    *  null = unseeded (production default). Env `SIDECAR_AGENT_SEED` overrides. */
   agentSeed: number | null;
@@ -519,6 +522,26 @@ export async function updateSettingWhereSet(key: string, value: unknown): Promis
 }
 
 /** Clamp a number to a minimum value, falling back to the default if invalid. */
+/** Temperature the hosted backends send when `agentTemperature` is null: the
+ *  value every backend used before null meant "the model's own". */
+export const HOSTED_DEFAULT_TEMPERATURE = 0.2;
+
+/**
+ * Resolve `sidecar.agentTemperature`, with `SIDECAR_AGENT_TEMPERATURE` taking
+ * precedence (benchmarks run without VS Code settings). `model`, an empty
+ * setting or a non-number means null: send no temperature to Ollama, so the
+ * model's Modelfile value applies. A number is floored at 0.
+ */
+export function readAgentTemperature(
+  setting: number | null | undefined,
+  env = process.env.SIDECAR_AGENT_TEMPERATURE,
+): number | null {
+  const raw: unknown =
+    env !== undefined && env !== '' ? (env.trim().toLowerCase() === 'model' ? null : Number(env)) : setting;
+  if (raw === null || raw === undefined || typeof raw !== 'number' || !Number.isFinite(raw)) return null;
+  return Math.max(0, raw);
+}
+
 export function clampMin(value: number | undefined, min: number, fallback: number): number {
   if (value === undefined || typeof value !== 'number' || isNaN(value)) return fallback;
   return Math.max(min, value);
@@ -585,7 +608,7 @@ function readConfig(): SideCarConfig {
     apiKey: getCachedApiKey() ?? cfg.get<string>('apiKey', 'ollama'),
     includeActiveFile: cfg.get<boolean>('includeActiveFile', true),
     agentMode: cfg.get<string>('agentMode', 'cautious'),
-    agentTemperature: clampMin(cfg.get<number>('agentTemperature'), 0, 0.2),
+    agentTemperature: readAgentTemperature(cfg.get<number | null>('agentTemperature', null)),
     agentSeed: cfg.get<number | null>('agentSeed', null),
     ollamaNumCtx: cfg.get<number | null>('ollama.numCtx', null),
     ollamaDisableThinking: cfg.get<boolean>('ollama.disableThinking', process.env.SIDECAR_DISABLE_THINKING === 'true'),

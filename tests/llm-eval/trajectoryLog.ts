@@ -82,7 +82,7 @@ export function createTrajectoryLogger(o: LoggerOptions): TrajectoryLogger {
     `tools (${s.toolNames.length}): ${s.toolNames.join(', ')}`,
     `tool_catalog: ${s.toolCatalogHash}`,
     `rag_orientation: ${s.ragOrientationChars} chars${s.ragOrientationChars === 0 ? ' (did not fire)' : ''}`,
-    `temperature: ${s.temperature} | num_ctx: ${s.numCtx ?? 'default'}`,
+    `temperature: ${s.temperature ?? 'model default'} | num_ctx: ${s.numCtx ?? 'default'}`,
     `config_overrides: ${JSON.stringify(o.configOverrides)}`,
     '='.repeat(72),
   ].join('\n');

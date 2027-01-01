@@ -1,7 +1,7 @@
 import type { ApiBackend, ResponseFormat } from './backend.js';
 import { logger } from '../system/logger.js';
 import type { ChatMessage, ToolDefinition, AnthropicResponse, AnthropicStreamEvent, StreamEvent } from './types.js';
-import { getConfig } from '../config/settings.js';
+import { getConfig, HOSTED_DEFAULT_TEMPERATURE } from '../config/settings.js';
 import { abortableRead } from './streamUtils.js';
 import { RateLimitStore } from './rateLimitState.js';
 import { sidecarFetch } from './sidecarFetch.js';
@@ -196,7 +196,7 @@ export class BedrockBackend implements ApiBackend {
       anthropic_version: 'bedrock-2023-05-31',
       max_tokens: maxOutputTokens,
       messages: repairDanglingToolUses(toAnthropicWire(pruned.messages)),
-      ...(supportsTemperature(model) ? { temperature: cfg.agentTemperature } : {}),
+      ...(supportsTemperature(model) ? { temperature: cfg.agentTemperature ?? HOSTED_DEFAULT_TEMPERATURE } : {}),
     };
     if (pruned.systemPrompt) body.system = pruned.systemPrompt;
     const cleanTools = this.cleanTools(tools);
