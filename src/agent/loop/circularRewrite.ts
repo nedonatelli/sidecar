@@ -111,7 +111,21 @@ function editChanged(tu: ToolUseContentBlock, state: LoopState): string[] {
 export function recordSuccessfulEdits(pendingToolUses: ToolUseContentBlock[], state: LoopState): void {
   for (const tu of pendingToolUses) {
     if (fileToolName(tu.name) !== 'edit_file') continue;
-    for (const p of editChanged(tu, state)) state.filesEditedViaEditTool.add(p);
+    const input = tu.input as Record<string, unknown>;
+    const edit =
+      typeof input.search === 'string' && typeof input.replace === 'string'
+        ? { search: input.search, replace: input.replace }
+        : undefined;
+    for (const p of editChanged(tu, state)) {
+      state.filesEditedViaEditTool.add(p);
+      // What the edit changed, so a later full rewrite is refused only when it
+      // undoes it (#692).
+      if (edit) {
+        const list = state.editsByFile.get(p);
+        if (list) list.push(edit);
+        else state.editsByFile.set(p, [edit]);
+      }
+    }
   }
 }
 
@@ -363,6 +377,7 @@ export function clearTrackingForDeletedFiles(pendingToolUses: ToolUseContentBloc
 
 function clearTrackingFor(p: string, state: LoopState): void {
   purgeByBasename(state.filesEditedViaEditTool, p);
+  purgeByBasename(state.editsByFile, p);
   purgeByBasename(state.writeHistoryByFile, p);
   purgeByBasename(state.writesSinceVerifyByFile, p);
   purgeByBasename(state.circularRewriteBlocksByFile, p);
@@ -408,6 +423,7 @@ export function maybeReleaseEnforceLock(
     state.enforceEditBlocksByFile.set(filePath, count);
     if (count >= MAX_ENFORCE_EDIT_BLOCKS && setHasByBasename(state.filesEditedViaEditTool, filePath)) {
       purgeByBasename(state.filesEditedViaEditTool, filePath); // release the lock
+      purgeByBasename(state.editsByFile, filePath);
       state.logger?.warn(
         `Releasing enforce-edit lock on ${filePath} after ${count} blocked rewrites — the model won't switch ` +
           `to edit_file; allowing a rewrite to avoid trapping it into a bail`,

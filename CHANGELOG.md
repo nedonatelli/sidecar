@@ -23,6 +23,12 @@ All notable changes to the SideCar extension will be documented in this file.
 
 ### Fixed
 
+- **The agent can rewrite a file it's been editing when the rewrite is a redesign**
+  ([#692](https://github.com/nedonatelli/sidecar/issues/692)). Once the agent had edited a file,
+  SideCar refused every full rewrite of it, which blocked a deliberate redesign of a script the agent
+  wrote itself. It now refuses only a rewrite that undoes one of the agent's edits, and says which
+  edit.
+
 - **`list_directory` lists the workspace root when given its absolute path**
   ([#679](https://github.com/nedonatelli/sidecar/issues/679)). It was refused with "absolute paths
   are not allowed". The file tools now say the path is the workspace root, a folder, instead of

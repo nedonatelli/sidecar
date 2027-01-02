@@ -388,6 +388,15 @@ describe('maybeReleaseEnforceLock', () => {
     expect(cb.texts.join('')).toContain('rewrite');
   });
 
+  it("clears the file's recorded edits when it releases the lock (#692)", () => {
+    const state = stubLoopState();
+    state.filesEditedViaEditTool.add('gui.py');
+    state.editsByFile.set('gui.py', [{ search: 'a', replace: 'b' }]);
+    const cb = stubCallbacks();
+    for (let i = 0; i < 3; i++) maybeReleaseEnforceLock([write('gui.py', `v${i}`)], [blocked()], state, cb);
+    expect(state.editsByFile.has('gui.py')).toBe(false);
+  });
+
   it('does NOT count an applied write toward the block budget', () => {
     const state = stubLoopState();
     state.filesEditedViaEditTool.add('gui.py');
@@ -432,6 +441,40 @@ describe('recordSuccessfulEdits', () => {
     const state = stubLoopState();
     recordSuccessfulEdits([outcome(state, tool('edit_file', { path: 'gui.py' }), 'mutated')], state);
     expect(state.filesEditedViaEditTool.has('gui.py')).toBe(true);
+  });
+
+  // #692: the guard refuses a rewrite only when it undoes a recorded edit.
+  it("records each changing edit's search and replace text, in order", () => {
+    const state = stubLoopState();
+    const e1 = {
+      type: 'tool_use' as const,
+      id: 'e1',
+      name: 'edit_file',
+      input: { path: 'solve.py', search: 'a = 1', replace: 'a = 2' },
+    };
+    const e2 = {
+      type: 'tool_use' as const,
+      id: 'e2',
+      name: 'edit_file',
+      input: { path: 'solve.py', search: 'b = 1', replace: 'b = 3' },
+    };
+    recordSuccessfulEdits([outcome(state, e1, 'mutated'), outcome(state, e2, 'mutated')], state);
+    expect(state.editsByFile.get('solve.py')).toEqual([
+      { search: 'a = 1', replace: 'a = 2' },
+      { search: 'b = 1', replace: 'b = 3' },
+    ]);
+  });
+
+  it('records no edit text for an edit that changed nothing', () => {
+    const state = stubLoopState();
+    const e = {
+      type: 'tool_use' as const,
+      id: 'e1',
+      name: 'edit_file',
+      input: { path: 'solve.py', search: 'a', replace: 'b' },
+    };
+    recordSuccessfulEdits([outcome(state, e, 'noop')], state);
+    expect(state.editsByFile.size).toBe(0);
   });
 
   it.each(['failed', 'noop'] as const)('does NOT record an edit whose outcome is %s', (kind) => {
@@ -479,6 +522,13 @@ describe('recordSuccessfulEdits', () => {
     clearTrackingForDeletedFiles([outcome(state, tool('delete_file', { path: 'test_gui.py' }), 'mutated')], state);
     expect(state.enforceEditBlocksByFile.has('test_gui.py')).toBe(false);
     expect(state.escalatedRewriteByFile.has('test_gui.py')).toBe(false);
+  });
+
+  it("also purges the file's recorded edits (#692)", () => {
+    const state = stubLoopState();
+    state.editsByFile.set('test_gui.py', [{ search: 'a', replace: 'b' }]);
+    clearTrackingForDeletedFiles([outcome(state, tool('delete_file', { path: 'test_gui.py' }), 'mutated')], state);
+    expect(state.editsByFile.has('test_gui.py')).toBe(false);
   });
 
   it('does NOT cross-clear a same-basename file in a different dir', () => {

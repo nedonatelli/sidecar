@@ -80,6 +80,15 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **8.3.5** (2027-01) — the edit-over-rewrite guard refuses a full rewrite
+ *   of an edited file only when it undoes one of the file's edits: an edit's
+ *   old text is back and its new text is gone (#692). A rewrite that undoes
+ *   none is applied and becomes the file's new starting point; the lock and
+ *   the edit record are cleared. Without a record of the edits, every rewrite
+ *   is refused as before. Evidence: the guard fired 12 times in 9 of 128
+ *   recorded Terminal-Bench runs, 11 of them on a file the run had created; in
+ *   the #691 photonic run it refused the model's redesign of its own solve.py,
+ *   which undid no edit. PATCH: a guard narrowed to the case it exists for.
  * - **8.3.2** (2026-12) — the workspace root's own absolute path is read as
  *   the root (#679). list_directory on it lists `.`, with the note #503 adds
  *   for other rewritten paths; read_file / write_file / edit_file /
@@ -786,7 +795,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '8.3.2';
+export const SCAFFOLD_VERSION = '8.3.5';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */

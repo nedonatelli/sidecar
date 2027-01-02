@@ -40,6 +40,37 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 8.3.5 — A rewrite is refused only when it undoes an edit (2027-01)
+
+PATCH: the edit-over-rewrite guard is narrowed to the case it exists for. The
+prompt and the catalog are unchanged.
+
+- **What changed:** once a model had used `edit_file` on a file, every later
+  full `write_file` to it was refused, followed by a "STOP calling
+  write_file" nudge. SideCar now records each edit's `search` and `replace`
+  text, and refuses a rewrite only if it undoes one of those edits: the
+  edit's old text is back and its new text is gone (or, for an edit that
+  deleted text, the deleted text is back). The refusal names the edit. A
+  rewrite that undoes none is applied and becomes the file's new starting
+  point, and the file's lock and edit record are cleared. Without a record of
+  the edits, every rewrite is refused as before (#692).
+- **Why:** the guard was added for a write → edit → write loop that kept
+  putting back a syntax error. It couldn't tell that loop from a deliberate
+  redesign of a file the model wrote itself.
+- **Evidence:** the guard fired 12 times in 9 of 128 recorded Terminal-Bench
+  runs, 11 of them on a file the run created (solver and build scripts), and
+  in 10 the model had run the file since its last edit. In the #691 focused
+  `photonic-waveguide-routing` run (`qwen3.8:27b`), the model wrote
+  `solve.py`, ran it, edited it, then rewrote it with a new route plan; the
+  guard refused the rewrite and the redesign never ran. Checked against that
+  run's captured calls, the rewrite contains neither the edit's old text nor
+  its new text, so the new rule applies it.
+- **Harnesses:** every run in which a model rewrites a file it has edited.
+- **Evals:** model-free. Unit tests cover a redesign applied and the lock
+  cleared, a rewrite that keeps the edit, a rewrite that brings back replaced
+  or deleted text refused with the edit named, CRLF/LF comparison, no record
+  refusing as before, and a later guard's refusal leaving the lock in place.
+
 ### 8.3.2 — The workspace root's absolute path (2026-12)
 
 PATCH: the #503 path rewrite is extended. The prompt and the catalog are unchanged.
