@@ -886,7 +886,7 @@ describe('runAgentLoop', () => {
     });
   };
 
-  it('re-prompts a thinking-only turn to act and keeps the thinking out of the history', async () => {
+  it('re-prompts a thinking-only turn to act, keeping its thinking in history as reasoning, not as a reply', async () => {
     offerReadFile();
     let turn = 0;
     const seen: ChatMessage[][] = [];
@@ -921,7 +921,13 @@ describe('runAgentLoop', () => {
     expect(cb.texts.join('')).toContain('reasoned but took no action');
     const second = JSON.stringify(seen[1]);
     expect(second).toContain('[No action taken]');
-    expect(second).not.toContain('Let me think about which line to change');
+    // #685: the reasoning comes back as the turn's reasoning, so the next turn
+    // can build on it -- never as a text reply.
+    const assistantTurns = seen[1].filter((m) => m.role === 'assistant');
+    expect(assistantTurns).toEqual([
+      { role: 'assistant', content: [{ type: 'thinking', thinking: WORK_IN_PROGRESS.trim() }] },
+    ]);
+    expect(seen[1].at(-1)?.role).toBe('user');
     vi.restoreAllMocks();
   });
 

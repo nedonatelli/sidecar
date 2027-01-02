@@ -847,6 +847,29 @@ describe('toAnthropicWire', () => {
       input: { path: 'a.ts' },
     });
   });
+
+  // #685: SideCar keeps reasoning in history without its signature, which the
+  // API needs to take reasoning back, so none of it is sent.
+  it('leaves out the reasoning kept in history, and a turn that held nothing else', () => {
+    const out = toAnthropicWire([
+      { role: 'user', content: 'fix it' },
+      {
+        role: 'assistant',
+        content: [
+          { type: 'thinking', thinking: 'Read p.ts first.' },
+          { type: 'tool_use', id: 'c1', name: 'read_file', input: { path: 'p.ts' } },
+        ],
+      },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'c1', content: 'code' }] },
+      { role: 'assistant', content: [{ type: 'thinking', thinking: 'Only reasoning.' }] },
+      { role: 'assistant', content: [] },
+      { role: 'user', content: '[No action taken] act now' },
+    ]);
+    expect(JSON.stringify(out)).not.toContain('Read p.ts first.');
+    expect(JSON.stringify(out)).not.toContain('Only reasoning.');
+    expect(out.map((m) => m.role)).toEqual(['user', 'assistant', 'user', 'user']);
+    expect(out[1].content).toEqual([{ type: 'tool_use', id: 'c1', name: 'read_file', input: { path: 'p.ts' } }]);
+  });
 });
 
 describe('output cap and Bedrock ids (#363)', () => {

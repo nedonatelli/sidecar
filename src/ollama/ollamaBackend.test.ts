@@ -1565,3 +1565,77 @@ describe('Ollama probe caches (#421)', () => {
     }
   });
 });
+
+// #685: a turn's reasoning kept in history goes back as the assistant
+// message's `thinking` (qwen3.8 renders it on every earlier turn).
+describe('history reasoning goes back to Ollama as `thinking`', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  async function sentMessages(history: ChatMessage[]): Promise<Array<Record<string, unknown>>> {
+    const settings = await import('../config/settings.js');
+    vi.spyOn(settings, 'getConfig').mockReturnValue({
+      agentTemperature: 0,
+      agentSeed: null,
+      ollamaNumCtx: 0,
+      ollamaDisableThinking: false,
+      thinkingEffort: 'default',
+    } as never);
+    mockFetch.mockImplementation(async (url: string) =>
+      String(url).endsWith('/api/show')
+        ? { ok: true, json: async () => ({ thinking: { values: [false, true], default: true } }) }
+        : {
+            ok: true,
+            body: ndjsonBody([
+              { model: 'm', message: { role: 'assistant', content: 'x' }, done: true, done_reason: 'stop' },
+            ]),
+          },
+    );
+    const b = new OllamaBackend('http://localhost:11434');
+    for await (const _ of b.streamChat('qwen3.8:27b', '', history)) {
+      // drain
+    }
+    const chat = mockFetch.mock.calls.filter((c) => String(c[0]).endsWith('/api/chat')).at(-1)!;
+    return (JSON.parse(chat[1].body as string) as { messages: Array<Record<string, unknown>> }).messages;
+  }
+
+  it('sends the reasoning with the turn it came with, beside its text and tool call', async () => {
+    const messages = await sentMessages([
+      { role: 'user', content: 'fix it' },
+      {
+        role: 'assistant',
+        content: [
+          { type: 'thinking', thinking: 'The parser drops the last line.' },
+          { type: 'text', text: 'Reading the parser.' },
+          { type: 'tool_use', id: 't1', name: 'read_file', input: { path: 'p.ts' } },
+        ],
+      },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'code' }] },
+    ]);
+    const assistant = messages.find((m) => m.role === 'assistant')!;
+    expect(assistant.thinking).toBe('The parser drops the last line.');
+    expect(assistant.content).toBe('Reading the parser.');
+    expect(assistant.tool_calls).toHaveLength(1);
+  });
+
+  it('sends a reasoning-only turn with empty content', async () => {
+    const messages = await sentMessages([
+      { role: 'user', content: 'fix it' },
+      { role: 'assistant', content: [{ type: 'thinking', thinking: 'Plan: edit line 3.' }] },
+      { role: 'user', content: '[No action taken] act now' },
+    ]);
+    expect(messages.filter((m) => m.role === 'assistant')).toEqual([
+      { role: 'assistant', content: '', thinking: 'Plan: edit line 3.' },
+    ]);
+  });
+
+  it('sends no `thinking` for a turn without reasoning, and skips a turn left empty by pruning', async () => {
+    const messages = await sentMessages([
+      { role: 'user', content: 'fix it' },
+      { role: 'assistant', content: [] },
+      { role: 'user', content: 'again' },
+      { role: 'assistant', content: [{ type: 'text', text: 'Done.' }] },
+    ]);
+    const assistants = messages.filter((m) => m.role === 'assistant');
+    expect(assistants).toEqual([{ role: 'assistant', content: 'Done.' }]);
+  });
+});

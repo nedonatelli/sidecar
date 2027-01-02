@@ -80,6 +80,20 @@
  *   over-engineering 36.6→29.6KB mean patch, 6/50 reverts, do-no-harm clean;
  *   resolve non-regression vacuous at 7B/Verified, re-verify on a resolvable
  *   class — see Prove-or-Prune Ledger).
+ * - **9.0.0** (2027-01) — a turn's reasoning stays in history (#685). It was
+ *   thrown away when the turn ended, so a model whose chat format shows
+ *   earlier turns' reasoning (qwen3.8 on Ollama renders a <think> block on
+ *   every earlier assistant turn) saw an empty one on each. The reasoning is
+ *   now stored on the assistant message as a thinking block, the end of it
+ *   past 12K chars, on the latest 4 turns only; a held-back thinking-only
+ *   turn (#506) is stored the same way before the re-prompt. Ollama sends it
+ *   as the message's `thinking`; Anthropic, Bedrock, OpenAI-compatible and
+ *   Copilot requests leave it out. Kept reasoning counts toward the context
+ *   budget at its size. Evidence: in the #684 canary's freecad-spring-clip
+ *   run (qwen3.8:27b), the last request held 22 assistant turns and none
+ *   carried reasoning; single thinking-only turns of 30-83K chars were lost,
+ *   and the model went back to reasoning only 13 times. MAJOR: what the model
+ *   sees on every turn after the first changes.
  * - **8.3.2** (2026-12) — the workspace root's own absolute path is read as
  *   the root (#679). list_directory on it lists `.`, with the note #503 adds
  *   for other rewritten paths; read_file / write_file / edit_file /
@@ -786,7 +800,7 @@
  *   scaffolding, impact gate, numerical-contract gate).
  */
 
-export const SCAFFOLD_VERSION = '8.3.2';
+export const SCAFFOLD_VERSION = '9.0.0';
 
 /** Config-like shape `describeScaffold` reads — a partial SideCarConfig or an
  *  ablation arm's merged override. All optional; defaults mirror settings.ts. */

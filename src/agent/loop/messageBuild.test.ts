@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { stubLoopState } from './testHelpers.js';
 import { pushAssistantMessage, pushToolResultsMessage, accountToolTokens, capToolResults } from './messageBuild.js';
 import type { ToolUseContentBlock, ToolResultContentBlock } from '../../ollama/types.js';
+import { HISTORY_THINKING_TURNS } from './historyThinking.js';
 
 // ---------------------------------------------------------------------------
 // Tests for messageBuild.ts (loop helper hardening).
@@ -29,6 +30,44 @@ describe('pushAssistantMessage', () => {
     const state = stubLoopState();
     pushAssistantMessage(state, '', []);
     expect(state.messages).toHaveLength(0);
+  });
+
+  it('does not push anything for blank reasoning alone', () => {
+    const state = stubLoopState();
+    pushAssistantMessage(state, '', [], '  \n');
+    expect(state.messages).toHaveLength(0);
+    expect(state.totalChars).toBe(0);
+  });
+
+  // #685: the turn's reasoning stays in history.
+  it('stores the reasoning first, before the text and tool calls, and counts it', () => {
+    const state = stubLoopState();
+    const tu = toolUse('read_file', { path: 'a.ts' });
+    pushAssistantMessage(state, 'Reading it.', [tu], 'The bug is in a.ts.');
+    expect(state.messages[0].content).toEqual([
+      { type: 'thinking', thinking: 'The bug is in a.ts.' },
+      { type: 'text', text: 'Reading it.' },
+      tu,
+    ]);
+    expect(state.totalChars).toBe('The bug is in a.ts.'.length);
+  });
+
+  it('stores a reasoning-only turn (a held-back thinking-only turn)', () => {
+    const state = stubLoopState();
+    pushAssistantMessage(state, '', [], 'Long plan.');
+    expect(state.messages).toEqual([{ role: 'assistant', content: [{ type: 'thinking', thinking: 'Long plan.' }] }]);
+  });
+
+  it(`keeps reasoning on the latest ${HISTORY_THINKING_TURNS} turns only, and takes the pruned chars off`, () => {
+    const state = stubLoopState();
+    for (let i = 0; i < HISTORY_THINKING_TURNS + 1; i++) pushAssistantMessage(state, `t${i}`, [], `reason${i}`);
+    const withThinking = state.messages.filter(
+      (m) => typeof m.content !== 'string' && m.content.some((b) => b.type === 'thinking'),
+    );
+    expect(withThinking).toHaveLength(HISTORY_THINKING_TURNS);
+    expect(state.messages[0].content).toEqual([{ type: 'text', text: 't0' }]);
+    // Five 7-char reasonings counted, the pruned one taken back off.
+    expect(state.totalChars).toBe(HISTORY_THINKING_TURNS * 'reason0'.length);
   });
 
   it('pushes a text-only assistant message', () => {

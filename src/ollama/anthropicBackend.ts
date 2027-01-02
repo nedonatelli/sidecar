@@ -28,6 +28,7 @@ import { spendTracker } from './spendTracker.js';
 import { prunePrompt, formatPruneStats } from './promptPruner.js';
 import { estimateRequestTokens } from '../config/tokenEstimation.js';
 import { AGENT_MAX_OUTPUT_TOKENS } from '../config/constants.js';
+import { withoutHistoryThinking } from '../agent/loop/historyThinking.js';
 
 /** How long we'll wait on a rate-limit reset before telling the user to switch backends. */
 const MAX_RATE_LIMIT_WAIT_MS = 60_000;
@@ -145,9 +146,12 @@ export function prepareToolsForCache(tools: ToolDefinition[]): ToolDefinition[] 
  * Messages as the Messages API accepts them: tool_use blocks carry only their
  * API fields. SideCar keeps its own fields on them (`_malformedInputRaw`,
  * another provider's `extraContent`), and the API rejects unknown fields.
+ * The reasoning SideCar keeps in history (#685) is left out: the API takes
+ * reasoning back only with the signature it came with, which SideCar does not
+ * keep, and rejects an assistant message left empty without it.
  */
 export function toAnthropicWire(messages: ChatMessage[]): ChatMessage[] {
-  return messages.map((m) => {
+  return withoutHistoryThinking(messages).map((m) => {
     if (typeof m.content === 'string' || !m.content.some((b) => b.type === 'tool_use')) return m;
     return {
       ...m,

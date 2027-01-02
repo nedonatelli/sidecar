@@ -91,6 +91,13 @@ export interface TurnResult {
    * not on an answer the model wrote (#666).
    */
   promotedThinkingChars?: number;
+  /**
+   * The turn's reasoning, for the loop to keep in history with the turn
+   * (#685). Set for a turn that ended normally, including a held-back
+   * thinking-only one; not set when the reasoning was promoted to the reply,
+   * which already holds it.
+   */
+  thinking?: string;
 }
 
 /**
@@ -376,10 +383,11 @@ export async function streamOneTurn(
           callbacks.onText(event.text);
           break;
         case 'thinking':
-          // Not added to state.totalChars: no backend sends a turn's thinking
-          // back, so counting it made the next budget check see up to 40K
-          // tokens that were never in the prompt (#639). Thinking that becomes
-          // the reply is counted below, when it is promoted.
+          // Not added to state.totalChars as it streams: counting all of it
+          // made the next budget check see up to 40K tokens that were never
+          // in the prompt (#639). The capped part kept in history is counted
+          // when the turn is stored (pushAssistantMessage, #685); thinking
+          // that becomes the reply is counted below, when it is promoted.
           callbacks.onCharsConsumed?.(event.thinking.length);
           fullThinkingParts.push(event.thinking);
           callbacks.onThinking?.(event.thinking);
@@ -407,10 +415,11 @@ export async function streamOneTurn(
           // counts: without the cache, a cached 100K prompt anchored at a few
           // hundred tokens and compression never fired.
           //
-          // Output tokens are left out. They include the turn's thinking, which
-          // is never sent back: one 40K-token thinking turn put the anchor 40K
-          // above the next real prompt and stopped the run (#639). The part of
-          // the output that does go into history (text, tool calls) is in
+          // Output tokens are left out. They include all of the turn's
+          // thinking, of which only a capped part is sent back: one 40K-token
+          // thinking turn put the anchor 40K above the next real prompt and
+          // stopped the run (#639). The part of the output that does go into
+          // history (text, tool calls, the kept reasoning, #685) is in
           // totalChars, so the projection adds it as a delta from the
           // pre-request size below.
           state.lastActualInputTokens =
@@ -513,6 +522,11 @@ export async function streamOneTurn(
     }
   }
 
+  const thinking =
+    terminated === 'none' && promotedThinkingChars === undefined && fullThinkingParts.length > 0
+      ? fullThinkingParts.join('')
+      : undefined;
+
   return {
     fullText: fullTextParts.join(''),
     pendingToolUses,
@@ -520,6 +534,7 @@ export async function streamOneTurn(
     terminated,
     ...(heldBackThinkingChars !== undefined ? { heldBackThinkingChars } : {}),
     ...(promotedThinkingChars !== undefined ? { promotedThinkingChars } : {}),
+    ...(thinking !== undefined && thinking.trim() ? { thinking } : {}),
   };
 }
 

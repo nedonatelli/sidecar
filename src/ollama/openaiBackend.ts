@@ -284,6 +284,11 @@ export function toOpenAIMessages(input: ChatMessage[], systemPrompt: string): Op
         result.push({ role: 'user', content: text });
       }
     } else {
+      // A turn whose only block is the reasoning SideCar keeps in history, or
+      // whose reasoning has since been pruned (#685): the chat completions
+      // format has no field for it here, so the turn is left out.
+      if (blocks.every((b) => b.type === 'thinking')) continue;
+
       // Assistant messages may contain text + tool_use blocks
       const textParts: string[] = [];
       const toolCalls: OpenAIToolCall[] = [];

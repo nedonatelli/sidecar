@@ -450,6 +450,12 @@ interface OllamaMessage {
   tool_name?: string;
   /** On a tool message: the `id` of the call it answers. */
   tool_call_id?: string;
+  /**
+   * On an assistant message: the reasoning it came with (#685). A model whose
+   * chat format shows earlier turns' reasoning (qwen3.8 does, on every turn)
+   * otherwise sees an empty reasoning block on each of its earlier turns.
+   */
+  thinking?: string;
 }
 
 interface OllamaToolCall {
@@ -514,6 +520,9 @@ function toOllamaMessages(input: ChatMessage[], systemPrompt: string): OllamaMes
 
     // Content block array — need to decompose
     const blocks = msg.content as ContentBlock[];
+    // An assistant turn left with nothing: its only block was reasoning that
+    // has since been pruned from history (#685).
+    if (msg.role === 'assistant' && blocks.length === 0) continue;
 
     if (msg.role === 'user') {
       // User messages may contain tool_result blocks (from agent loop)
@@ -544,13 +553,16 @@ function toOllamaMessages(input: ChatMessage[], systemPrompt: string): OllamaMes
         result.push(userMsg);
       }
     } else {
-      // Assistant messages may contain text + tool_use blocks
+      // Assistant messages may contain thinking + text + tool_use blocks
       const textParts: string[] = [];
+      const thinkingParts: string[] = [];
       const toolCalls: OllamaToolCall[] = [];
 
       for (const block of blocks) {
         if (block.type === 'text') {
           textParts.push(block.text);
+        } else if (block.type === 'thinking') {
+          thinkingParts.push(block.thinking);
         } else if (block.type === 'tool_use') {
           toolCalls.push({
             id: block.id,
@@ -566,6 +578,10 @@ function toOllamaMessages(input: ChatMessage[], systemPrompt: string): OllamaMes
         role: 'assistant',
         content: textParts.join('\n'),
       };
+      const thinking = thinkingParts.join('\n').trim();
+      if (thinking) {
+        assistantMsg.thinking = thinking;
+      }
       if (toolCalls.length > 0) {
         assistantMsg.tool_calls = toolCalls;
       }
