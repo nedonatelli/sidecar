@@ -3,6 +3,7 @@ import { getContentLength } from '../../ollama/types.js';
 import { truncateForTool } from '../../ollama/promptPruner.js';
 import { neutralizeInjections, type InjectionCategory } from '../injectionGuard.js';
 import type { LoopState } from './state.js';
+import { historyThinkingBlock, pruneHistoryThinking } from './historyThinking.js';
 
 // ---------------------------------------------------------------------------
 // Message-history builders for runAgentLoop.
@@ -27,14 +28,28 @@ import type { LoopState } from './state.js';
 // ---------------------------------------------------------------------------
 
 /**
- * Append the assistant turn to message history. Combines a leading
- * text block (if present) with every emitted `tool_use` block.
- * No-op when both are absent — the caller has to handle the
- * empty-turn case separately, because that path also needs to run
- * the completion gate.
+ * Append the assistant turn to message history. Combines the turn's
+ * reasoning (if given), a text block (if present) and every emitted
+ * `tool_use` block. No-op when all are absent — the caller has to
+ * handle the empty-turn case separately, because that path also needs
+ * to run the completion gate.
+ *
+ * The reasoning is stored first, capped, and only the latest turns keep
+ * theirs (historyThinking.ts, #685). It was not counted while it
+ * streamed, so it is added to `state.totalChars` here, and what the
+ * pruning removes from older turns is taken back off.
  */
-export function pushAssistantMessage(state: LoopState, fullText: string, pendingToolUses: ToolUseContentBlock[]): void {
+export function pushAssistantMessage(
+  state: LoopState,
+  fullText: string,
+  pendingToolUses: ToolUseContentBlock[],
+  thinking?: string,
+): void {
   const assistantContent: ContentBlock[] = [];
+  const thinkingBlock = historyThinkingBlock(thinking);
+  if (thinkingBlock) {
+    assistantContent.push(thinkingBlock);
+  }
   if (fullText) {
     assistantContent.push({ type: 'text', text: fullText });
   }
@@ -46,6 +61,10 @@ export function pushAssistantMessage(state: LoopState, fullText: string, pending
       role: 'assistant',
       content: assistantContent,
     });
+  }
+  if (thinkingBlock) {
+    state.totalChars += thinkingBlock.thinking.length;
+    state.totalChars = Math.max(0, state.totalChars - pruneHistoryThinking(state.messages));
   }
 }
 

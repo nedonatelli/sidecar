@@ -21,6 +21,15 @@ All notable changes to the SideCar extension will be documented in this file.
   `default` leaves each model at its own default, as before. An Ollama model that can't turn
   thinking off now gets its lowest level when you choose off.
 
+### Changed
+
+- **Local thinking models keep their earlier reasoning**
+  ([#685](https://github.com/nedonatelli/sidecar/issues/685)). A model's reasoning used to be thrown
+  away at the end of each turn, so on the next turn it had no record of why it took its last step.
+  SideCar now keeps the reasoning from the latest few turns and sends it back to Ollama, which shows
+  it to models like qwen3.8 on each later turn. Very long reasoning is trimmed to its end. Cloud
+  providers don't receive it.
+
 ### Fixed
 
 - **`list_directory` lists the workspace root when given its absolute path**

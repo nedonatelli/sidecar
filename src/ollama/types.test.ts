@@ -42,6 +42,12 @@ describe('getContentLength', () => {
     expect(getContentLength(blocks)).toBe(5);
   });
 
+  // #685: reasoning kept in history is sent back, so it counts at its size.
+  it('counts a thinking block at its length', () => {
+    const blocks: ContentBlock[] = [{ type: 'thinking', thinking: 'x'.repeat(12_000) }];
+    expect(getContentLength(blocks)).toBe(12_000);
+  });
+
   it('includes tool_result content length', () => {
     const blocks: ContentBlock[] = [{ type: 'tool_result', tool_use_id: 'tc1', content: '12345' }];
     expect(getContentLength(blocks)).toBe(5);

@@ -40,6 +40,33 @@ notes the bumps it ships in `CHANGELOG.md`. Leaving it to release time let
 
 ## Registry
 
+### 9.0.0 — A turn's reasoning stays in history (2027-01)
+
+MAJOR: what the model sees on every turn after the first changes. Results
+from 8.x are not directly comparable.
+
+- **What changed:** a turn's reasoning was thrown away when the turn ended.
+  It is now stored on the turn's assistant message as a `thinking` block.
+  Past 12,000 characters, only the end of it is kept, and only the latest 4
+  assistant turns keep theirs. A held-back thinking-only turn (#506) is
+  stored the same way, before the re-prompt that asks the model to act. The
+  Ollama backend sends the reasoning as the message's `thinking` field.
+  Anthropic and Bedrock leave it out (they take reasoning back only with its
+  signature, which SideCar does not keep), and so do OpenAI-compatible
+  servers and Copilot. Kept reasoning counts toward the context budget at
+  its size, where a thinking block used to count as 100 characters (#685).
+- **Why:** on Ollama 0.40.25, the `qwen3.8` renderer puts a `<think>` block on
+  every earlier assistant turn, filled from that message's `thinking`. With
+  none sent, the model saw an empty block on every turn: no record of why it
+  made its last tool call.
+- **Evidence:** in the #684 canary run on `freecad-spring-clip`
+  (`qwen3.8:27b`, raw capture on), the last request held 22 assistant turns
+  and none carried reasoning. Single thinking-only turns of 30,620, 70,494
+  and 83,043 characters were dropped, and the model went back to reasoning
+  only 13 times in the run.
+- **Harnesses:** every Ollama run with a thinking model sees the change; an
+  A/B against 8.x is pending.
+
 ### 8.3.2 — The workspace root's absolute path (2026-12)
 
 PATCH: the #503 path rewrite is extended. The prompt and the catalog are unchanged.

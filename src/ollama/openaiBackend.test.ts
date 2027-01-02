@@ -753,6 +753,23 @@ describe('toOpenAIMessages: thinking is never sent back', () => {
     expect(JSON.stringify(out)).not.toContain('The user wants a sum.');
     expect(assistant).not.toHaveProperty('reasoning_content');
   });
+
+  // #685: a turn that held only the reasoning SideCar keeps, or nothing once
+  // that was pruned, has nothing to send here.
+  it('leaves out a turn whose only block is its reasoning, or that is empty', async () => {
+    const { toOpenAIMessages } = await import('./openaiBackend.js');
+    const out = toOpenAIMessages(
+      [
+        { role: 'user', content: 'fix it' },
+        { role: 'assistant', content: [{ type: 'thinking', thinking: 'Plan: edit line 3.' }] },
+        { role: 'assistant', content: [] },
+        { role: 'user', content: '[No action taken] act now' },
+      ] as never,
+      '',
+    );
+    expect(out.map((m) => m.role)).toEqual(['user', 'user']);
+    expect(JSON.stringify(out)).not.toContain('Plan: edit line 3.');
+  });
 });
 
 // Base URLs that already end in /v1 (the Groq, Fireworks and OpenRouter
@@ -1129,12 +1146,34 @@ describe('toOpenAIMessages: tool exchanges (#642)', () => {
     expect(out).toEqual([{ role: 'user', content: '[earlier tool result]\nx' }]);
   });
 
-  it('sends an empty string, not null, for a turn with neither text nor tool calls', async () => {
+  it('leaves out a turn whose only block is reasoning, as before the loop kept it (#685)', async () => {
     const { toOpenAIMessages } = await import('./openaiBackend.js');
     const out = toOpenAIMessages(
       [
         { role: 'user', content: 'hi' },
         { role: 'assistant', content: [{ type: 'thinking', thinking: 'hmm' }] },
+        { role: 'user', content: 'well?' },
+      ] as never,
+      '',
+    );
+    expect(out).toEqual([
+      { role: 'user', content: 'hi' },
+      { role: 'user', content: 'well?' },
+    ]);
+  });
+
+  it('sends an empty string, not null, for a reasoning turn whose text is empty', async () => {
+    const { toOpenAIMessages } = await import('./openaiBackend.js');
+    const out = toOpenAIMessages(
+      [
+        { role: 'user', content: 'hi' },
+        {
+          role: 'assistant',
+          content: [
+            { type: 'thinking', thinking: 'hmm' },
+            { type: 'text', text: '' },
+          ],
+        },
         { role: 'user', content: 'well?' },
       ] as never,
       '',

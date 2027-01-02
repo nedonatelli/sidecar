@@ -513,6 +513,51 @@ describe('streamOneTurn holds back work-in-progress thinking when tools are offe
     expect(result.fullText).toBe('Done.');
     expect(result.heldBackThinkingChars).toBeUndefined();
   });
+
+  // #685: the loop keeps a turn's reasoning in history, so the turn reports it.
+  it('reports a held-back turn its reasoning, for the loop to keep', async () => {
+    const thinking = LOOPING.repeat(20);
+    const result = await turn(thinking, withTools());
+    expect(result.thinking).toBe(thinking);
+  });
+
+  it('reports the reasoning of a turn that also wrote text', async () => {
+    const events: StreamEvent[] = [
+      { type: 'thinking', thinking: 'Check the file first. ' },
+      { type: 'thinking', thinking: 'Then answer.' },
+      { type: 'text', text: 'Done.' },
+      { type: 'stop', stopReason: 'end_turn' },
+    ];
+    const result = await streamOneTurn(
+      clientYielding(events),
+      withTools(),
+      new AbortController().signal,
+      makeCallbacks(),
+      0,
+    );
+    expect(result.thinking).toBe('Check the file first. Then answer.');
+  });
+
+  it('reports no reasoning when it was promoted to the reply, which already holds it', async () => {
+    const result = await turn('The file exports a greet function that returns a hello message.', withTools());
+    expect(result.promotedThinkingChars).toBeGreaterThan(0);
+    expect(result.thinking).toBeUndefined();
+  });
+
+  it('reports no reasoning for a turn without any', async () => {
+    const events: StreamEvent[] = [
+      { type: 'text', text: 'Done.' },
+      { type: 'stop', stopReason: 'end_turn' },
+    ];
+    const result = await streamOneTurn(
+      clientYielding(events),
+      withTools(),
+      new AbortController().signal,
+      makeCallbacks(),
+      0,
+    );
+    expect(result.thinking).toBeUndefined();
+  });
 });
 
 describe('shouldHoldBackThinking (#506)', () => {

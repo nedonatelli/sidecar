@@ -170,9 +170,12 @@ export function getContentLength(content: string | ContentBlock[]): number {
       // is an input-size proxy, not an exact token count.)
       return sum + Math.ceil((block.source.data.length * 3) / 4);
     }
-    // `thinking` and any future block types: small fixed weight so
-    // they count, without dominating. Thinking blocks produce
-    // structured metadata in the stream, not bulk text.
+    // A turn's reasoning is sent back to the model (#685), so it counts at
+    // its size: at a fixed 100 chars, 48K of kept reasoning would never
+    // trigger compression.
+    if (block.type === 'thinking') return sum + block.thinking.length;
+    // Any future block type: a small fixed weight, so it counts without
+    // dominating.
     return sum + 100;
   }, 0);
 }

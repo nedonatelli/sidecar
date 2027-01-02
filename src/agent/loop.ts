@@ -918,10 +918,11 @@ export async function runAgentLoop(
         }
 
         // Reasoning with no reply and no tool call (#506). The thinking was
-        // held back from the reply (streamTurn.ts shouldHoldBackThinking), so
-        // it never enters the history; tell the model nothing ran and ask it
-        // to act. Checked before the output-limit branch: that one asks the
-        // model to continue text it can no longer see. Bounded by
+        // held back from the reply (streamTurn.ts shouldHoldBackThinking): it
+        // enters the history as the turn's reasoning (#685), not as a reply;
+        // tell the model nothing ran and ask it to act. Checked before the
+        // output-limit branch: that one asks the model to continue text
+        // it has not written. Bounded by
         // MAX_THINKING_ONLY_REPROMPTS -- after that the thinking is promoted.
         if (!fullText.trim() && rawTurn.heldBackThinkingChars !== undefined) {
           state.thinkingOnlyReprompts += 1;
@@ -929,6 +930,9 @@ export async function runAgentLoop(
             `Thinking-only turn (${rawTurn.heldBackThinkingChars} chars, no reply, no tool call) — re-prompting to act`,
           );
           callbacks.onText('\n\n⚙️ The model reasoned but took no action — re-prompting...\n');
+          // Keep the reasoning it wrote, so the turn that answers the nudge
+          // builds on it instead of working it all out again (#685).
+          pushAssistantMessage(state, '', [], rawTurn.thinking);
           injectNudge(state, 'thinking-only', [
             {
               type: 'text' as const,
@@ -953,7 +957,7 @@ export async function runAgentLoop(
         // withheldToolCalls.ts.)
         if (resolved.stopReason === 'max_tokens' && state.truncatedTurnContinues < 2) {
           state.truncatedTurnContinues += 1;
-          if (fullText.trim()) pushAssistantMessage(state, fullText, []);
+          if (fullText.trim()) pushAssistantMessage(state, fullText, [], rawTurn.thinking);
           state.logger?.warn('Turn hit the output limit — asking the model to continue');
           callbacks.onText('\n\n⚙️ Response reached the output limit — asking the model to continue...\n');
           injectNudge(state, 'output-limit', [
@@ -997,7 +1001,7 @@ export async function runAgentLoop(
         // model answered the old question again before the new one. It also
         // lets reprompts below ("your last response was text only…") and
         // plan revision refer to text the model can actually see.
-        if (fullText.trim()) pushAssistantMessage(state, fullText, []);
+        if (fullText.trim()) pushAssistantMessage(state, fullText, [], rawTurn.thinking);
 
         // ask_user is the only tool available in plan mode. A text-only
         // response — on any iteration — means the model has finished
@@ -1158,7 +1162,7 @@ export async function runAgentLoop(
       }
 
       // Append the assistant message to history.
-      pushAssistantMessage(state, fullText, pendingToolUses);
+      pushAssistantMessage(state, fullText, pendingToolUses, rawTurn.thinking);
       if (fullText) callbacks.onAssistantText?.(fullText, state.iteration);
 
       // Re-check abort between streaming and tool dispatch. The outer
