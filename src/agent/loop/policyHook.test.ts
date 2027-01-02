@@ -58,6 +58,7 @@ function makeState(logger?: AgentLogger): LoopState {
     writesSinceVerifyByFile: new Map(),
     forceVerifyBeforeBailByFile: new Map(),
     filesEditedViaEditTool: new Set(),
+    editsByFile: new Map(),
     toolOutcomes: new Map(),
     toolUseIds: new Set(),
     editFailureSignatures: new Map(),

@@ -15,6 +15,7 @@ import {
   type ToolExecutorContext,
   type ToolExecutor,
   type RegisteredTool,
+  type RecordedEdit,
 } from './shared.js';
 import { compactSourceFile, outlineSourceFile } from './compression.js';
 import { getDefaultAuditBuffer } from '../audit/auditBuffer.js';
@@ -1026,6 +1027,39 @@ function pathInSetByBasename(filePath: string, set: Set<string>): boolean {
   return false;
 }
 
+/** The keys of `coll` that name `filePath` (the same suffix match as {@link pathInSetByBasename}). */
+function keysForPath(coll: { keys(): IterableIterator<string> }, filePath: string): string[] {
+  const f = filePath.toLowerCase();
+  return [...coll.keys()].filter((p) => {
+    const q = p.toLowerCase();
+    return q === f || q.endsWith('/' + f) || f.endsWith('/' + q);
+  });
+}
+
+/**
+ * The first recorded edit that `content` undoes: the edit's old text (`search`)
+ * is back and its new text (`replace`) is gone, or, for an edit that deleted
+ * text, the deleted text is back. That is the thrash the edit-over-rewrite
+ * guard exists for: a rewrite that brings back the bug an edit fixed (#692).
+ */
+export function undoneEdit(content: string, edits: readonly RecordedEdit[]): RecordedEdit | undefined {
+  const norm = (s: string) => s.replace(/\r\n/g, '\n');
+  const c = norm(content);
+  for (const e of edits) {
+    const search = norm(e.search);
+    const replace = norm(e.replace);
+    if (!search.trim()) continue;
+    if (c.includes(search) && (!replace.trim() || !c.includes(replace))) return e;
+  }
+  return undefined;
+}
+
+/** The first line of `text`, trimmed and cut to `max` characters, for a refusal message. */
+function firstLineOf(text: string, max = 80): string {
+  const line = (text.split(/\r?\n/).find((l) => l.trim()) ?? '').trim();
+  return line.length > max ? line.slice(0, max) + '…' : line;
+}
+
 // A definition at column 0: def/class/function, a top-level const/let/var, Go
 // func (with or without a receiver), Rust fn, Ruby def. Indented ones are
 // methods or locals, which a rewritten class body may legitimately rename.
@@ -1097,6 +1131,17 @@ export async function writeFile(input: Record<string, unknown>, context?: ToolEx
   // wrong there — v0.122 gemma4 fixed `max` via edit_file, printed the correct
   // final file, was told it "keeps re-introducing the bug", and spiralled into
   // re-fixing a file that was already right. Confirm the state instead.
+  // Set when a rewrite of an edited file passes the guard below: once it is
+  // written, it is the file's new starting point, so the lock and the edit
+  // record are cleared and only later edits count (#692).
+  let releaseEditLock = false;
+  const clearEditLock = () => {
+    if (!releaseEditLock) return;
+    const locked = context?.filesEditedViaEditTool;
+    if (locked) for (const k of keysForPath(locked, filePath)) locked.delete(k);
+    const record = context?.editsByFile;
+    if (record) for (const k of keysForPath(record, filePath)) record.delete(k);
+  };
   if (context?.filesEditedViaEditTool && pathInSetByBasename(filePath, context.filesEditedViaEditTool)) {
     const currentText = isAuditModeActive(context)
       ? (getDefaultAuditBuffer().read(filePath).content ?? (await readDiskViaWorkspace(context, filePath)))
@@ -1110,13 +1155,30 @@ export async function writeFile(input: Record<string, unknown>, context?: ToolEx
         `say so and finish; otherwise move on to the next step.`
       );
     }
-    throw new Error(
-      `write_file to \`${filePath}\` was NOT applied. You've been making targeted edits to this file, and a full ` +
-        `rewrite would clobber them — regenerating the whole file keeps re-introducing the bug you just fixed with ` +
-        `edit_file. Make this change with edit_file instead: put the exact current lines in \`search\` and the new ` +
-        `lines in \`replace\`. To replace a whole section, pass that entire block as \`search\` and the new block as ` +
-        `\`replace\`. Read the file first if you're unsure of the current text.`,
-    );
+    // Refuse only a rewrite that undoes one of the file's recorded edits
+    // (#692). A rewrite that undoes none is a deliberate redesign: in a
+    // Terminal-Bench run the model wrote solve.py, ran it, edited it, then
+    // rewrote it with a new route plan, and this guard refused the redesign,
+    // so it never ran. Without a record of the edits (a non-loop call), every
+    // rewrite is refused as before.
+    const editKeys = context.editsByFile ? keysForPath(context.editsByFile, filePath) : [];
+    const edits = editKeys.flatMap((k) => context.editsByFile?.get(k) ?? []);
+    const undone = edits.length > 0 ? undoneEdit(content, edits) : undefined;
+    if (edits.length === 0 || undone) {
+      const which = undone
+        ? ` This rewrite undoes your edit that changed \`${firstLineOf(undone.search)}\`` +
+          (undone.replace.trim() ? ` to \`${firstLineOf(undone.replace)}\`` : '') +
+          `: the old text is back and the new text is gone.`
+        : '';
+      throw new Error(
+        `write_file to \`${filePath}\` was NOT applied. You've been making targeted edits to this file, and a full ` +
+          `rewrite would clobber them — regenerating the whole file keeps re-introducing the bug you just fixed with ` +
+          `edit_file.${which} Make this change with edit_file instead: put the exact current lines in \`search\` and ` +
+          `the new lines in \`replace\`. To replace a whole section, pass that entire block as \`search\` and the new ` +
+          `block as \`replace\`. Read the file first if you're unsure of the current text.`,
+      );
+    }
+    releaseEditLock = true;
   }
 
   // A write the model never called: the loop built it from a code fence the
@@ -1205,6 +1267,7 @@ export async function writeFile(input: Record<string, unknown>, context?: ToolEx
     if (auditDropped.length > 0) throw new Error(droppedImportError(filePath, auditDropped, { tool: 'write_file' }));
     recordWrite();
     await getDefaultAuditBuffer().write(filePath, content, (p) => readDiskViaWorkspace(context, p));
+    clearEditLock();
     getAuditDecorationProvider()?.refresh();
     context?.recordOutcome?.(mutated(filePath, 'audit'));
     return `File written: ${filePath} (buffered for audit review)`;
@@ -1286,6 +1349,7 @@ export async function writeFile(input: Record<string, unknown>, context?: ToolEx
 
   // The file's own encoding and BOM (#165 ML-14): see fileEncoding.ts.
   await workspace.fs.writeFile(fileUri, encodeFile(content, encoding));
+  clearEditLock();
   context?.workspaceIndex?.invalidateFile(filePath);
 
   if (context?.onOutput) {

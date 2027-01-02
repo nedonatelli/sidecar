@@ -1191,6 +1191,72 @@ describe('writeFile enforce-edit-over-rewrite block', () => {
     expect(r).toContain('was NOT applied');
     expect(r).toContain('edit_file');
   });
+
+  // #692: with a record of the edits, only a rewrite that undoes one is refused.
+  // In a Terminal-Bench run the model wrote solve.py, ran it, edited it, then
+  // rewrote it with a new route plan; the guard refused the redesign.
+  describe('with a record of the edits (#692)', () => {
+    const locked = () => ({
+      filesEditedViaEditTool: new Set<string>(['app/solve.py']),
+      editsByFile: new Map([['app/solve.py', [{ search: 'ROUTE = [1, 2]', replace: 'ROUTE = [1, 3]' }]]]),
+    });
+
+    it('applies a rewrite that undoes no edit (a redesign), and clears the lock', async () => {
+      const ctx = locked();
+      const r = await mockedWrite({ path: 'app/solve.py', content: 'PLAN = "lanes"\nROUTE = [4, 5]\n' }, ctx);
+      expect(r).toBe('File written: app/solve.py');
+      expect(ctx.filesEditedViaEditTool.size).toBe(0);
+      expect(ctx.editsByFile.size).toBe(0);
+      // The rewrite is the file's new starting point: another rewrite goes through too.
+      expect(await mockedWrite({ path: 'app/solve.py', content: 'PLAN = "grid"\n' }, ctx)).toBe(
+        'File written: app/solve.py',
+      );
+    });
+
+    it('applies a rewrite that keeps the edit and changes other lines', async () => {
+      const ctx = locked();
+      const r = await mockedWrite({ path: 'solve.py', content: 'import json\nROUTE = [1, 3]\nprint(ROUTE)\n' }, ctx);
+      expect(r).toBe('File written: solve.py');
+    });
+
+    it('refuses a rewrite that brings back the text an edit replaced, and names the edit', async () => {
+      const ctx = locked();
+      const r = await mockedWrite({ path: 'app/solve.py', content: 'import json\nROUTE = [1, 2]\n' }, ctx);
+      expect(r).toContain('was NOT applied');
+      expect(r).toContain('undoes your edit that changed `ROUTE = [1, 2]` to `ROUTE = [1, 3]`');
+      expect(ctx.filesEditedViaEditTool.size).toBe(1); // still locked
+    });
+
+    it('refuses a rewrite that brings back text an edit deleted', async () => {
+      const ctx = {
+        filesEditedViaEditTool: new Set<string>(['solve.py']),
+        editsByFile: new Map([['solve.py', [{ search: 'debug = True\n', replace: '' }]]]),
+      };
+      const r = await mockedWrite({ path: 'solve.py', content: 'debug = True\nrun()\n' }, ctx);
+      expect(r).toContain('was NOT applied');
+      expect(r).toContain('undoes your edit that changed `debug = True`:');
+    });
+
+    it('compares across CRLF and LF line endings', async () => {
+      const ctx = {
+        filesEditedViaEditTool: new Set<string>(['solve.py']),
+        editsByFile: new Map([['solve.py', [{ search: 'a = 1\r\nb = 1', replace: 'a = 1\r\nb = 2' }]]]),
+      };
+      expect(await mockedWrite({ path: 'solve.py', content: 'a = 1\nb = 1\n' }, ctx)).toContain('was NOT applied');
+    });
+
+    it('refuses as before when the file has no recorded edits', async () => {
+      const ctx = { filesEditedViaEditTool: new Set<string>(['solve.py']), editsByFile: new Map() };
+      expect(await mockedWrite({ path: 'solve.py', content: 'x\n' }, ctx)).toContain('was NOT applied');
+    });
+
+    it('does not clear the lock when a later guard refuses the write', async () => {
+      const ctx = { ...locked(), writesSinceVerifyByFile: new Map([['app/solve.py', 3]]) };
+      const r = await mockedWrite({ path: 'app/solve.py', content: 'PLAN = "lanes"\n' }, ctx);
+      expect(r).toContain("You've rewritten");
+      expect(ctx.filesEditedViaEditTool.size).toBe(1);
+    });
+  });
 });
 
 describe('writeFile verify-before-rewrite block', () => {

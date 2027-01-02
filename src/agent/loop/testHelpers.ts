@@ -47,6 +47,7 @@ export function stubLoopState(overrides: Partial<LoopState> = {}): LoopState {
     writesSinceVerifyByFile: new Map(),
     forceVerifyBeforeBailByFile: new Map(),
     filesEditedViaEditTool: new Set(),
+    editsByFile: new Map(),
     toolOutcomes: new Map(),
     toolUseIds: new Set(),
     editFailureSignatures: new Map(),

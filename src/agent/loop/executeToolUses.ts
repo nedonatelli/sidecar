@@ -372,6 +372,7 @@ async function executeOne(ctx: ExecutionContext, toolUse: ToolUseContentBlock): 
       writeHistoryByFile: state.writeHistoryByFile,
       writesSinceVerifyByFile: state.writesSinceVerifyByFile,
       filesEditedViaEditTool: state.filesEditedViaEditTool,
+      editsByFile: state.editsByFile,
       editFailureSignatures: state.editFailureSignatures,
       zeroHitPatterns: state.zeroHitPatterns,
       bounceCounts: state.bounceCounts,

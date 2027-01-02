@@ -1,6 +1,7 @@
 import type { ChatMessage, ToolDefinition } from '../../ollama/types.js';
 import type { CommandRunRecord } from './commandDedup.js';
 import type { ToolOutcome } from '../tools/toolOutcome.js';
+import type { RecordedEdit } from '../tools/shared.js';
 import { LOCAL_CONTEXT_CAP, DEFAULT_MAX_ITERATIONS } from '../../config/constants.js';
 import { getContentLength } from '../../ollama/types.js';
 import type { ApprovalMode } from '../executor.js';
@@ -261,6 +262,13 @@ export interface LoopState {
   // and dogfooding caught write_file repeatedly re-introducing a syntax bug that
   // edit_file had just fixed. circularRewrite.ts records; fs.ts writeFile reads.
   filesEditedViaEditTool: Set<string>;
+
+  // The search/replace text of each edit_file change per file since the file's
+  // last full write (#692). fs.ts writeFile refuses a rewrite of an edited file
+  // only when it undoes one of these, and clears the file's entry (and its
+  // filesEditedViaEditTool lock) once a rewrite is applied. circularRewrite.ts
+  // records.
+  editsByFile: Map<string, RecordedEdit[]>;
 
   // What each file tool call did, keyed by tool_use_id (ADR-008). The executor
   // writes it; every "did this change a file?" check reads it through
@@ -527,6 +535,7 @@ export function initLoopState(messages: ChatMessage[], options: AgentOptions): L
     writesSinceVerifyByFile: new Map<string, number>(),
     forceVerifyBeforeBailByFile: new Map<string, number>(),
     filesEditedViaEditTool: new Set<string>(),
+    editsByFile: new Map<string, RecordedEdit[]>(),
     toolOutcomes: new Map<string, ToolOutcome>(),
     toolUseIds: toolUseIdsIn(copiedMessages),
     editFailureSignatures: new Map<string, string>(),

@@ -26,6 +26,12 @@ export type { ToolDefinition };
 /** Optional context passed to tool executors for streaming and cancellation. */
 export type ClarifyFn = (question: string, options: string[], allowCustom?: boolean) => Promise<string | undefined>;
 
+/** One `edit_file` change, kept so a later full rewrite can be checked against it (#692). */
+export interface RecordedEdit {
+  search: string;
+  replace: string;
+}
+
 export interface ToolExecutorContext {
   onOutput?: (chunk: string) => void;
   /**
@@ -175,6 +181,15 @@ export interface ToolExecutorContext {
    * in non-loop calls, where the guard is skipped.
    */
   filesEditedViaEditTool?: Set<string>;
+  /**
+   * The `search` / `replace` text of each `edit_file` call that changed a file
+   * since its last full write, keyed by path (#692). With it, the guard above
+   * refuses only a rewrite that undoes one of those edits, and lets a rewrite
+   * that undoes none (a redesign) through. Threaded from
+   * `LoopState.editsByFile`; without it, every rewrite of an edited file is
+   * refused as before.
+   */
+  editsByFile?: Map<string, RecordedEdit[]>;
   /**
    * Per-path signature of the most recent `edit_file` call that failed with
    * "search and replace text are identical" or "search string not found" —
